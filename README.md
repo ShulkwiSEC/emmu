@@ -55,17 +55,60 @@ pip install -e ./cai
 Copy the example environment file and add your API keys:
 ```bash
 cp .env.example .env
+cp mcp.example.json mcp.json
 # Edit .env and add your OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY
+# Edit mcp.json add all your mcp servers
 ```
 
 ### 3. Launch
-Launch the bridge with the management interface enabled:
+
+Start **emmu** with the built-in management interface:
+
 ```bash
 python run.py --web
+````
+
+Once running, the dashboard will be available at:
+
 ```
-The dashboard will be available at `http://localhost:5000`.
+http://localhost:5000
+```
+
+This interface allows you to manage missions, monitor agent activity, and review generated findings.
 
 ---
+
+## 🐳 Alternative (Recommended): Docker Deployment
+
+Running emmu with Docker is recommended because it **isolates the environment from your host system** and automatically prepares the required tooling stack.
+
+The Docker setup can provision:
+
+* Local LLM model runners
+* Security analysis tools
+* MCP integrations (such as **Ghidra**, **Ghidra MCP**, **JADX**, and more)
+
+### 1. Start the local model service
+
+```bash
+docker compose -f docker-compose.model.yml up -d
+```
+
+### 2. Build and run emmu
+
+```bash
+docker compose up --build -d
+```
+
+After deployment, the web dashboard will also be available at:
+
+```
+http://localhost:5000
+```
+
+This approach ensures a **reproducible environment** and simplifies dependency management for security tooling.
+---
+
 
 ## 🏗️ Architecture
 
