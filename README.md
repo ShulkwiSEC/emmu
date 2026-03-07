@@ -1,10 +1,9 @@
 # 🪶 emmu — Autonomous Cyber AI Bridge
-
-<p align="center">
-  <img src="images/emmu.png" alt="emmu Logo" width="300">
-</p>
-
 **emmu** (Enhanced MCP Utilities) is a premium, high-performance automation bridge for **Cybersecurity AI (CAI)**. It transforms the Deepmind CAI engine into a modular, production-ready automation stack designed for rapid red teaming, autonomous bug bounty hunting, and mission execution.
+
+|  |  |
+|---------------|---------|
+|![Image](https://github.com/user-attachments/assets/e627b616-60d0-4d3e-8063-04e41d76d83d)|<img width="1915" height="909" alt="Image" src="https://github.com/user-attachments/assets/09615319-c615-41df-bc5a-78a77c067ea0" />|
 
 ---
 
@@ -25,13 +24,18 @@ Management is handled through a sleek **Web UI** featuring a live System Control
 
 ---
 
-## 🎥 Showcase
+# Demonstrations
 
-### ⚡ Autonomous Mission Execution
-![emmu Running](vedios/emmu_running.mp4)
+The table below previews emmu’s key demonstrations. Click the images to view the videos.
 
-### 🏆 Solving Challenges & Generating Writeups
-![emmu Solve & Writeup](vedios/emmu_writed_writeup_once_solved_challange_#dice25.webm)
+| Demonstration | Preview | Description |
+|---------------|---------|-------------|
+| **Autonomous Mission Execution** | <a href="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34"><img src="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu dynamically coordinates reconnaissance agents, vulnerability scanners, and analysis modules to investigate a target.” |
+| **Challenge Solving & Writeup Generation (DiceCTF ’25)** | <a href="https://github.com/user-attachments/assets/e30e9f6d-aa7f-4d41-828f-5a27ed495452"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu solves a CTF challenge and generates a structured technical write-up.” |
+| **Writing Writeups Automatically** | <a href="https://github.com/user-attachments/assets/43db0d5b-cc89-49a3-9175-129ee6624ddb"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “After solving Dice’25 Slice, emmu automatically generates and publishes a technical report.” |
+| **Emmu Integration Interaction** | <a href="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459"><img src="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu interacts with enabled integrations to publish reports or trigger workflows.” |
+| **Mobile Apps Bug Bounty Automation (Web IDE 🏌️)** | <a href="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612"><img src="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “Automated mobile security analysis inside the web-based IDE.” |
+| **Integrated Chatbot (Web Interface)** | <a href="https://github.com/user-attachments/assets/e6d00dc0-ee1e-42cc-a14d-0cf4a6a7bf32"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “Interactive chatbot interface to control missions and retrieve results.” |
 
 ---
 
@@ -82,3 +86,14 @@ emmu is designed for professional security research. It respects your privacy by
 <p align="center">
   <i>Redefining the boundary between human intuition and AI-driven security automation.</i>
 </p>
+---
+
+> **For contributors:** Please review the technical and developer documentation in [`/docs/`](./docs/).---
+
+# 🙏 Thanks
+
+Special thanks to the people who supported the development of **emmu**.
+
+| Name | Contribution | Profile |
+|------|-------------|---------|
+| **w4llz** | My CTF team mentor — providing guidance, support, and valuable insights during development and testing. | <a href="https://x.com/w4llz_Team"><img src="https://pbs.twimg.com/profile_images/2023506709738819584/9q0aC_b0_400x400.jpg" style="width:80px;height:80px;border-radius:50%;object-fit:cover;"></a> |
