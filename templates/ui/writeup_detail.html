@@ -1,0 +1,112 @@
+{% extends "ui/layout.html" %}
+
+{% block content %}
+<!-- KaTeX for Math -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+
+<!-- Mermaid for UML -->
+<script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: 'dark' });</script>
+
+<!-- Markdown rendering in frontend for flexibility -->
+<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.0.0/dist/markdown-it.min.js"></script>
+
+<div style="max-width: 900px; margin: 0 auto;">
+    <a href="/writeups"
+        style="text-decoration: none; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; margin-bottom: 2rem; font-weight: 600;">
+        <i class="fas fa-chevron-left"></i> getBACK(🔙)
+    </a>
+
+    <div style="margin-bottom: 4rem;">
+        <div
+            style="height: 450px; width: 100%; border-radius: 1.5rem; overflow: hidden; margin-bottom: 3rem; border: 1px solid var(--border-color); position: relative;">
+            <img src="{{ writeup.image_url }}" alt="{{ writeup.title }}"
+                style="width: 100%; height: 100%; object-fit: cover;">
+            <div
+                style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(0deg, rgba(0,0,0,0.8) 0%, transparent 100%);">
+            </div>
+
+            <div style="position: absolute; bottom: 2.5rem; left: 2.5rem; right: 2.5rem;">
+                <div
+                    style="color: var(--accent-color); font-weight: 800; text-transform: uppercase; letter-spacing: 2px; font-size: 0.9rem; margin-bottom: 0.5rem;">
+                    {{ writeup.date }} | {{ writeup.author }}</div>
+                <h1
+                    style="color: white; font-size: 3.5rem; line-height: 1.1; letter-spacing: -2px; margin-bottom: 1rem;">
+                    {{ writeup.title }}</h1>
+                <p style="color: rgba(255,255,255,0.8); font-size: 1.25rem;">{{ writeup.subtitle }}</p>
+            </div>
+        </div>
+
+        <div id="markdown-content" class="technical-writeup"
+            style="color: rgba(255,255,255,0.9); line-height: 1.8; font-size: 1.15rem;">
+            <!-- Content will be rendered here -->
+            <div style="display: none;" id="raw-content">{{ writeup.content }}</div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .technical-writeup p {
+        margin-bottom: 2rem;
+    }
+
+    .technical-writeup h2 {
+        color: white;
+        margin-top: 3rem;
+        margin-bottom: 1.5rem;
+        border-bottom: 1px solid #333;
+        padding-bottom: 0.5rem;
+    }
+
+    .technical-writeup h3 {
+        color: var(--accent-color);
+        margin-top: 2rem;
+    }
+
+    .technical-writeup code {
+        background: #111;
+        padding: 0.2rem 0.5rem;
+        border-radius: 0.3rem;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.9rem;
+        border: 1px solid #333;
+    }
+
+    .technical-writeup pre {
+        background: #050505;
+        padding: 2rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border-color);
+        overflow-x: auto;
+        margin-bottom: 2.5rem;
+    }
+
+    .technical-writeup blockquote {
+        border-left: 4px solid var(--accent-color);
+        padding-left: 2rem;
+        font-style: italic;
+        color: var(--text-secondary);
+        margin: 3rem 0;
+    }
+</style>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const md = window.markdownit({
+            html: true,
+            linkify: true,
+            typographer: true // SmartyPants equivalent
+        });
+
+        // Add custom rendering for Mermaid and Math if needed, or just let the lib handle blocks
+        const raw = document.getElementById('raw-content').textContent;
+        const result = md.render(raw);
+        document.getElementById('markdown-content').innerHTML = result;
+
+        // Re-process Mermaid diagrams if any were rendered as <pre class="mermaid">
+        // (This would need specific logic if we want standard markdown fence -> mermaid)
+        // For now, let's assume agents write <div class="mermaid"> blocks or we handle fences.
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,11 @@
+name: new_mobile_bugbounty_program
+description: "Start a new bug bounty hunt on a mobile app. Usage: /new_mobile_bugbounty_program <app_name/link>"
+template: |
+  I'm starting a new bug bounty hunt on the mobile application: {args}
+  
+  Please provide a structured approach for:
+  1. Static analysis (checking the APK/IPA for secrets, insecure storage, etc.).
+  2. Dynamic analysis (traffic interception setup, root/jailbreak detection bypass).
+  3. Important classes or functions to investigate first for vulnerabilities like insecure data storage or weak crypto.
+  
+  Outline the first five steps I should take.

@@ -1,0 +1,13 @@
+name: reverse_ctf_challenge
+description: "Solve a reverse engineering CTF challenge. Usage: /reverse_ctf_challenge <binary_info/pseudocode>"
+template: |
+  I'm working on a Reverse Engineering CTF challenge.
+  Challenge Info: {args}
+  
+  Guide me through the analysis:
+  1. Identify the main logic and flag check function.
+  2. Explain any complex obfuscation or anti-debugging techniques found.
+  3. Suggest how to bypass protection or calculate the correct input.
+  4. Provide a script (Python/Z3) if mathematical constraints are involved.
+  
+  Break down the logic into manageable steps.

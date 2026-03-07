@@ -1,0 +1,40 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}Prompt Templates{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+    <h2>AI SKILLZ</h2>
+    <div style="display: flex; gap: 1rem; align-items: center;">
+        <form action="{{ url_for('template_bulk_upload') }}" method="POST" enctype="multipart/form-data" style="margin: 0;">
+            <input type="file" name="files" multiple accept=".md,.txt" id="bulk-upload" style="display: none;" onchange="this.form.submit()">
+            <button type="button" class="btn btn-outline" onclick="document.getElementById('bulk-upload').click()">BULK UPLOAD</button>
+        </form>
+        <a href="{{ url_for('template_create') }}" class="btn btn-primary">NEW TEMPLATE</a>
+    </div>
+</div>
+<pre>[+] the templates will saved and used as skillz for ai agent, ai food 😋</pre>
+
+<div class="card">
+    <div style="display: flex; flex-direction: column; gap: 1rem;">
+        {% for file in files %}
+        <div
+            style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid var(--border-color);">
+            <div style="display: flex; align-items: center; gap: 1rem;">
+                <span style="font-size: 1.2rem;">📄</span>
+                <span style="font-weight: 600;">{{ file }}</span>
+            </div>
+            <div style="display: flex; gap: 0.5rem;">
+                <a href="{{ url_for('template_edit', filename=file) }}" class="btn btn-outline"
+                    style="font-size: 0.75rem;">EDIT</a>
+                <form action="{{ url_for('template_delete', filename=file) }}" method="POST"
+                    onsubmit="return confirm('Delete this template?');" style="display: inline;">
+                    <button type="submit" class="btn btn-danger"
+                        style="font-size: 0.75rem; padding: 0.5rem 0.75rem;">DELETE</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

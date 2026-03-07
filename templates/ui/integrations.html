@@ -1,0 +1,74 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}Integrations{% endblock %}
+
+{% block content %}
+<div class="header-action">
+    <h2>External Integrations</h2>
+</div>
+
+<div class="grid">
+    {% for integration in integrations %}
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: start;">
+            <div>
+                <h3>{{ integration.name }}</h3>
+                <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1rem;">
+                    {{ integration.description }}
+                </p>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <span class="status-dot {{ 'status-success' if integration.running else 'status-offline' }}"></span>
+                    <span style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px;">
+                        {{ 'Running' if integration.running else 'Stopped' }}
+                    </span>
+                </div>
+            </div>
+            <div>
+                {% if integration.running %}
+                <button onclick="controlIntegration('{{ integration.id }}', 'stop')"
+                    class="btn btn-danger">STOP</button>
+                {% else %}
+                <button onclick="controlIntegration('{{ integration.id }}', 'start')"
+                    class="btn btn-success">START</button>
+                {% endif %}
+            </div>
+        </div>
+        <div style="margin-top: 1.5rem; background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 0.5rem;">
+            <p style="font-family: monospace; font-size: 0.8rem; margin: 0; color: #888;">
+                Source: {{ integration.path if integration.path else 'Native' }}
+            </p>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<script>
+    async function controlIntegration(id, action) {
+        const res = await fetch(`/api/integrations/${id}/${action}`, { method: 'POST' });
+        const data = await res.json();
+        if (data.status) {
+            window.location.reload();
+        } else if (data.error) {
+            alert("Error: " + data.error);
+        }
+    }
+</script>
+
+<style>
+    .status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+    }
+
+    .status-success {
+        background-color: #00ff88;
+        box-shadow: 0 0 10px #00ff88;
+    }
+
+    .status-offline {
+        background-color: #ff4444;
+    }
+</style>
+{% endblock %}

@@ -1,0 +1,457 @@
+"""
+ReconPipeline — staged, concurrent Bug Bounty recon engine.
+
+Phase 1 (Passive)  — all 8 passive sources run concurrently.
+Phase 2 (Active)   — consumes subdomain batches of BATCH_SIZE from Phase 1.
+Phase 3 (Deep)     — consumes endpoint batches of BATCH_SIZE from Phases 1+2.
+
+All three phases run via asyncio.gather — no phase blocks another.
+Progress (0-100%) is updated after each step completes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import threading
+from typing import Dict, List, Set
+
+from core.bugbounty.web.scanner.context import PipelineItem, ScanContext
+from core.bugbounty.web.scanner.steps import active as active_steps
+from core.bugbounty.web.scanner.steps import deep as deep_steps
+from core.bugbounty.web.scanner.steps import passive as passive_steps
+
+logger = logging.getLogger(__name__)
+
+BATCH_SIZE = 300
+STEP_TIMEOUT = 300
+_WORKSPACE_BASE = os.path.join(os.getcwd(), "workspace", "targets")
+
+
+# ── Per-scan state ────────────────────────────────────────────────────────────
+
+
+class _ScanState:
+    def __init__(self):
+        self.sub_queue: asyncio.Queue = asyncio.Queue()
+        self.ep_queue: asyncio.Queue = asyncio.Queue()
+        self._seen: Set[str] = set()
+        self._lock = asyncio.Lock()
+
+    async def add(self, item: PipelineItem) -> bool:
+        key = f"{item.data_type}:{item.value.lower()}"
+        async with self._lock:
+            if key in self._seen:
+                return False
+            self._seen.add(key)
+        return True
+
+
+# ── Pipeline ──────────────────────────────────────────────────────────────────
+
+
+class ReconPipeline:
+    PHASES = [
+        ("Passive Recon", passive_steps.ALL_STEPS),
+        ("Active Discovery", active_steps.ALL_STEPS),
+        ("Endpoint Recon & Analysis", deep_steps.ALL_STEPS),
+    ]
+
+    def __init__(self):
+        os.makedirs(_WORKSPACE_BASE, exist_ok=True)
+        self._loop = asyncio.new_event_loop()
+        self._active: Dict[str, asyncio.Future] = {}
+        self._lock = threading.Lock()
+        
+        # Start Pipeline loop
+        t = threading.Thread(
+            target=self._loop.run_forever, daemon=True, name="pipeline-loop"
+        )
+        t.start()
+
+        # Start CORTEX event loop in the same event loop
+        from core.core.cortex import CORTEX
+        from core.bugbounty.web.scanner.hunters import initialize_hunters
+        initialize_hunters()
+        asyncio.run_coroutine_threadsafe(CORTEX.start(), self._loop)
+
+    # ── Public API ────────────────────────────────────────────────────────────
+
+    def start_scan(self, target_id: str, domain: str) -> None:
+        with self._lock:
+            if target_id in self._active and not self._active[target_id].done():
+                logger.warning(f"⚠️ Pipeline: Scan for {domain} ({target_id}) is already active. Ignoring.")
+                return
+
+            future = asyncio.run_coroutine_threadsafe(
+                self._run(target_id, domain), self._loop
+            )
+            self._active[target_id] = future
+            logger.info(f"✅ Pipeline: Scan started for {domain} ({target_id})")
+
+    def stop_scan(self, target_id: str) -> None:
+        with self._lock:
+            future = self._active.pop(target_id, None)
+        if future:
+            future.cancel()
+        try:
+            from core.bugbounty.targets import TARGET_MANAGER
+
+            TARGET_MANAGER.update_target_status(target_id, "Stopped")
+        except Exception:
+            pass
+
+    def run_step(self, target_id: str, step_name: str) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self._manual_step(target_id, step_name), self._loop
+        )
+
+    # ── Core runner ───────────────────────────────────────────────────────────
+
+    async def _run(self, target_id: str, domain: str) -> None:
+        from core.bugbounty.targets import TARGET_MANAGER as tm
+
+        target = tm.get_target(target_id)
+        if not target:
+            return
+
+        ws = os.path.join(_WORKSPACE_BASE, target_id)
+        os.makedirs(ws, exist_ok=True)
+        enabled = target.get("enabled_steps", [])
+
+        ctx = ScanContext(
+            target_id=target_id, domain=domain, workspace=ws, enabled_steps=enabled
+        )
+        state = _ScanState()
+
+        # ── Count total enabled steps for progress calculation ────────────────
+        total_steps = sum(
+            1 for _, steps in self.PHASES for s in steps if ctx.is_enabled(s)
+        )
+        done_steps: list = [0]  # mutable container
+
+        def on_step_done(step_name: str, phase_name: str) -> None:
+            done_steps[0] += 1
+            pct = int(done_steps[0] / total_steps * 100) if total_steps else 0
+            tm.mark_step_complete(target_id, step_name)
+            tm.update_target_phase(target_id, phase_name, step_name, progress=pct)
+
+        tm.update_target_status(target_id, "Scanning")
+        tm.update_target_phase(target_id, "Starting", "Initializing…", progress=0)
+        tm.append_log(target_id, f"🚀 Pipeline started for {domain}")
+        if enabled:
+            tm.append_log(target_id, f"⚙️  Custom steps: {', '.join(enabled)}")
+        tm.append_log(target_id, f"   Total enabled steps: {total_steps}")
+
+        try:
+            await asyncio.gather(
+                self._phase1_passive(ctx, state, tm, on_step_done),
+                self._phase2_active(ctx, state, tm, on_step_done),
+                self._phase3_deep(ctx, state, tm, on_step_done),
+                return_exceptions=True,
+            )
+        except asyncio.CancelledError:
+            tm.append_log(target_id, "⛔ Scan cancelled.")
+            raise
+        except Exception as e:
+            import traceback
+
+            tm.append_log(target_id, f"❌ Pipeline error: {e}\n{traceback.format_exc()}")
+            tm.update_target_status(target_id, "Error")
+            return
+
+        tm.update_target_phase(target_id, "Completed", "Done", progress=100)
+        tm.update_target_status(target_id, "Completed")
+        tm.append_log(target_id, f"✅ Scan complete for {domain}")
+
+        with self._lock:
+            self._active.pop(target_id, None)
+
+    # ── Phase 1: Passive ──────────────────────────────────────────────────────
+
+    async def _phase1_passive(self, ctx, state, tm, on_step_done) -> None:
+        tm.append_log(
+            ctx.target_id, "\n═══ PHASE 1 — Passive Recon (all sources parallel) ═══"
+        )
+        tm.update_target_phase(ctx.target_id, "Passive Recon", "starting")
+
+        from core.core.cortex import CORTEX, Event, EventType
+
+        async def add_sub(value: str, source: str):
+            item = PipelineItem("subdomain", value.lower().strip(), source)
+            if await state.add(item):
+                tm.add_subdomain(ctx.target_id, value)
+                # Notify Cortex
+                await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "subdomain"}, source=source))
+                await state.sub_queue.put(item)
+                with open(ctx.path("subdomains_all.txt"), "a") as f:
+                    f.write(value.lower() + "\n")
+
+        async def add_ep(value: str, source: str):
+            item = PipelineItem("endpoint", value, source)
+            if await state.add(item):
+                tm.add_endpoint(ctx.target_id, value)
+                # Notify Cortex based on asset type
+                if ".js" in value.lower():
+                    await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "js"}, source=source))
+                elif "?" in value or "=" in value:
+                    await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "parameterized"}, source=source))
+                else:
+                    await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "path"}, source=source))
+                
+                await state.ep_queue.put(item)
+                with open(ctx.path("endpoints_all.txt"), "a") as f:
+                    f.write(value + "\n")
+
+        tasks = []
+        for name in passive_steps.ALL_STEPS:
+            if not ctx.is_enabled(name):
+                tm.append_log(ctx.target_id, f"  [ ] {name} — skipped")
+                continue
+            fn = passive_steps.STEP_FN[name]
+            tm.append_log(ctx.target_id, f"  [+] {name}")
+
+            async def _run_step(n=name, f=fn):
+                if tm.is_step_skipped(ctx.target_id, n):
+                    tm.append_log(ctx.target_id, f"  [⏩] {n} skipped by user request")
+                    on_step_done(n, "Passive Recon")
+                    return
+                try:
+                    await asyncio.wait_for(
+                        f(ctx, add_sub, add_ep, tm), timeout=STEP_TIMEOUT
+                    )
+                    on_step_done(n, "Passive Recon")
+                    tm.append_log(ctx.target_id, f"  [✓] {n}")
+                except asyncio.TimeoutError:
+                    tm.append_log(ctx.target_id, f"  [⏰] {n} timed out")
+                except Exception as e:
+                    tm.append_log(ctx.target_id, f"  [✗] {n} error: {e}")
+
+            tasks.append(asyncio.create_task(_run_step()))
+
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+        await state.sub_queue.put(None)  # signals Phase 2 to finish
+        await state.ep_queue.put(None)  # first sentinel for Phase 3
+        tm.append_log(ctx.target_id, "[✓] Passive recon complete.")
+
+    # ── Phase 2: Active ───────────────────────────────────────────────────────
+
+    async def _phase2_active(self, ctx, state, tm, on_step_done) -> None:
+        tm.append_log(
+            ctx.target_id, "\n═══ PHASE 2 — Active Discovery (streaming batches) ═══"
+        )
+        tm.update_target_phase(
+            ctx.target_id, "Active Discovery", "waiting for subdomains"
+        )
+
+        sentinel_seen = False
+        batch: List[str] = []
+        batches_processed = 0
+
+        async def add_ep(value: str, source: str):
+            item = PipelineItem("endpoint", value, source)
+            if await state.add(item):
+                tm.add_endpoint(ctx.target_id, value)
+                await state.ep_queue.put(item)
+                with open(ctx.path("endpoints_all.txt"), "a") as f:
+                    f.write(value + "\n")
+
+        async def flush(b: List[str]):
+            if not b: return
+            tm.update_target_phase(ctx.target_id, "Active Discovery", f"batch #{batches_processed+1}")
+            
+            # We'll collect endpoints found in THIS batch to run discovery on them immediately
+            this_batch_endpoints: List[str] = []
+            
+            async def add_ep_batch(value: str, source: str):
+                this_batch_endpoints.append(value)
+                await add_ep(value, source) # Standard logic (UI + Queue)
+
+            # 1. URL Discovery Tools (Sequential for clear status/order)
+            for name in ["katana_spider", "gospider", "httpx_probe"]:
+                if ctx.is_enabled(name):
+                    if tm.is_step_skipped(ctx.target_id, name):
+                        tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
+                        continue
+                    tm.update_target_phase(ctx.target_id, "Active Discovery", name)
+                    if name == "katana_spider": await active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm)
+                    elif name == "gospider": await active_steps.batch_gospider(ctx, b, add_ep_batch, tm)
+                    elif name == "httpx_probe": await active_steps.batch_httpx_probe(ctx, b, add_ep_batch, lambda t: tm.add_technology(ctx.target_id, t), tm)
+
+            # 2. Port Discovery
+            if ctx.is_enabled("naabu_ports"):
+                if not tm.is_step_skipped(ctx.target_id, "naabu_ports"):
+                    tm.update_target_phase(ctx.target_id, "Active Discovery", "naabu_ports")
+                    await active_steps.batch_naabu_ports(ctx, b, lambda p: tm.add_port(ctx.target_id, p), tm)
+                else:
+                    tm.append_log(ctx.target_id, "    [⏩] naabu_ports skipped by user")
+
+            # 3. URL Recon Tools
+            if this_batch_endpoints:
+                tm.append_log(ctx.target_id, f"    [→] Batch #{batches_processed+1} Summary: {len(this_batch_endpoints)} unique URLs collected")
+                for name in ["js_discovery", "param_extract"]:
+                    if ctx.is_enabled(name):
+                        if tm.is_step_skipped(ctx.target_id, name):
+                            tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
+                            continue
+                        tm.update_target_phase(ctx.target_id, "Active Discovery", name)
+                        if name == "js_discovery": await active_steps.batch_js_discovery(ctx, this_batch_endpoints, tm)
+                        elif name == "param_extract": await active_steps.batch_param_extract(ctx, this_batch_endpoints, tm)
+            else:
+                tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints. Check target liveness.")
+
+        # Global steps (once)
+        if ctx.is_enabled("shodan"):
+            tm.update_target_phase(ctx.target_id, "Active Discovery", "shodan")
+            await active_steps.batch_shodan(ctx, [], lambda ip: tm.add_ip(ctx.target_id, ip), tm)
+            on_step_done("shodan", "Active Discovery")
+            
+        if ctx.is_enabled("cloud_enum"):
+            tm.update_target_phase(ctx.target_id, "Active Discovery", "cloud_enum")
+            await active_steps.batch_cloud_enum(ctx, [], tm)
+            on_step_done("cloud_enum", "Active Discovery")
+
+        while not sentinel_seen:
+            try:
+                item = await asyncio.wait_for(state.sub_queue.get(), timeout=5.0)
+            except asyncio.TimeoutError:
+                if batch:
+                    await flush(batch)
+                    batch = []
+                    batches_processed += 1
+                continue
+
+            if item is None: sentinel_seen = True
+            else: batch.append(item.value)
+
+            if len(batch) >= BATCH_SIZE or (sentinel_seen and batch):
+                await flush(batch)
+                batch = []
+                batches_processed += 1
+
+        # Mark streaming steps done
+        for s in ["httpx_probe", "naabu_ports", "katana_spider", "gospider"]:
+            if ctx.is_enabled(s): on_step_done(s, "Active Discovery")
+
+        await state.ep_queue.put(None)
+        tm.append_log(ctx.target_id, f"[✓] Active discovery complete. ({batches_processed} batches)")
+
+    # ── Phase 3: Endpoint Recon & Analysis ────────────────────────────────────
+
+    async def _phase3_deep(self, ctx, state, tm, on_step_done) -> None:
+        tm.append_log(
+            ctx.target_id, "\n═══ PHASE 3 — Endpoint Recon & Analysis (streaming) ═══"
+        )
+        tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", "initializing")
+        
+        sentinel_count = 0
+        batch: List[str] = []
+        batches_processed = 0
+
+        async def flush(b: List[str]):
+            if not b: return
+            tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", f"batch #{batches_processed+1}")
+
+            # Dynamically execute all registered steps in Phase 3
+            for name, func in deep_steps.STEP_REGISTRY.items():
+                if ctx.is_enabled(name):
+                    if tm.is_step_skipped(ctx.target_id, name):
+                        tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
+                        continue
+                    tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", name)
+                    try:
+                        await func(ctx, b, tm)
+                    except Exception as e:
+                        tm.append_log(ctx.target_id, f"[!] Deep step '{name}' failed: {e}")
+
+        while sentinel_count < 2:
+            try:
+                item = await asyncio.wait_for(state.ep_queue.get(), timeout=5.0)
+            except asyncio.TimeoutError:
+                if batch:
+                    await flush(batch)
+                    batch = []
+                    batches_processed += 1
+                continue
+
+            if item is None: sentinel_count += 1
+            else: batch.append(item.value)
+
+            if len(batch) >= BATCH_SIZE or (sentinel_count >= 2 and batch):
+                await flush(batch)
+                batch = []
+                batches_processed += 1
+
+        for s in deep_steps.ALL_STEPS:
+            if ctx.is_enabled(s): on_step_done(s, "Endpoint Recon & Analysis")
+
+        tm.append_log(ctx.target_id, "[✓] Analysis complete.")
+
+    # ── Manual step ──────────────────────────────────────────────────────────
+
+    async def _manual_step(self, target_id: str, step_name: str) -> None:
+        from core.bugbounty.targets import TARGET_MANAGER as tm
+
+        target = tm.get_target(target_id)
+        if not target:
+            return
+
+        ws = os.path.join(_WORKSPACE_BASE, target_id)
+        os.makedirs(ws, exist_ok=True)
+        ctx = ScanContext(target_id=target_id, domain=target["domain"], workspace=ws)
+
+        async def _noop(*a, **kw):
+            pass
+
+        tm.append_log(target_id, f"[manual] Running step: {step_name}")
+
+        try:
+            if step_name in passive_steps.STEP_FN:
+                state = _ScanState()
+
+                async def add_sub(v, s):
+                    await state.sub_queue.put(PipelineItem("subdomain", v, s))
+
+                async def add_ep(v, s):
+                    await state.ep_queue.put(PipelineItem("endpoint", v, s))
+
+                await passive_steps.STEP_FN[step_name](ctx, add_sub, add_ep, tm)
+
+            elif step_name in active_steps.ALL_STEPS:
+                subdomains = tm.get_subdomains(target_id)
+                if step_name == "httpx_probe":
+                    await active_steps.batch_httpx_probe(
+                        ctx, subdomains, _noop, _noop, tm
+                    )
+                elif step_name == "naabu_ports":
+                    await active_steps.batch_naabu_ports(ctx, subdomains, _noop, tm)
+                elif step_name == "shodan":
+                    await active_steps.batch_shodan(ctx, subdomains, _noop, tm)
+                elif step_name == "cloud_enum":
+                    await active_steps.batch_cloud_enum(ctx, subdomains, tm)
+                elif step_name == "katana_spider":
+                    await active_steps.batch_katana_spider(ctx, subdomains, _noop, tm)
+                elif step_name == "gospider":
+                    await active_steps.batch_gospider(ctx, subdomains, _noop, tm)
+                elif step_name == "js_discovery":
+                    await active_steps.batch_js_discovery(ctx, subdomains, tm)
+                elif step_name == "param_extract":
+                    await active_steps.batch_param_extract(ctx, subdomains, tm)
+
+            elif step_name in deep_steps.ALL_STEPS:
+                endpoints = tm.get_endpoints(target_id)
+                if step_name == "exposure_audit":
+                    await deep_steps.step_exposure_audit(ctx, endpoints, tm)
+                elif step_name == "surgical_fuzz":
+                    await deep_steps.step_surgical_fuzz(ctx, endpoints, tm)
+                elif step_name == "injection_probe":
+                    await deep_steps.step_injection_probe(ctx, endpoints, tm)
+                elif step_name == "js_analysis":
+                    await deep_steps.step_js_analysis(ctx, endpoints, tm)
+
+            tm.mark_step_complete(target_id, step_name)
+            tm.append_log(target_id, f"[✓] Manual step '{step_name}' complete.")
+        except Exception as e:
+            tm.append_log(target_id, f"[✗] Manual step '{step_name}' error: {e}")

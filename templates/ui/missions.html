@@ -1,0 +1,397 @@
+{% extends "ui/layout.html" %} {% block title %}Scheduled Missions{% endblock %} {% block content %}
+
+<div class="page-header">
+  <div>
+    <h2>Scheduled Missions</h2>
+    <p class="page-subtitle">Automate and schedule your recon tasks</p>
+  </div>
+</div>
+
+<!-- Schedule Form -->
+<div class="card schedule-card">
+  <div class="card-label">＋ New Mission</div>
+  <form action="{{ url_for('mission_add') }}" method="POST">
+    <div class="form-row">
+      <div class="form-group form-group--wide">
+        <label>Prompt / Command</label>
+        <textarea name="prompt" placeholder="e.g. Scan example.com for subdomains..." required rows="2"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label>Start Date &amp; Time</label>
+        <input type="datetime-local" name="scheduled_at" required>
+      </div>
+
+      <div class="form-group form-group--narrow">
+        <label>Recur Every</label>
+        <input type="number" name="interval_value" value="1" min="0">
+      </div>
+
+      <div class="form-group form-group--narrow">
+        <label>Unit</label>
+        <select name="interval_unit">
+          <option value="days">Days</option>
+          <option value="hours">Hours</option>
+          <option value="minutes">Minutes</option>
+        </select>
+      </div>
+
+      <div class="form-group form-group--action">
+        <label class="invisible">.</label>
+        <button type="submit" class="btn btn-primary btn-schedule">Schedule</button>
+      </div>
+    </div>
+    <p class="form-hint">Set "Recur Every" to 0 for a one-time mission.</p>
+  </form>
+</div>
+
+<!-- Mission List -->
+{% if not missions %}
+<div class="empty-state">
+  <div class="empty-icon">📡</div>
+  <p>No missions scheduled yet.</p>
+  <span>Use the form above to create your first mission.</span>
+</div>
+{% else %}
+<div class="missions-grid">
+  {% for mission in missions %}
+  <div class="mission-card {% if not mission.is_enabled %}mission-disabled{% endif %}">
+
+    <!-- Top row: title + toggle -->
+    <div class="mission-top">
+      <p class="mission-title" title="{{ mission.prompt }}">{{ mission.prompt | truncate(60, True, '…') }}</p>
+      <form action="{{ url_for('mission_toggle', mission_id=mission.id) }}" method="POST">
+        <button type="submit" class="toggle-btn {% if mission.is_enabled %}toggle-on{% else %}toggle-off{% endif %}">
+          <span class="toggle-dot"></span>
+          <span class="toggle-label">{% if mission.is_enabled %}ON{% else %}OFF{% endif %}</span>
+        </button>
+      </form>
+    </div>
+
+    <!-- Meta row -->
+    <div class="mission-meta">
+      <span class="badge badge-{{ 'success' if mission.status == 'Completed' else 'warning' if mission.status == 'Pending' else 'error' if mission.status == 'Failed' else 'neutral' }}">
+        {{ mission.status }}
+      </span>
+      <span class="badge badge-blue">
+        {% if mission.interval_seconds == 0 %}One-time{% else %}{{ mission.interval_str }}{% endif %}
+      </span>
+    </div>
+
+    <!-- Times -->
+    <div class="mission-times">
+      <div class="time-item">
+        <span class="time-label">Next Run</span>
+        <span class="time-value">{{ mission.scheduled_at_str }}</span>
+      </div>
+      {% if mission.last_run_at %}
+      <div class="time-item">
+        <span class="time-label">Last Run</span>
+        <span class="time-value">{{ mission.last_run_at | format_datetime }}</span>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Actions -->
+    <div class="mission-actions">
+      <a href="{{ url_for('mission_edit', mission_id=mission.id) }}" class="btn btn-outline btn-sm">Edit</a>
+      <form action="{{ url_for('mission_delete', mission_id=mission.id) }}" method="POST" onsubmit="return confirm('Delete this mission?');">
+        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+      </form>
+    </div>
+
+    <!-- Result -->
+    {% if mission.result %}
+    <details class="mission-result">
+      <summary>View Last Result</summary>
+      <pre>{{ mission.result }}</pre>
+    </details>
+    {% endif %}
+
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<style>
+/* ── Page Header ───────────────────────────────── */
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1.75rem;
+}
+.page-header h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.page-subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* ── Schedule Card ─────────────────────────────── */
+.schedule-card {
+  margin-bottom: 2rem;
+  padding: 1.5rem 1.75rem;
+  border-radius: 0.85rem;
+}
+.card-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 1.1rem;
+}
+.form-row {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 130px;
+}
+.form-group--wide   { flex: 3; min-width: 240px; }
+.form-group--narrow { flex: 0 0 100px; }
+.form-group--action { flex: 0 0 auto; }
+
+label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.invisible { opacity: 0; pointer-events: none; }
+
+select,
+input[type="text"],
+input[type="datetime-local"],
+textarea,
+input[type="number"] {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  width: 100%;
+  font-size: 0.9rem;
+  transition: border-color 0.2s;
+  box-sizing: border-box;
+}
+select:focus,
+input:focus,
+textarea:focus {
+  outline: none;
+  border-color: rgba(255,255,255,0.3);
+}
+textarea { resize: vertical; min-height: 60px; }
+
+.btn-schedule {
+  padding: 0.6rem 1.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 6px;
+  letter-spacing: 0.04em;
+  height: 38px;
+  display: flex;
+  align-items: center;
+}
+.form-hint {
+  margin: 0.75rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+/* ── Empty State ───────────────────────────────── */
+.empty-state {
+  text-align: center;
+  padding: 4rem 2rem;
+  color: var(--text-secondary);
+}
+.empty-icon { font-size: 2.5rem; margin-bottom: 1rem; }
+.empty-state p { font-size: 1rem; margin: 0 0 0.4rem; color: var(--text-primary); }
+.empty-state span { font-size: 0.85rem; }
+
+/* ── Mission Grid ──────────────────────────────── */
+.missions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1.25rem;
+}
+
+/* ── Mission Card ──────────────────────────────── */
+.mission-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.85rem;
+  padding: 1.25rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  transition: border-color 0.25s, transform 0.25s, box-shadow 0.25s;
+}
+.mission-card:hover {
+  border-color: rgba(255,255,255,0.18);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+}
+.mission-disabled {
+  opacity: 0.5;
+}
+.mission-disabled:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--border-color);
+}
+
+/* Top row */
+.mission-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.mission-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+/* Toggle button */
+.toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem 0.3rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  border: 1px solid;
+  transition: all 0.2s;
+  white-space: nowrap;
+  background: none;
+  flex-shrink: 0;
+}
+.toggle-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.toggle-on {
+  border-color: var(--success-color, #22c55e);
+  color: var(--success-color, #22c55e);
+}
+.toggle-on .toggle-dot  { background: var(--success-color, #22c55e); }
+.toggle-off {
+  border-color: var(--warning-color, #eab308);
+  color: var(--warning-color, #eab308);
+}
+.toggle-off .toggle-dot { background: var(--warning-color, #eab308); }
+
+/* Meta badges */
+.mission-meta {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+.badge-success { background: rgba(34,197,94,0.12);  color: #22c55e; border-color: rgba(34,197,94,0.3); }
+.badge-warning { background: rgba(234,179,8,0.12);  color: #eab308; border-color: rgba(234,179,8,0.3); }
+.badge-error   { background: rgba(239,68,68,0.12);  color: #ef4444; border-color: rgba(239,68,68,0.3); }
+.badge-neutral { background: rgba(148,163,184,0.1); color: #94a3b8; border-color: rgba(148,163,184,0.25); }
+.badge-blue    { background: rgba(30,144,255,0.1);  color: #1e90ff; border-color: rgba(30,144,255,0.3); }
+
+/* Times */
+.mission-times {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+}
+.time-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+}
+.time-label { color: var(--text-secondary); }
+.time-value { color: var(--text-primary); font-weight: 600; }
+
+/* Actions */
+.mission-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.mission-actions .btn { flex: 1; text-align: center; }
+
+/* Result */
+.mission-result summary {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.mission-result pre {
+  background: #000;
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  max-height: 180px;
+  overflow-y: auto;
+  margin-top: 0.6rem;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Small buttons */
+.btn-sm {
+  padding: 0.42rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 5px;
+  letter-spacing: 0.03em;
+}
+.btn-outline {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  transition: border-color 0.2s, background 0.2s;
+}
+.btn-outline:hover { border-color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.05); }
+.btn-danger {
+  background: rgba(239,68,68,0.12);
+  border: 1px solid rgba(239,68,68,0.35);
+  color: #ef4444;
+  transition: background 0.2s;
+}
+.btn-danger:hover { background: rgba(239,68,68,0.25); }
+</style>
+{% endblock %}

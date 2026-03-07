@@ -1,0 +1,699 @@
+{% extends "ui/layout.html" %}
+{% block title %}Mobile Pentesting{% endblock %}
+
+{% block content %}
+
+<!-- ── Page Header ───────────────────────────────────────────────── -->
+<div class="page-header">
+  <div>
+    <h2>Mobile Bug Bounty</h2>
+    <p class="page-subtitle">decompile → static scan → secret hunting</p>
+  </div>
+  <button class="btn btn-primary add-btn" onclick="openModal()">+ Add Target</button>
+</div>
+
+<!-- ── Stats Bar ─────────────────────────────────────────────────── -->
+{% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
+<div class="stats-bar">
+
+  <div class="stat-card">
+    <div id="stat-total-targets" class="stat-number">{{ targets|length }}</div>
+    <div class="stat-label">Apps</div>
+  </div>
+
+  <div class="stat-card">
+    <div id="stat-total-scanning" class="stat-number" style="color:var(--warning-color);">{{ active_count }}</div>
+    <div class="stat-label">Scanning</div>
+  </div>
+
+  {% for cat_id, cat in categories.items() %}
+  {% set cat_total = 0 %}
+  {% for t in targets %}
+    {% set cat_total = cat_total + (t.mobile_findings.get(cat_id, [])|length) %}
+  {% endfor %}
+  <div class="stat-card">
+    <div id="stat-total-{{ cat_id }}" class="stat-number" style="color: {{ cat.color }};">{{ cat_total }}</div>
+    <div class="stat-label">{{ cat.label }}</div>
+  </div>
+  {% endfor %}
+
+</div>
+
+<!-- ── Filter Bar ─────────────────────────────────────────────────── -->
+<div class="filter-bar">
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="target-search" placeholder="Search package names…" oninput="filterTargets()">
+  </div>
+  <div class="filter-pills" id="filter-group">
+    <button class="pill active" onclick="setStatusFilter('all', this)">All</button>
+    <button class="pill" onclick="setStatusFilter('Scanning', this)">Scanning</button>
+    <button class="pill" onclick="setStatusFilter('Completed', this)">Completed</button>
+  </div>
+</div>
+
+<!-- ── Target Cards ───────────────────────────────────────────────── -->
+{% if targets %}
+<div class="targets-grid" id="targets-grid">
+  {% for t in targets %}
+  <div class="target-card {% if t.status == 'Scanning' and not t.paused %}card-scanning{% elif t.status == 'Completed' %}card-completed{% elif t.status == 'Error' %}card-error{% endif %}"
+       data-target-id="{{ t.id }}"
+       data-status="{{ t.status }}"
+       data-domain="{{ t.package_name|lower }}"
+       data-findings="{{ t.findings|length }}"
+       data-paused="{{ 'true' if t.paused else 'false' }}">
+
+    <!-- Header -->
+    <div class="tc-header">
+      <div class="tc-title-group">
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="tc-package">{{ t.package_name }}</div>
+            {% set has_critical = false %}
+            {% for cat, finds in t.mobile_findings.items() %}
+                {% for f in finds %}
+                    {% if f.status == 'CONFIRMED' %}
+                        {% set has_critical = true %}
+                    {% endif %}
+                {% endfor %}
+            {% endfor %}
+            {% if has_critical %}
+                <span class="badge error critical-glow" style="animation: pulse-red 2s infinite; box-shadow: 0 0 10px #ef4444;">🔥 CRITICAL</span>
+            {% endif %}
+        </div>
+        <span class="badge status-badge {% if t.status == 'Completed' %}success{% elif t.status == 'Error' %}error{% elif t.status == 'Scanning' %}warning{% endif %}">
+          {{ 'PAUSED' if t.paused else t.status|upper }}
+        </span>
+      </div>
+      <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
+            onsubmit="return confirm('Delete {{ t.package_name }}?')" class="del-form">
+        <button type="submit" class="del-btn" title="Delete">✕</button>
+      </form>
+    </div>
+
+    <!-- Progress bar (scanning only) -->
+    <div class="progress-section" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
+      <div class="prog-track">
+        <div class="prog-fill" style="width:{{ t.scan_progress or 5 }}%;"></div>
+      </div>
+      <div class="prog-phase">{{ t.current_phase or 'Initializing…' }}</div>
+    </div>
+
+    <!-- Findings counters -->
+    <div class="tc-findings">
+      {% for cat_id, cat in categories.items() %}
+      <div class="finding-pill">
+        <span class="count-{{ cat_id }} finding-count" style="color: {{ cat.color }};">{{ (t.mobile_findings.get(cat_id, [])|length) }}</span>
+        <span class="finding-name">{{ cat_id }}</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Actions -->
+    <div class="tc-actions">
+      <a href="{{ url_for('target_detail', target_id=t.id) }}" class="btn btn-outline btn-sm tc-audit">Audit Source →</a>
+
+      {% if t.status == 'Scanning' %}
+      <button class="btn btn-outline btn-sm btn-pause"
+              onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
+        {{ 'Resume' if t.paused else 'Pause' }}
+      </button>
+      {% else %}
+      <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0; display:inline; height:100%;">
+        <button type="submit" class="btn btn-primary btn-sm" title="Fast Relaunch (Keep Source)">Relaunch</button>
+      </form>
+      <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id, full='true') }}" style="margin:0; display:inline; height:100%;">
+        <button type="submit" class="btn btn-outline btn-sm" title="Full Relaunch (Re-download & Re-decompile)">Full</button>
+      </form>
+      {% endif %}
+    </div>
+
+  </div>
+  {% endfor %}
+</div>
+
+{% else %}
+<!-- Empty state -->
+<div class="empty-state">
+  <div class="empty-icon">📱</div>
+  <h3>No mobile targets yet</h3>
+  <p>Enter an Android package name or upload an APK to begin automated decompilation and security scanning.</p>
+  <button class="btn btn-primary" onclick="openModal()">+ Add First App</button>
+</div>
+{% endif %}
+
+
+<!-- ── ADD TARGET MODAL ───────────────────────────────────────────── -->
+<div id="addModal" class="modal-overlay" style="display:none;">
+  <div class="modal-backdrop" onclick="closeModal()"></div>
+  <div class="modal-box card">
+
+    <div class="modal-header">
+      <h3>Add Mobile Target</h3>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+
+    <form method="POST" action="{{ url_for('target_add') }}" id="addForm" enctype="multipart/form-data">
+      <input type="hidden" name="target_type" value="mobile">
+
+      <!-- Mode toggle -->
+      <div class="mode-toggle">
+        <button type="button" id="btn-mode-package" onclick="setAddMode('package')" class="mode-btn active">Package Name</button>
+        <button type="button" id="btn-mode-upload" onclick="setAddMode('upload')" class="mode-btn">Upload APK</button>
+      </div>
+
+      <!-- Package section -->
+      <div id="section-package" class="form-section">
+        <label class="field-label">Android Package Name</label>
+        <input type="text" name="package_name" id="packageInput" required placeholder="com.example.app" class="mono-input">
+      </div>
+
+      <!-- Upload section -->
+      <div id="section-upload" class="form-section" style="display:none;">
+        <label class="field-label">Target Label</label>
+        <input type="text" name="upload_label" id="uploadLabelInput" placeholder="My App" class="mono-input">
+        <label class="field-label" style="margin-top:1rem;">APK File</label>
+        <input type="file" name="apk_file" id="apkFileInput" accept=".apk" class="file-input">
+      </div>
+
+      <!-- Schedule -->
+      <label class="field-label">Analysis Schedule</label>
+      <select name="schedule" class="field-select">
+        <option value="none">One-time scan</option>
+        <option value="daily">Daily scan</option>
+      </select>
+
+      <!-- Advanced -->
+      <details class="adv-details">
+        <summary>⚙ Advanced Pipeline Configuration</summary>
+        <div class="adv-grid">
+          {% for phase_name, steps in phases %}
+          <div class="adv-phase">
+            <div class="adv-phase-label">{{ phase_name }}</div>
+            {% for step in steps %}
+            <label class="check-row">
+              <input type="checkbox" name="steps" value="{{ step }}" checked>
+              {{ categories[step].label if step in categories else step.replace('_',' ').title() }}
+            </label>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+
+      <button type="submit" class="btn btn-primary submit-btn">🚀 Initiate Analysis</button>
+    </form>
+  </div>
+</div>
+
+
+<!-- ── Scripts (unchanged logic) ──────────────────────────────────── -->
+<script>
+  function setAddMode(mode) {
+    const pkgSection   = document.getElementById('section-package');
+    const uploadSection= document.getElementById('section-upload');
+    const pkgBtn       = document.getElementById('btn-mode-package');
+    const uploadBtn    = document.getElementById('btn-mode-upload');
+    const pkgInput     = document.getElementById('packageInput');
+    const uploadLabel  = document.getElementById('uploadLabelInput');
+    const apkInput     = document.getElementById('apkFileInput');
+
+    if (mode === 'package') {
+      pkgSection.style.display = 'block'; uploadSection.style.display = 'none';
+      pkgBtn.classList.add('active'); uploadBtn.classList.remove('active');
+      pkgInput.required = true; uploadLabel.required = false; apkInput.required = false;
+    } else {
+      pkgSection.style.display = 'none'; uploadSection.style.display = 'block';
+      pkgBtn.classList.remove('active'); uploadBtn.classList.add('active');
+      pkgInput.required = false; uploadLabel.required = true; apkInput.required = true;
+    }
+  }
+
+  function openModal() {
+    document.getElementById('addModal').style.display = 'flex';
+    setAddMode('package');
+    setTimeout(() => document.getElementById('packageInput').focus(), 50);
+  }
+  function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+  let currentStatusFilter = 'all';
+  function setStatusFilter(status, btn) {
+    currentStatusFilter = status;
+    document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    filterTargets();
+  }
+
+  function filterTargets() {
+    const query = document.getElementById('target-search').value.toLowerCase();
+    document.querySelectorAll('.target-card').forEach(card => {
+      const domain = card.dataset.domain;
+      const status = card.dataset.status;
+      const visible = domain.includes(query) && (currentStatusFilter === 'all' || status === currentStatusFilter);
+      card.style.display = visible ? '' : 'none';
+    });
+  }
+
+  async function togglePause(targetId, isPaused, btn) {
+    const action = isPaused ? 'resume' : 'pause';
+    btn.disabled = true; btn.textContent = '…';
+    await fetch(`/api/targets/${targetId}/${action}`, { method: 'POST' });
+  }
+
+  async function pollTargets() {
+    const cards = document.querySelectorAll('.target-card');
+    if (!cards.length) return;
+
+    let scanningCount = 0;
+    const catTotals = {};
+    {% for cid in categories.keys() %} catTotals['{{ cid }}'] = 0; {% endfor %}
+
+    for (const card of cards) {
+      try {
+        const id = card.dataset.targetId;
+        const r = await fetch(`/api/targets/${id}/refresh`);
+        if (!r.ok) continue;
+        const t = await r.json();
+
+        const badge = card.querySelector('.status-badge');
+        if (badge) {
+          badge.textContent = t.paused ? 'PAUSED' : (t.status || '').toUpperCase();
+          badge.className = 'badge status-badge ' + (t.status === 'Completed' ? 'success' : t.status === 'Error' ? 'error' : 'warning');
+        }
+
+        const progSection = card.querySelector('.progress-section');
+        if (progSection) {
+          if (t.status === 'Scanning' && !t.paused) {
+            progSection.style.display = '';
+            progSection.querySelector('.prog-fill').style.width = (t.scan_progress || 5) + '%';
+            progSection.querySelector('.prog-phase').textContent = [t.current_phase, t.current_step].filter(Boolean).join(' — ');
+            scanningCount++;
+          } else progSection.style.display = 'none';
+        }
+
+        const pauseBtn = card.querySelector('.btn-pause');
+        if (pauseBtn) {
+          pauseBtn.disabled = false;
+          pauseBtn.textContent = t.paused ? 'Resume' : 'Pause';
+          pauseBtn.onclick = () => togglePause(id, t.paused, pauseBtn);
+        }
+
+        {% for cid in categories.keys() %}
+        const cCount_{{ cid }} = (t.mobile_findings['{{ cid }}'] || []).length;
+        const el_{{ cid }} = card.querySelector('.count-{{ cid }}');
+        if (el_{{ cid }}) el_{{ cid }}.textContent = cCount_{{ cid }};
+        catTotals['{{ cid }}'] += cCount_{{ cid }};
+        {% endfor %}
+
+      } catch (e) { }
+    }
+
+    document.getElementById('stat-total-scanning').textContent = scanningCount;
+    Object.entries(catTotals).forEach(([cid, total]) => {
+      const el = document.getElementById('stat-total-' + cid);
+      if (el) el.textContent = total;
+    });
+  }
+
+  pollTargets();
+  setInterval(pollTargets, 5000);
+</script>
+
+
+<!-- ── Styles ──────────────────────────────────────────────────────── -->
+<style>
+
+/* ── Page Header */
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+}
+.page-header h2 { margin: 0 0 0.2rem; font-size: 1.5rem; font-weight: 700; }
+.page-subtitle  { margin: 0; font-size: 0.82rem; color: var(--text-secondary); }
+.add-btn        { white-space: nowrap; }
+
+/* ── Stats Bar */
+.stats-bar {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 1.75rem;
+  overflow-x: auto;
+  scrollbar-width: none;          /* hide scrollbar — still scrollable */
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;            /* prevent shadow clip */
+}
+.stats-bar::-webkit-scrollbar { display: none; }
+
+.stat-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  padding: 0.85rem 1.1rem;
+  text-align: center;
+  flex: 1 0 80px;                 /* grow but never shrink below 80px */
+  min-width: 80px;
+  max-width: 130px;
+}
+.stat-number {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin-bottom: 0.3rem;
+  /* prevent overflow */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stat-label {
+  font-size: 0.6rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Filter Bar */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1.75rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+.search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 180px;
+}
+.search-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.85rem;
+  pointer-events: none;
+  color: var(--text-secondary);
+}
+.search-wrap input {
+  padding-left: 2.2rem;
+  width: 100%;
+  font-size: 0.85rem;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(255,255,255,0.07);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  box-sizing: border-box;
+}
+.search-wrap input:focus { outline: none; border-color: rgba(255,255,255,0.25); }
+
+.filter-pills { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.pill {
+  padding: 0.38rem 0.85rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.pill:hover  { border-color: rgba(255,255,255,0.25); color: var(--text-primary); }
+.pill.active { background: var(--text-primary); color: var(--bg-secondary, #0d0d0d); border-color: var(--text-primary); }
+
+/* ── Target Cards Grid */
+.targets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1.25rem;
+}
+
+/* ── Single Target Card */
+.target-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-left: 3px solid transparent;
+  border-radius: 0.85rem;
+  padding: 1.25rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  overflow: hidden;               /* prevent any child overflow */
+}
+.target-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
+
+.card-scanning  { border-left-color: var(--warning-color); }
+.card-completed { border-left-color: var(--success-color); }
+.card-error     { border-left-color: var(--danger-color, #ef4444); }
+
+/* Card header */
+.tc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.tc-title-group { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; flex: 1; }
+.tc-package {
+  font-size: 0.9rem;
+  font-weight: 700;
+  word-break: break-all;          /* long package names wrap instead of overflow */
+  overflow-wrap: break-word;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.del-form { flex-shrink: 0; margin: 0; }
+.del-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+  opacity: 0.55;
+  transition: opacity 0.15s, background 0.15s;
+}
+.del-btn:hover { opacity: 1; background: rgba(239,68,68,0.15); color: #ef4444; }
+
+/* Badge */
+.badge { display: inline-block; padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.badge.success { background: rgba(34,197,94,0.12);  color: #22c55e; }
+.badge.warning { background: rgba(234,179,8,0.12);  color: #eab308; }
+.badge.error   { background: rgba(239,68,68,0.12);  color: #ef4444; }
+
+/* Progress */
+.progress-section { display: flex; flex-direction: column; gap: 0.3rem; }
+.prog-track { background: rgba(255,255,255,0.06); height: 3px; border-radius: 2px; overflow: hidden; }
+.prog-fill  { height: 100%; background: var(--text-primary); border-radius: 2px; transition: width 1s ease; }
+.prog-phase { font-size: 0.68rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Findings row */
+.tc-findings {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+}
+.tc-findings::-webkit-scrollbar { display: none; }
+
+.finding-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 48px;
+  flex-shrink: 0;
+}
+.finding-count { font-size: 1.05rem; font-weight: 700; line-height: 1; }
+.finding-name  { font-size: 0.55rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; margin-top: 2px; }
+
+/* Card actions */
+.tc-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.tc-audit   { flex: 1; text-align: center; }
+.btn-sm { padding: 0.4rem 0.8rem; font-size: 0.75rem; font-weight: 600; border-radius: 5px; letter-spacing: 0.02em; }
+
+/* ── Empty State */
+.empty-state {
+  text-align: center;
+  padding: 5rem 2rem;
+  background: rgba(255,255,255,0.01);
+  border: 1px dashed var(--border-color);
+  border-radius: 1rem;
+}
+.empty-icon  { font-size: 3rem; margin-bottom: 1rem; opacity: 0.25; }
+.empty-state h3 { margin: 0 0 0.5rem; }
+.empty-state p  { color: var(--text-secondary); font-size: 0.88rem; max-width: 380px; margin: 0 auto 1.5rem; }
+
+/* ── Modal */
+.modal-overlay  { position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center; }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.82); backdrop-filter: blur(5px); }
+.modal-box {
+  position: relative;
+  z-index: 1;
+  width: min(540px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 1.75rem 2rem;
+  border-radius: 1rem;
+  box-shadow: 0 24px 48px rgba(0,0,0,0.4);
+}
+.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+.modal-header h3 { margin: 0; font-size: 1.1rem; }
+.modal-close { background: none; border: none; color: var(--text-secondary); font-size: 1.4rem; cursor: pointer; line-height: 1; padding: 0; }
+.modal-close:hover { color: var(--text-primary); }
+
+/* Mode toggle */
+.mode-toggle {
+  display: flex;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 3px;
+  margin-bottom: 1.25rem;
+}
+.mode-btn {
+  flex: 1;
+  padding: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+  letter-spacing: 0.03em;
+}
+.mode-btn.active { background: var(--primary-color, #fff); color: #000; }
+
+/* Form fields */
+.form-section { margin-bottom: 1.1rem; }
+.field-label {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+.mono-input {
+  width: 100%;
+  font-family: 'Fira Code', 'Courier New', monospace;
+  font-size: 0.85rem;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text-primary);
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}
+.mono-input:focus { outline: none; border-color: rgba(255,255,255,0.3); }
+.file-input {
+  width: 100%;
+  font-size: 0.8rem;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text-primary);
+  padding: 0.5rem;
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+.field-select {
+  width: 100%;
+  font-size: 0.85rem;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid rgba(255,255,255,0.1);
+  color: var(--text-primary);
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  margin-bottom: 1.1rem;
+  box-sizing: border-box;
+}
+
+/* Advanced details */
+.adv-details {
+  margin-bottom: 1.5rem;
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.adv-details summary {
+  padding: 0.6rem 0.9rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  cursor: pointer;
+  user-select: none;
+  background: rgba(0,0,0,0.1);
+}
+.adv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
+  padding: 1rem;
+  background: rgba(0,0,0,0.12);
+}
+.adv-phase-label {
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  padding-bottom: 4px;
+  margin-bottom: 0.6rem;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 6px;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.check-row input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--primary-color, #fff);
+}
+
+.submit-btn { width: 100%; padding: 0.8rem; font-size: 0.88rem; font-weight: 700; margin-top: 0.25rem; }
+
+/* Consistent button extras */
+.btn-outline {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  transition: border-color 0.15s, background 0.15s;
+}
+.btn-outline:hover { border-color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.04); }
+
+</style>
+
+{% endblock %}

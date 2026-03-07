@@ -1,0 +1,17 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}Security Access{% endblock %}
+
+{% block content %}
+<div style="max-width: 400px; margin: 5rem auto; text-align: center;">
+    <h2 style="color: var(--text-secondary); margin-bottom: 2rem;">AUTHENTICATION REQUIRED</h2>
+    <form method="POST" class="card">
+        <label
+            style="display: block; text-align: left; margin-bottom: 0.5rem; color: var(--text-secondary); font-size: 0.8rem;">ENGINE
+            ACCESS KEY</label>
+        <input type="password" name="password" placeholder="••••••••" required autofocus>
+        <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 1rem;">INITIALIZE
+            INTERFACE</button>
+    </form>
+</div>
+{% endblock %}

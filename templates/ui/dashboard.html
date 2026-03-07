@@ -1,0 +1,315 @@
+{% extends "ui/layout.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+
+<!-- GLOBAL STATUS OVERVIEW -->
+<section class="global-status-grid" style="margin-bottom: 2rem;">
+    <div class="card status-card">
+        <div class="status-val">{{ emmu_stats.targets }}</div>
+        <div class="status-label">🎯 Total Targets</div>
+    </div>
+    <div class="card status-card">
+        <div class="status-val" style="color: var(--accent-color);">{{ emmu_stats.active_scans }}</div>
+        <div class="status-label">⚡ Active Scans</div>
+    </div>
+    <div class="card status-card">
+        <div class="status-val" style="color: #ff4444;">{{ emmu_stats.findings }}</div>
+        <div class="status-label">🛠 Findings Found</div>
+    </div>
+    <div class="card status-card">
+        <div class="status-val" style="color: #00ff9d;">{{ emmu_stats.secrets }}</div>
+        <div class="status-label">🔑 Secrets Leaked</div>
+    </div>
+    <div class="card status-card">
+        <div class="status-val">{{ emmu_stats.assets }}</div>
+        <div class="status-label">📦 Assets Mapping</div>
+    </div>
+</section>
+
+<section class="dashboard-grid">
+
+    <!-- SYSTEM INVENTORY -->
+    <div class="card dashboard-card">
+        <div class="card-header">
+            <h3>System Inventory</h3>
+            <span class="badge success">ONLINE</span>
+        </div>
+
+        <div class="inventory-list">
+            <div class="inventory-item">
+                <span>📊 Total Agents</span>
+                <strong>{{ agents_count }}</strong>
+            </div>
+
+            <div class="inventory-item">
+                <span>🔌 Connected MCPs</span>
+                <strong>{{ mcp_count }}</strong>
+            </div>
+
+            <div class="inventory-item">
+                <span>📱 Mobile Targets</span>
+                <strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong>
+            </div>
+
+            <div class="inventory-item">
+                <span>🛡 Reviewer Loop</span>
+                <span class="badge success">ACTIVE</span>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- SYSTEM RESOURCES -->
+    <div class="card dashboard-card">
+        <h3>System Resources</h3>
+
+        <div class="resource-block">
+            <div class="resource-label">
+                <span>CPU Load</span>
+                <span id="cpu-val">0%</span>
+            </div>
+            <div class="progress-bar">
+                <div id="cpu-bar" class="progress-fill"></div>
+            </div>
+        </div>
+
+        <div class="resource-block">
+            <div class="resource-label">
+                <span>Memory</span>
+                <span id="mem-val">0%</span>
+            </div>
+            <div class="progress-bar">
+                <div id="mem-bar" class="progress-fill"></div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- OPERATIONS -->
+    <div class="card dashboard-card">
+        <h3>Operations</h3>
+
+        <div class="operations">
+            <a href="{{ url_for('template_list') }}" class="btn btn-outline full-btn">
+                PROMPT TEMPLATES
+            </a>
+
+            <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">
+                SCHEDULED MISSIONS
+            </a>
+
+            <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">
+                TOOL CONFIGURATION
+            </a>
+        </div>
+    </div>
+
+</section>
+
+
+<!-- LIVE ACTIVITY -->
+<section class="log-section">
+    <div class="card log-card">
+        <div class="card-header">
+            <h3>Live Activity</h3>
+            <a href="{{ url_for('view_logs') }}" class="log-link">VIEW ALL →</a>
+        </div>
+
+        <pre id="log-monitor">Loading log stream...</pre>
+    </div>
+</section>
+
+
+
+<style>
+    /* GRID LAYOUT */
+    .dashboard-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 2rem;
+    }
+
+    .dashboard-card {
+        padding: 2rem;
+        border-radius: 1.5rem;
+        background: transparent;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+        transition: 0.3s ease;
+    }
+
+    .dashboard-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--accent-color);
+    }
+
+    /* GLOBAL STATUS */
+    .global-status-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1.5rem;
+    }
+
+    .status-card {
+        text-align: center;
+        padding: 1.5rem;
+        background: rgba(255, 255, 255, 0.02);
+        border: 1px solid var(--border-color);
+        border-radius: 1rem;
+        transition: 0.3s;
+    }
+
+    .status-card:hover {
+        background: rgba(0, 163, 255, 0.05);
+        border-color: var(--accent-color);
+    }
+
+    .status-val {
+        font-size: 2.2rem;
+        font-weight: 800;
+        margin-bottom: 0.25rem;
+        font-family: 'Inter', sans-serif;
+    }
+
+    .status-label {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--text-secondary);
+        font-weight: 700;
+    }
+
+    /* HEADERS */
+    .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 1rem;
+    }
+
+    /* INVENTORY */
+    .inventory-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .inventory-item {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.9rem;
+        color: var(--text-secondary);
+    }
+
+    .inventory-item strong {
+        color: white;
+    }
+
+    /* RESOURCES */
+    .resource-block {
+        margin-top: 1.5rem;
+    }
+
+    .resource-label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        font-weight: 700;
+        color: var(--text-secondary);
+        margin-bottom: 0.5rem;
+    }
+
+    .progress-bar {
+        width: 100%;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 6px;
+        overflow: hidden;
+    }
+
+    .progress-fill {
+        width: 0%;
+        height: 100%;
+        background: var(--accent-color);
+        transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: 0 0 10px var(--accent-color);
+    }
+
+    /* OPERATIONS */
+    .operations {
+        margin-top: 1.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .full-btn {
+        width: 100%;
+    }
+
+    /* LOG SECTION */
+    .log-section {
+        margin-top: 2.5rem;
+    }
+
+    .log-card {
+        padding: 2rem;
+        border-radius: 1.5rem;
+    }
+
+    .log-link {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+    }
+
+    #log-monitor {
+        height: 320px;
+        overflow-y: auto;
+        font-size: 0.8rem;
+        background: #050505;
+        padding: 1.5rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        color: #00ff9d;
+        font-family: "Courier New", monospace;
+    }
+
+    #log-monitor::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    #log-monitor::-webkit-scrollbar-thumb {
+        background: var(--accent-color);
+        border-radius: 6px;
+    }
+</style>
+
+
+
+<script>
+    function refreshStats() {
+        fetch('/api/stats').then(r => r.json()).then(data => {
+            document.getElementById('cpu-val').textContent = data.cpu + '%';
+            document.getElementById('cpu-bar').style.width = data.cpu + '%';
+            document.getElementById('mem-val').textContent = data.memory + '%';
+            document.getElementById('mem-bar').style.width = data.memory + '%';
+        });
+    }
+
+    function refreshLogs() {
+        fetch('/api/logs?lines=20').then(r => r.json()).then(data => {
+            const monitor = document.getElementById('log-monitor');
+            monitor.textContent = data.logs;
+            monitor.scrollTop = monitor.scrollHeight;
+        });
+    }
+
+    refreshStats();
+    refreshLogs();
+    setInterval(refreshStats, 2000);
+    setInterval(refreshLogs, 5000);
+</script>
+
+{% endblock %}

@@ -1,0 +1,831 @@
+import time
+import uuid
+from typing import Dict, List, Optional,Any
+from sqlalchemy.orm.attributes import flag_modified
+
+from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
+                                Target, init_db)
+
+
+class TargetManager:
+    def __init__(self):
+        init_db()
+
+    def is_paused(self, target_id: str) -> bool:
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            return bool(t.paused) if t else False
+        finally:
+            session.close()
+
+    def pause_target(self, target_id: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.paused = 1
+                session.commit()
+        finally:
+            session.close()
+
+    def resume_target(self, target_id: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.paused = 0
+                session.commit()
+        finally:
+            session.close()
+
+    def get_global_stats(self) -> Dict:
+        session = SessionLocal()
+        try:
+            total_targets = session.query(Target).count()
+            mobile_targets = session.query(Target).filter(Target.target_type == "mobile").count()
+            active_scans = (
+                session.query(Target).filter(Target.status == "Scanning").count()
+            )
+            total_findings = session.query(Finding).count()
+
+            # Count secrets and assets from all SecurityData
+            all_sd = session.query(SecurityData).all()
+            total_secrets = 0
+            total_assets = 0
+            for sd in all_sd:
+                total_secrets += len(sd.secrets or [])
+                total_assets += len(sd.assets or [])
+
+            return {
+                "targets": total_targets,
+                "mobile_targets": mobile_targets,
+                "active_scans": active_scans,
+                "findings": total_findings,
+                "secrets": total_secrets,
+                "assets": total_assets,
+            }
+        finally:
+            session.close()
+
+    def _target_to_dict(self, t: Target) -> Dict:
+        """Serialize a Target ORM object to a dictionary for UI compatibility."""
+        res = {
+            "id": t.id,
+            "domain": t.domain,
+            "target_type": t.target_type,
+            "package_name": t.package_name,
+            "status": t.status,
+            "paused": bool(t.paused),
+            "schedule": t.schedule,
+            "last_scanned": t.last_scanned,
+            "added_at": t.added_at,
+            "current_phase": t.current_phase,
+            "current_step": t.current_step,
+            "scan_progress": t.scan_progress,
+            "version": t.version,
+            "v": t.v or {},
+            "phase_history": t.phase_history or [],
+            "intelligence": t.intelligence or {},
+            "drift": t.drift or {},
+            "logs": t.logs or "",
+            "completed_steps": t.completed_steps or [],
+            "enabled_steps": t.enabled_steps or [],
+            "findings": [],
+            "subdomains": [],
+            "ips": [],
+            "endpoints": [],
+            "parameters": [],
+            "technologies": [],
+            "cloud_resources": [],
+            "api_routes": {},
+            "screenshots": [],
+            "secrets": [],
+            "assets": [],
+            "js_assets": [],
+            "js_findings": [],
+            "hunter_logs": [],
+            "ports": [],
+        }
+
+        # Load findings
+        for f in t.findings:
+            res["findings"].append(
+                {
+                    "severity": f.severity,
+                    "name": f.name,
+                    "description": f.description,
+                    "timestamp": f.timestamp,
+                }
+            )
+
+        # Load subdomains
+        for s in t.subdomains:
+            res["subdomains"].append(s.domain)
+
+        # Load SecurityData
+        if t.security_data:
+            res["ips"] = t.security_data.ips or []
+            res["endpoints"] = t.security_data.endpoints or []
+            res["parameters"] = t.security_data.parameters or []
+            res["technologies"] = t.security_data.technologies or []
+            res["cloud_resources"] = t.security_data.cloud_resources or []
+            res["api_routes"] = t.security_data.api_routes or {}
+            res["screenshots"] = t.security_data.screenshots or []
+            res["secrets"] = t.security_data.secrets or []
+            res["assets"] = t.security_data.assets or []
+            res["js_assets"] = t.security_data.assets or []  # Alias for UI
+            res["js_findings"] = t.security_data.js_findings or []
+            res["hunter_logs"] = t.security_data.hunter_logs or []
+            res["mobile_findings"] = t.security_data.mobile_findings or {}
+            res["ports"] = t.security_data.ports or []
+            res["mobile_findings"] = t.security_data.mobile_findings or {} if t.security_data else {}
+
+        return res
+
+    def get_all_targets(self, target_type: Optional[str] = None) -> List[Dict]:
+        session = SessionLocal()
+        try:
+            query = session.query(Target)
+            if target_type:
+                query = query.filter(Target.target_type == target_type)
+            targets = query.order_by(Target.added_at.desc()).all()
+            return [self._target_to_dict(t) for t in targets]
+        finally:
+            session.close()
+
+    def get_target(self, target_id: str) -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.id == target_id).first()
+            if target:
+                return self._target_to_dict(target)
+            return None
+        finally:
+            session.close()
+
+    def get_target_by_domain(self, domain: str, target_type: str = "web") -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.domain == domain, Target.target_type == target_type).first()
+            if target:
+                return self._target_to_dict(target)
+            return None
+        finally:
+            session.close()
+
+    def get_target_by_package(self, package_name: str) -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.package_name == package_name, Target.target_type == "mobile").first()
+            if target:
+                return self._target_to_dict(target)
+            return None
+        finally:
+            session.close()
+
+    def get_subdomains(self, target_id: str) -> List[str]:
+        session = SessionLocal()
+        try:
+            subs = (
+                session.query(Subdomain).filter(Subdomain.target_id == target_id).all()
+            )
+            return [s.domain for s in subs]
+        finally:
+            session.close()
+
+    def get_endpoints(self, target_id: str) -> List[str]:
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            return list(sd.endpoints or []) if sd else []
+        finally:
+            session.close()
+
+    def get_findings(self, target_id: str) -> List[Dict]:
+        session = SessionLocal()
+        try:
+            findings = (
+                session.query(Finding).filter(Finding.target_id == target_id).all()
+            )
+            return [
+                {
+                    "id": f.id,
+                    "name": f.name,
+                    "severity": f.severity,
+                    "description": f.description,
+                }
+                for f in findings
+            ]
+        finally:
+            session.close()
+
+    def add_target(
+        self,
+        domain: str,
+        schedule: Optional[str] = None,
+        enabled_steps: List[str] = None,
+        target_type: str = "web",
+        package_name: Optional[str] = None,
+    ) -> Dict:
+        session = SessionLocal()
+        try:
+            t_id = str(uuid.uuid4())
+            new_target = Target(
+                id=t_id,
+                domain=domain,
+                target_type=target_type,
+                package_name=package_name,
+                schedule=schedule,
+                enabled_steps=enabled_steps or [],
+                added_at=time.time(),
+                v={
+                    "status": 1,
+                    "logs": 1,
+                    "findings": 1,
+                    "subdomains": 1,
+                    "endpoints": 1,
+                    "params": 1,
+                    "ips": 1,
+                    "api": 1,
+                    "cloud": 1,
+                    "ss": 1,
+                    "secrets": 1,
+                    "assets": 1,
+                    "techs": 1,
+                    "source_code": 1,
+                },
+            )
+            session.add(new_target)
+
+            # Init empty security data
+            sec_data = SecurityData(target_id=t_id)
+            session.add(sec_data)
+
+            session.commit()
+            return self._target_to_dict(new_target)
+        finally:
+            session.close()
+
+    def update_target_status(self, target_id: str, status: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.status = status
+                t.version += 1
+                v = dict(t.v or {})
+                v["status"] = v.get("status", 0) + 1
+                t.v = v
+                session.commit()
+        finally:
+            session.close()
+
+    def reset_target(self, target_id: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                # Clear findings/subdomains
+                session.query(Finding).filter(Finding.target_id == target_id).delete()
+                session.query(Subdomain).filter(
+                    Subdomain.target_id == target_id
+                ).delete()
+
+                # Reset metadata
+                t.logs = ""
+                t.current_phase = ""
+                t.current_step = ""
+                t.scan_progress = 0
+                t.status = "Idle"
+                t.completed_steps = []
+                t.version = 1
+                t.v = {
+                    "status": 1,
+                    "logs": 1,
+                    "findings": 1,
+                    "subdomains": 1,
+                    "endpoints": 1,
+                    "params": 1,
+                    "ips": 1,
+                    "api": 1,
+                    "cloud": 1,
+                    "ss": 1,
+                }
+
+                # Reset security data
+                sd = (
+                    session.query(SecurityData)
+                    .filter(SecurityData.target_id == target_id)
+                    .first()
+                )
+                if sd:
+                    sd.ips = []
+                    sd.parameters = []
+                    sd.technologies = []
+                    sd.cloud_resources = []
+                    sd.api_routes = {}
+                    sd.screenshots = []
+                    sd.secrets = []
+                    sd.assets = []
+                    sd.ports = []
+                    sd.js_findings = []
+                    sd.hunter_logs = []
+                    sd.mobile_findings = {}
+
+                session.commit()
+        finally:
+            session.close()
+
+    def update_target_phase(
+        self, target_id: str, phase: str, step: str, progress: int = 0
+    ):
+        # Phase priority to prevent UI regression (e.g. Phase 3 -> Phase 1 jumpback)
+        PRIORITY = {
+            "": 0,
+            "Starting": 1,
+            "Passive Recon": 2,
+            "Active Discovery": 3,
+            "Deep Analysis": 4,
+            "Completed": 5,
+            "Error": 5,
+            "Stopped": 5,
+        }
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                new_p = PRIORITY.get(phase, 1)
+                old_p = PRIORITY.get(t.current_phase, 0)
+
+                if new_p >= old_p:
+                    t.current_phase = phase
+                    t.current_step = step
+
+                # Progress is always updated as it is global (0-100%)
+                t.scan_progress = progress
+                t.version += 1
+                v = dict(t.v or {})
+                v["status"] = v.get("status", 0) + 1
+                t.v = v
+                session.commit()
+        finally:
+            session.close()
+
+    def mark_step_complete(self, target_id: str, step_name: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                steps = list(t.completed_steps or [])
+                if step_name not in steps:
+                    steps.append(step_name)
+                    t.completed_steps = steps
+                    session.commit()
+        finally:
+            session.close()
+
+    def append_log(self, target_id: str, log_line: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.logs = (t.logs or "") + log_line + "\n"
+                t.version += 1
+                v = dict(t.v or {})
+                v["logs"] = v.get("logs", 0) + 1
+                t.v = v
+                session.commit()
+        finally:
+            session.close()
+
+    def add_finding(
+        self, target_id: str, severity: str, name: str, description: str = ""
+    ):
+        session = SessionLocal()
+        try:
+            f = Finding(
+                target_id=target_id,
+                severity=severity,
+                name=name,
+                description=description,
+                timestamp=time.time(),
+            )
+            session.add(f)
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                v = dict(t.v or {})
+                v["findings"] = v.get("findings", 0) + 1
+                t.v = v
+
+            session.commit()
+        finally:
+            session.close()
+
+    def add_subdomain(self, target_id: str, subdomain: str):
+        session = SessionLocal()
+        try:
+            exists = (
+                session.query(Subdomain)
+                .filter(Subdomain.target_id == target_id, Subdomain.domain == subdomain)
+                .first()
+            )
+
+            if not exists:
+                s = Subdomain(target_id=target_id, domain=subdomain)
+                session.add(s)
+
+                t = session.query(Target).filter(Target.id == target_id).first()
+                if t:
+                    t.version += 1
+                    v = dict(t.v or {})
+                    v["subdomains"] = v.get("subdomains", 0) + 1
+                    t.v = v
+
+                session.commit()
+        finally:
+            session.close()
+
+    def add_ip(self, target_id: str, ip: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                ips = list(sd.ips or [])
+                if ip not in ips:
+                    ips.append(ip)
+                    sd.ips = ips
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["ips"] = v.get("ips", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_endpoint(self, target_id: str, endpoint: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                urls = list(sd.endpoints or [])
+                if endpoint not in urls:
+                    urls.append(endpoint)
+                    sd.endpoints = urls
+                    flag_modified(sd, "endpoints")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["endpoints"] = v.get("endpoints", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_parameter(self, target_id: str, param: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                params = list(sd.parameters or [])
+                if param not in params:
+                    params.append(param)
+                    sd.parameters = params
+                    flag_modified(sd, "parameters")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["params"] = v.get("params", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_api_route(self, target_id: str, prefix: str, endpoint: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                routes = dict(sd.api_routes or {})
+                if prefix not in routes:
+                    routes[prefix] = []
+                if endpoint not in routes[prefix]:
+                    routes[prefix].append(endpoint)
+                    sd.api_routes = routes
+                    flag_modified(sd, "api_routes")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["api"] = v.get("api", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_cloud_resource(self, target_id: str, resource: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                res = list(sd.cloud_resources or [])
+                if resource not in res:
+                    res.append(resource)
+                    sd.cloud_resources = res
+                    flag_modified(sd, "cloud_resources")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["cloud"] = v.get("cloud", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def skip_step(self, target_id: str, step_name: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                skips = list(t.skipped_steps or [])
+                if step_name not in skips:
+                    skips.append(step_name)
+                    t.skipped_steps = skips
+                    flag_modified(t, "skipped_steps")
+                    session.commit()
+                    self.append_log(target_id, f"⏩ Step '{step_name}' marked for skipping.")
+        finally:
+            session.close()
+
+    def is_step_skipped(self, target_id: str, step_name: str) -> bool:
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                skips = t.skipped_steps or []
+                return step_name in skips
+            return False
+        finally:
+            session.close()
+
+    def add_hunter_log(self, target_id: str, hunter_name: str, message: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t and t.security_data:
+                logs = list(t.security_data.hunter_logs or [])
+                logs.append({
+                    "timestamp": time.time(),
+                    "hunter": hunter_name,
+                    "message": message
+                })
+                # Keep last 50
+                t.security_data.hunter_logs = logs[-50:]
+                flag_modified(t.security_data, "hunter_logs")
+                session.commit()
+        finally:
+            session.close()
+
+    def add_screenshot(self, target_id: str, ss_path: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                ss = list(sd.screenshots or [])
+                if ss_path not in ss:
+                    ss.append(ss_path)
+                    sd.screenshots = ss
+                    flag_modified(sd, "screenshots")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["ss"] = v.get("ss", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_technology(self, target_id: str, tech: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                techs = list(sd.technologies or [])
+                if tech not in techs:
+                    techs.append(tech)
+                    sd.technologies = techs
+                    flag_modified(sd, "technologies")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["status"] = v.get("status", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_secret(self, target_id: str, secret: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                secrets = list(sd.secrets or [])
+                if secret not in secrets:
+                    secrets.append(secret)
+                    sd.secrets = secrets
+                    flag_modified(sd, "secrets")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["secrets"] = v.get("secrets", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_port(self, target_id: str, port: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                ports = list(sd.ports or [])
+                if port not in ports:
+                    ports.append(port)
+                    sd.ports = ports
+                    flag_modified(sd, "ports")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["ports"] = v.get("ports", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_js_asset(self, target_id: str, asset: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                assets = list(sd.assets or [])
+                if asset not in assets:
+                    assets.append(asset)
+                    sd.assets = assets
+                    flag_modified(sd, "assets")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["assets"] = v.get("assets", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_js_finding(self, target_id: str, finding_line: str):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                findings = list(sd.js_findings or [])
+                if finding_line not in findings:
+                    findings.append(finding_line)
+                    sd.js_findings = findings
+                    flag_modified(sd, "js_findings")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["js_findings"] = v.get("js_findings", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_mobile_finding(self, target_id: str, category: str, item: Any):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                import copy
+                data = copy.deepcopy(sd.mobile_findings or {})
+                if category not in data:
+                    data[category] = []
+                item_val = item.get('value') if isinstance(item, dict) else item
+
+                exists = any(
+                    (i.get('value') if isinstance(i, dict) else i) == item_val
+                    for i in data[category]
+                )
+                if not exists:
+                    data[category].append(item)
+                    # CRITICAL: Create completely new object tree for SQLAlchemy
+                    sd.mobile_findings = copy.deepcopy(data)
+                    # Force SQLAlchemy to mark as dirty (sometimes needed for JSON)
+                    from sqlalchemy.orm.attributes import flag_modified
+                    flag_modified(sd, "mobile_findings")
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["mobile_findings"] = v.get("mobile_findings", 0) + 1
+                        t.v = v
+
+                    session.commit()
+                    return True
+                else:
+                    return False
+        except Exception as e:
+            session.rollback()
+            print(f"[DB ERROR] {e}")
+            raise
+        finally:
+            session.close()
+        return False
+
+    def delete_target(self, target_id: str):
+        session = SessionLocal()
+        try:
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                session.delete(t)
+                session.commit()
+        finally:
+            session.close()
+
+
+TARGET_MANAGER = TargetManager()

@@ -1,0 +1,194 @@
+"""
+Active discovery steps — Phase 2, operates on batches of subdomains.
+Overhauled for high-fidelity JSON parsing and aggressive crawling.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import shlex
+import subprocess
+import sys
+import json
+from typing import List
+from urllib.parse import urlparse
+
+import aiohttp
+
+from core.core.config import Config
+from core.core.config import Config
+from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
+
+logger = logging.getLogger(__name__)
+TIMEOUT = aiohttp.ClientTimeout(total=60)
+
+_GO_PATHS = Config.GO_BIN_PATH
+
+
+# ── Shared helpers ────────────────────────────────────────────────────────────
+
+def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
+    if sys.platform != "win32":
+        return parts
+    prefix = f"export PATH=$PATH:{_GO_PATHS}; "
+    cmd_str = prefix + " ".join(shlex.quote(str(p)) for p in parts)
+    return ["kali", "run", cmd_str]
+
+async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
+    def _sync():
+        try:
+            env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+            # Add Go Bin Path to environment for Linux
+            if sys.platform != "win32":
+                env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+
+            if tm:
+                cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
+                tm.append_log(ctx.target_id, f"[$] {cmd_str}")
+
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ctx.workspace, text=True, bufsize=1, env=env)
+            lines = []
+            for line in proc.stdout:
+                clean = ToolOutputSanitizer.clean(line)
+                if clean: lines.append(clean)
+            proc.wait()
+            output = "\n".join(lines)
+            return output
+        except Exception as e:
+            if tm: tm.append_log(ctx.target_id, f"[!] subprocess error: {e}")
+            return ""
+
+    return await asyncio.wait_for(asyncio.to_thread(_sync), timeout=timeout)
+
+def _write_batch(path: str, items: List[str]) -> None:
+    with open(path, "w") as f:
+        f.write("\n".join(items) + "\n")
+
+# ── Steps ─────────────────────────────────────────────────────────────────────
+
+async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech, tm) -> None:
+    """Probe live hosts with httpx using JSON for 100% parsing reliability."""
+    if not batch: return
+    batch_file = ctx.path(f"httpx_in_{os.getpid()}.txt")
+    _write_batch(batch_file, batch)
+
+    cmd = _build_cmd([
+        "httpx-toolkit", "-l", ctx.wsl_path(batch_file),
+        "-json",'-title', "-silent", "-threads", "50"
+    ], ctx)
+
+    output = await _run(cmd, ctx, tm, timeout=300)
+    found_count = 0
+    for line in output.splitlines():
+        try:
+            data = json.loads(line)
+            url = data.get("url")
+            if url:
+                await add_ep(url, "httpx")
+                found_count += 1
+                if data.get("host"):
+                    tm.add_ip(ctx.target_id, f"{data.get('input')}|{data.get('host')}")
+                for t in data.get("tech", []):
+                    tm.add_technology(ctx.target_id, f"{data.get('input')}|{t}")
+        except: continue
+    
+    tm.append_log(ctx.target_id, f"    [httpx] Discovered {found_count} live endpoints")
+    if os.path.exists(batch_file): os.unlink(batch_file)
+
+async def batch_katana_spider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
+    """Crawl with katana — full batch processing."""
+    if not batch: return
+    batch_file = ctx.path(f"katana_in_{os.getpid()}.txt")
+    # Seed with protocols
+    urls = [f"http://{b}" if not b.startswith("http") else b for b in batch]
+    _write_batch(batch_file, urls)
+
+    cmd = _build_cmd([
+        "katana", "-list", ctx.wsl_path(batch_file),
+        "-d", "2", "-jc", "-jsl", "-kf", "all", "-silent"
+    ], ctx)
+
+    output = await _run(cmd, ctx, tm, timeout=400)
+    found_count = 0
+    for line in output.splitlines():
+        u = line.strip()
+        if u.startswith("http"):
+            await add_ep(u, "katana")
+            found_count += 1
+            if ".js" in u.lower(): tm.add_js_asset(ctx.target_id, u)
+    
+    tm.append_log(ctx.target_id, f"    [katana] Found {found_count} new URLs")
+    if os.path.exists(batch_file): os.unlink(batch_file)
+
+async def batch_gospider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
+    """Gospider logic — process top 10 most promising targets from batch."""
+    if not batch: return
+    # Gospider is slower, so we select targets
+    targets = [f"http://{b}" if not b.startswith("http") else b for b in batch[:10]]
+    for host in targets:
+        cmd = _build_cmd(["gospider", "-s", host, "-d", "2", "--other-source", "--silent"], ctx)
+        output = await _run(cmd, ctx, tm, timeout=120)
+        for line in output.splitlines():
+            if " - " in line:
+                u = line.split(" - ")[-1].strip()
+                if u.startswith("http"):
+                    await add_ep(u, "gospider")
+                    if ".js" in u.lower(): tm.add_js_asset(ctx.target_id, u)
+
+async def batch_js_discovery(ctx: ScanContext, batch: List[str], tm) -> None:
+    """Explicitly hunt for JS files using subjs."""
+    if not batch: return
+    urls_file = ctx.path(f"js_hunt_in_{os.getpid()}.txt")
+    _write_batch(urls_file, batch)
+
+    cmd = _build_cmd(["subjs", "-i", ctx.wsl_path(urls_file)], ctx)
+    output = await _run(cmd, ctx, tm, timeout=120)
+    found_count = 0
+    for line in output.splitlines():
+        js = line.strip()
+        if js.startswith("http") and ".js" in js.lower():
+            tm.add_js_asset(ctx.target_id, js)
+            found_count += 1
+    if found_count > 0:
+        tm.append_log(ctx.target_id, f"    [js_discovery] Found {found_count} JS files")
+    if os.path.exists(urls_file): os.unlink(urls_file)
+
+async def batch_param_extract(ctx: ScanContext, batch: List[str], tm) -> None:
+    found_urls = set()
+    for item in batch:
+        if "?" in item and urlparse(item).query:
+            found_urls.add(item)
+    for url in found_urls:
+        tm.add_parameter(ctx.target_id, url)
+
+async def batch_naabu_ports(ctx: ScanContext, batch: List[str], add_port, tm) -> None:
+    if not batch: return
+    batch_file = ctx.path(f"naabu_in_{os.getpid()}.txt")
+    _write_batch(batch_file, batch)
+    cmd = _build_cmd(["naabu", "-l", ctx.wsl_path(batch_file), "-top-ports", "100", "-silent"], ctx)
+    output = await _run(cmd, ctx, tm, timeout=300)
+    for line in output.splitlines():
+        if ":" in line: tm.add_port(ctx.target_id, line.strip())
+    if os.path.exists(batch_file): os.unlink(batch_file)
+
+async def batch_shodan(ctx: ScanContext, batch: List[str], add_ip, tm) -> None:
+    key = Config.SHODAN_API_KEY
+    if not key: return
+    async with aiohttp.ClientSession() as s:
+        try:
+            async with s.get(f"https://api.shodan.io/dns/domain/{ctx.domain}", params={"key": key}, timeout=TIMEOUT) as resp:
+                data = await resp.json(content_type=None)
+                for r in data.get("data", []):
+                    ip = r.get("value", "")
+                    if ip and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip): await add_ip(ip)
+        except Exception: pass
+
+async def batch_cloud_enum(ctx: ScanContext, batch: List[str], tm) -> None:
+    cmd = _build_cmd(["cloud_enum", "-k", ctx.domain, "-t", "20", "-qs"], ctx)
+    await _run(cmd, ctx, tm, timeout=300)
+
+# ── Registry ──────────────────────────────────────────────────────────────────
+ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract"]

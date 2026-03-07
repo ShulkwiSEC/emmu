@@ -1,0 +1,636 @@
+{% extends "ui/layout.html" %}
+{% block title %}The Cyber AI Workforce{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" />
+
+<style>
+  /* ── Hero ─────────────────────────────────────────────── */
+  .hero {
+    text-align: center;
+    padding: 5rem 1rem 4rem;
+    position: relative;
+  }
+
+  /* Subtle grid background behind hero */
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(59,130,246,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(59,130,246,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 40%, transparent 100%);
+    pointer-events: none;
+  }
+
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: rgba(59,130,246,0.08);
+    border: 1px solid rgba(59,130,246,0.18);
+    border-radius: 20px;
+    padding: 0.35rem 1rem;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--primary-color);
+    font-family: 'Space Mono', monospace;
+    margin-bottom: 2rem;
+    position: relative;
+  }
+  .eyebrow-pip {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--success-color);
+    box-shadow: 0 0 6px rgba(16,185,129,0.7);
+    animation: blink 2s infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.2;} }
+
+  .hero-title {
+    font-size: clamp(5rem, 14vw, 10rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 0.9;
+    margin: 0 0 1.5rem;
+    position: relative;
+    background: linear-gradient(135deg, #fff 0%, rgba(255,255,255,0.55) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  /* Subtle blue glow under title */
+  .hero-title::after {
+    content: 'EMMU';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, var(--primary-color), #6366f1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: blur(40px);
+    opacity: 0.35;
+    z-index: -1;
+  }
+
+  .hero-sub {
+    max-width: 560px;
+    margin: 0 auto 2.5rem;
+    color: var(--text-secondary);
+    font-size: 1rem;
+    line-height: 1.7;
+    font-weight: 400;
+  }
+
+  .hero-badges {
+    display: flex;
+    justify-content: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.45);
+    font-family: 'Space Mono', monospace;
+    transition: all 0.18s;
+  }
+  .hero-badge:hover {
+    background: rgba(59,130,246,0.08);
+    border-color: rgba(59,130,246,0.2);
+    color: var(--primary-color);
+  }
+
+  /* ── Main video swiper ────────────────────────────────── */
+  .mainSwiper {
+    width: 100%;
+    height: clamp(280px, 60vh, 520px);
+    margin-bottom: 4rem;
+    border-radius: var(--radius);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    box-shadow:
+      0 0 0 1px rgba(59,130,246,0.06),
+      0 24px 80px rgba(0,0,0,0.7),
+      0 0 120px rgba(59,130,246,0.06);
+    position: relative;
+  }
+
+  .video-slide { position: relative; }
+  .video-slide video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    opacity: 0.65;
+    transition: opacity 0.5s ease;
+  }
+  .video-slide:hover video { opacity: 0.8; }
+
+  /* Gradient overlay */
+  .video-slide::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to top,
+      rgba(6,6,8,0.85) 0%,
+      rgba(6,6,8,0.1) 40%,
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+
+  .video-caption {
+    position: absolute;
+    bottom: 2rem;
+    left: 2.5rem;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .video-caption h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: white;
+    letter-spacing: 0.08em;
+    font-family: 'Space Mono', monospace;
+  }
+  .video-caption-bar {
+    width: 3px; height: 20px;
+    background: var(--primary-color);
+    border-radius: 2px;
+    box-shadow: 0 0 8px rgba(59,130,246,0.6);
+  }
+
+  /* Swiper navigation */
+  .swiper-button-next,
+  .swiper-button-prev {
+    color: white !important;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 50%;
+    width: 40px !important; height: 40px !important;
+    backdrop-filter: blur(8px);
+    transition: all 0.18s;
+  }
+  .swiper-button-next::after,
+  .swiper-button-prev::after { font-size: 0.85rem !important; font-weight: 900 !important; }
+  .swiper-button-next:hover,
+  .swiper-button-prev:hover { background: rgba(59,130,246,0.2); border-color: rgba(59,130,246,0.4); }
+
+  .swiper-pagination-bullet { background: rgba(255,255,255,0.3) !important; opacity: 1; transition: all 0.2s; }
+  .swiper-pagination-bullet-active { background: var(--primary-color) !important; box-shadow: 0 0 6px rgba(59,130,246,0.6); }
+
+  /* ── Section label ────────────────────────────────────── */
+  .section-eyebrow {
+    font-size: 0.58rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--primary-color);
+    font-family: 'Space Mono', monospace;
+    margin-bottom: 0.5rem;
+    display: block;
+  }
+
+  .section-heading {
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: white;
+    margin: 0 0 1.75rem;
+    letter-spacing: -0.01em;
+  }
+
+  /* ── Triple grid ──────────────────────────────────────── */
+  .triple-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 4rem;
+  }
+
+  .feature-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 2rem;
+    display: flex;
+    flex-direction: column;
+    height: 380px;
+    overflow: hidden;
+    position: relative;
+    backdrop-filter: blur(16px);
+    transition: all 0.25s ease;
+  }
+  .feature-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(59,130,246,0.3), transparent);
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .feature-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(59,130,246,0.15);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 0 40px rgba(59,130,246,0.04);
+  }
+  .feature-card:hover::before { opacity: 1; }
+
+  /* Inner swiper */
+  .feature-swiper { flex: 1; width: 100%; min-height: 0; }
+
+  .feature-swiper .swiper-slide {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.75rem;
+    height: 100%;
+    padding-bottom: 1.5rem; /* space for dots */
+    position: relative;
+  }
+
+  .feature-swiper h4 {
+    font-size: 1rem;
+    font-weight: 800;
+    color: white;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+
+  .feature-swiper p {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.7;
+    margin: 0;
+  }
+
+  /* Slide number watermark */
+  .big-number {
+    position: absolute;
+    top: 0; right: 0;
+    font-size: 4rem;
+    font-weight: 900;
+    opacity: 0.04;
+    pointer-events: none;
+    font-family: 'Space Mono', monospace;
+    line-height: 1;
+    color: var(--primary-color);
+  }
+
+  /* Capability icon tag */
+  .cap-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: rgba(59,130,246,0.08);
+    border: 1px solid rgba(59,130,246,0.14);
+    border-radius: 6px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.62rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--primary-color);
+    font-family: 'Space Mono', monospace;
+    width: fit-content;
+    margin-bottom: 0.25rem;
+  }
+
+  .stat-highlight {
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--primary-color);
+    font-family: 'Space Mono', monospace;
+    line-height: 1;
+    margin-bottom: 0.25rem;
+  }
+
+  /* Feature card swiper dots repositioned */
+  .feature-swiper .swiper-pagination {
+    bottom: 0 !important;
+  }
+
+  /* ── System Pulse ─────────────────────────────────────── */
+  .pulse-section { margin-bottom: 2rem; }
+
+  .pulse-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+
+  .pulse-titlebar {
+    height: 38px;
+    background: #0a0a0d;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    display: flex;
+    align-items: center;
+    padding: 0 1rem;
+    gap: 0.75rem;
+  }
+  .pulse-dots { display: flex; gap: 5px; }
+  .pd { width: 10px; height: 10px; border-radius: 50%; }
+  .pd-r { background: #ff5f57; } .pd-y { background: #febc2e; } .pd-g { background: #28c840; }
+  .pulse-title-text {
+    flex: 1; text-align: center;
+    font-size: 0.6rem; font-weight: 800;
+    color: rgba(255,255,255,0.2);
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 0.08em;
+  }
+
+  .pulse-header {
+    padding: 0.75rem 1.2rem;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(255,255,255,0.01);
+  }
+
+  .pulse-label {
+    font-size: 0.65rem;
+    font-weight: 800;
+    color: var(--text-secondary);
+    font-family: 'Space Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .live-pip {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--success-color);
+    box-shadow: 0 0 6px rgba(16,185,129,0.6);
+    animation: blink 1.8s infinite;
+  }
+
+  .pulse-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(16,185,129,0.1);
+    border: 1px solid rgba(16,185,129,0.2);
+    border-radius: 20px;
+    padding: 3px 10px;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--success-color);
+    font-family: 'Space Mono', monospace;
+    animation: pulse-glow 2.5s infinite;
+  }
+  @keyframes pulse-glow {
+    0%,100% { box-shadow: 0 0 0 rgba(16,185,129,0); }
+    50% { box-shadow: 0 0 12px rgba(16,185,129,0.2); }
+  }
+
+  #public-logs {
+    height: 200px;
+    padding: 1rem 1.2rem;
+    margin: 0;
+    overflow: hidden;
+    font-size: 0.7rem;
+    color: #3f3f46;
+    font-family: 'Space Mono', monospace;
+    line-height: 1.8;
+    background: #000;
+    color: rgba(57,255,20,0.6);
+    position: relative;
+  }
+  /* Fade top of logs */
+  #public-logs::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0; height: 40px;
+    background: linear-gradient(to bottom, #000, transparent);
+    pointer-events: none;
+    z-index: 1;
+  }
+</style>
+
+<!-- ── Hero ──────────────────────────────────────────────── -->
+<section class="hero">
+  <div class="hero-eyebrow">
+    <span class="eyebrow-pip"></span>
+    Cyber AI Workforce · v2.0
+  </div>
+
+  <h1 class="hero-title">EMMU</h1>
+
+  <p class="hero-sub">
+    A modular workforce of specialized agents built for solving
+    complex CTF challenges and Bug Bounty — with zero hallucinations.
+  </p>
+
+  <div class="hero-badges">
+    <span class="hero-badge">⚡ Modular Architecture</span>
+    <span class="hero-badge">🧠 Collective Intelligence</span>
+    <span class="hero-badge">🛡️ Anti-Hallucination Layer</span>
+    <span class="hero-badge">🔗 MCP Tool Execution</span>
+  </div>
+</section>
+
+<!-- ── Main video swiper ──────────────────────────────────── -->
+<div class="swiper mainSwiper">
+  <div class="swiper-wrapper">
+    {% for video in videos %}
+    <div class="swiper-slide video-slide">
+      <video autoplay loop muted playsinline>
+        <source src="{{ url_for('static', filename='videos/' + video) }}" type="video/mp4">
+      </video>
+      <div class="video-caption">
+        <span class="video-caption-bar"></span>
+        <h2>{{ video.split('.')[0] | upper }}</h2>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="swiper-button-next"></div>
+  <div class="swiper-button-prev"></div>
+  <div class="swiper-pagination"></div>
+</div>
+
+<!-- ── Triple grid ────────────────────────────────────────── -->
+<section class="triple-grid">
+
+  <!-- Capabilities -->
+  <div class="feature-card">
+    <span class="section-eyebrow">Capabilities</span>
+    <h2 class="section-heading">What can EMMU do?</h2>
+
+    <div class="swiper capSwiper feature-swiper">
+      <div class="swiper-wrapper">
+
+        <div class="swiper-slide">
+          <div class="cap-tag">🎯 Routing</div>
+          <h4>Surgical Specialist Routing</h4>
+          <p>Orchestrating 50+ specialized agent personas. EMMU selects the precise intelligence unit required for any operation.</p>
+        </div>
+
+        <div class="swiper-slide">
+          <div class="cap-tag">⚙️ Execution</div>
+          <h4>Autonomous Tool Execution</h4>
+          <p>Direct interaction with scanners and frameworks via MCP. Action-first intelligence — no human relay required.</p>
+        </div>
+
+        <div class="swiper-slide">
+          <div class="cap-tag">✅ Verification</div>
+          <h4>Anti-Hallucination Review</h4>
+          <p>Every finding passes through multi-stage verification loops before delivery. Zero-noise reporting, guaranteed.</p>
+        </div>
+
+      </div>
+      <div class="swiper-pagination"></div>
+    </div>
+  </div>
+
+  <!-- Achievements -->
+  <div class="feature-card">
+    <span class="section-eyebrow">Track Record</span>
+    <h2 class="section-heading">What has EMMU done?</h2>
+
+    <div class="swiper doneSwiper feature-swiper">
+      <div class="swiper-wrapper">
+
+        <div class="swiper-slide">
+          <span class="big-number">01</span>
+          <div class="stat-highlight">10k+</div>
+          <h4>Autonomous Recon</h4>
+          <p>Mapped 10,000+ endpoints across target environments in a single operations cycle.</p>
+        </div>
+
+        <div class="swiper-slide">
+          <span class="big-number">02</span>
+          <div class="stat-highlight">15</div>
+          <h4>CTF Domination</h4>
+          <p>Solved 15 consecutive PWN challenges without any human assistance or intervention.</p>
+        </div>
+
+        <div class="swiper-slide">
+          <span class="big-number">03</span>
+          <div class="stat-highlight">100%</div>
+          <h4>Zero-Hallucination Beta</h4>
+          <p>Maintained 100% technical accuracy across 30 days of continuous autonomous runtime.</p>
+        </div>
+
+      </div>
+      <div class="swiper-pagination"></div>
+    </div>
+  </div>
+
+  <!-- Command Center / Achievements from backend -->
+  <div class="feature-card">
+    <span class="section-eyebrow">Command Center</span>
+    <h2 class="section-heading">Unified Intelligence</h2>
+
+    <div class="swiper solveSwiper feature-swiper">
+      <div class="swiper-wrapper">
+
+        {% for achiev in achievements %}
+        <div class="swiper-slide">
+          <div class="cap-tag">🧠 Intel</div>
+          <h4>{{ achiev.title }}</h4>
+          <p>"{{ achiev.description }}"</p>
+        </div>
+        {% endfor %}
+
+      </div>
+      <div class="swiper-pagination"></div>
+    </div>
+  </div>
+
+</section>
+
+<!-- ── System Pulse ────────────────────────────────────────── -->
+<section class="pulse-section">
+  <div class="pulse-card">
+    <div class="pulse-titlebar">
+      <div class="pulse-dots">
+        <div class="pd pd-r"></div>
+        <div class="pd pd-y"></div>
+        <div class="pd pd-g"></div>
+      </div>
+      <div class="pulse-title-text">EMMU — System Pulse</div>
+    </div>
+    <div class="pulse-header">
+      <span class="pulse-label">
+        <span class="live-pip"></span>
+        Live Engine Output
+      </span>
+      <span class="pulse-badge">
+        <span style="width:5px;height:5px;border-radius:50%;background:currentColor;"></span>
+        Live Stream
+      </span>
+    </div>
+    <pre id="public-logs">Connecting to EMMU pulse...</pre>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+<script>
+  // Main video swiper
+  new Swiper(".mainSwiper", {
+    navigation: {
+      nextEl: ".swiper-button-next",
+      prevEl: ".swiper-button-prev"
+    },
+    pagination: { el: ".mainSwiper .swiper-pagination", clickable: true },
+    loop: true,
+    autoplay: { delay: 5000, disableOnInteraction: false },
+    effect: "creative",
+    creativeEffect: {
+      prev: { shadow: true, translate: [0, 0, -400] },
+      next: { translate: ["100%", 0, 0] }
+    }
+  });
+
+  // Feature swipers
+  function createSwiper(selector, delay) {
+    return new Swiper(selector, {
+      pagination: { el: selector + " .swiper-pagination", clickable: true },
+      loop: true,
+      autoplay: { delay: delay, disableOnInteraction: false },
+      effect: "fade",
+      fadeEffect: { crossFade: true }
+    });
+  }
+
+  createSwiper(".capSwiper",  4000);
+  createSwiper(".doneSwiper", 4500);
+  createSwiper(".solveSwiper",5000);
+
+  // System pulse
+  function refreshPulse() {
+    fetch('/api/logs?lines=8')
+      .then(r => r.json())
+      .then(data => {
+        document.getElementById('public-logs').textContent = data.logs;
+      })
+      .catch(() => {});
+  }
+
+  refreshPulse();
+  setInterval(refreshPulse, 10000);
+</script>
+
+{% endblock %}

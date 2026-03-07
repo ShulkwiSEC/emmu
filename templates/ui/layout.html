@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>emmu | {% block title %}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>mermaid.initialize({ startOnLoad: true, theme: 'dark' });</script>
+</head>
+
+<body>
+
+  <!-- ── Sidebar ──────────────────────────────────────── -->
+  <aside class="sidebar" id="sidebar">
+
+    <!-- Logo -->
+    <div class="sidebar-logo">
+      <img src="{{ url_for('static', filename='images/logo.png') }}" alt="emmu" class="logo-img">
+      <span class="logo-name">emmu</span>
+    </div>
+
+    <!-- Nav links -->
+    <nav class="sidebar-nav">
+
+      <!-- Always visible -->
+      <div class="nav-section">
+        <a href="{{ url_for('propaganda') }}"    class="nav-link {{ 'active' if active_page == 'propaganda' }}">
+          <span class="nav-icon">⌂</span><span class="nav-label">Home</span>
+        </a>
+        <a href="{{ url_for('public_writeups') }}" class="nav-link {{ 'active' if active_page == 'writeups' }}">
+          <span class="nav-icon">✎</span><span class="nav-label">Writeups</span>
+        </a>
+      </div>
+
+      {% if session.get('authed') %}
+      <!-- Ops group -->
+      <div class="nav-group-label">Operations</div>
+      <div class="nav-section">
+        <a href="{{ url_for('dashboard') }}"    class="nav-link {{ 'active' if active_page == 'dashboard' }}">
+          <span class="nav-icon">▦</span><span class="nav-label">Dashboard</span>
+        </a>
+        <a href="{{ url_for('targets_view') }}" class="nav-link {{ 'active' if active_page == 'web' }}">
+          <span class="nav-icon">◈</span><span class="nav-label">Web</span>
+        </a>
+        <a href="{{ url_for('mobile_view') }}"  class="nav-link {{ 'active' if active_page == 'mobile' }}">
+          <span class="nav-icon">◻</span><span class="nav-label">Mobile</span>
+        </a>
+        <a href="{{ url_for('mission_list') }}" class="nav-link {{ 'active' if active_page == 'missions' }}">
+          <span class="nav-icon">◎</span><span class="nav-label">Missions</span>
+        </a>
+      </div>
+
+      <!-- AI group -->
+      <div class="nav-group-label">AI</div>
+      <div class="nav-section">
+        <a href="{{ url_for('chamber') }}"      class="nav-link {{ 'active' if active_page == 'chat' }}">
+          <span class="nav-icon">⬡</span><span class="nav-label">Chamber</span>
+        </a>
+        <a href="{{ url_for('agent_config') }}" class="nav-link {{ 'active' if active_page == 'agents' }}">
+          <span class="nav-icon">⟳</span><span class="nav-label">Agents</span>
+        </a>
+        <a href="{{ url_for('mcp_config') }}"   class="nav-link {{ 'active' if active_page == 'mcp' }}">
+          <span class="nav-icon">⬡</span><span class="nav-label">MCPs</span>
+        </a>
+        <a href="{{ url_for('template_list') }}" class="nav-link {{ 'active' if active_page == 'templates' }}">
+          <span class="nav-icon">◈</span><span class="nav-label">.Skillz</span>
+        </a>
+      </div>
+
+      <!-- System group -->
+      <div class="nav-group-label">System</div>
+      <div class="nav-section">
+        <a href="{{ url_for('integration_list') }}" class="nav-link {{ 'active' if active_page == 'integrations' }}">
+          <span class="nav-icon">⊕</span><span class="nav-label">Integrations</span>
+        </a>
+        <a href="{{ url_for('view_logs') }}"    class="nav-link {{ 'active' if active_page == 'logs' }}">
+          <span class="nav-icon">≡</span><span class="nav-label">Logs</span>
+        </a>
+        <a href="{{ url_for('settings') }}"     class="nav-link {{ 'active' if active_page == 'settings' }}">
+          <span class="nav-icon">⚙</span><span class="nav-label">Settings</span>
+        </a>
+      </div>
+      {% endif %}
+
+    </nav>
+
+    <!-- Bottom: logout -->
+    {% if session.get('authed') %}
+    <div class="sidebar-footer">
+      <a href="{{ url_for('logout') }}" class="logout-btn">
+        <span class="nav-icon">⏻</span><span class="nav-label">Logout</span>
+      </a>
+    </div>
+    {% endif %}
+
+  </aside>
+
+  <!-- ── Mobile top bar ────────────────────────────────── -->
+  <div class="topbar">
+    <button class="topbar-toggle" onclick="toggleSidebar()" aria-label="Menu">
+      <span></span><span></span><span></span>
+    </button>
+    <span class="topbar-title">emmu</span>
+    {% if session.get('authed') %}
+    <a href="{{ url_for('logout') }}" class="topbar-logout">⏻</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+  </div>
+
+  <!-- ── Sidebar backdrop (mobile) ─────────────────────── -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
+
+  <!-- ── Main content ──────────────────────────────────── -->
+  <div class="layout-main">
+    <main class="main-content">
+
+      <!-- Toast notifications -->
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="toast-container">
+        {% for category, message in messages %}
+        <div class="toast toast-{{ category }}">
+          <span>{{ message }}</span>
+          <button class="toast-close" onclick="this.parentElement.remove()">×</button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+
+    </main>
+  </div>
+
+  <!-- ── Scripts ────────────────────────────────────────── -->
+  <script>
+    // Auto-dismiss toasts
+    setTimeout(() => {
+      document.querySelectorAll('.toast').forEach(t => {
+        t.style.opacity = '0';
+        t.style.transform = 'translateX(100%)';
+        setTimeout(() => t.remove(), 300);
+      });
+    }, 4500);
+
+    // Sidebar toggle (mobile)
+    function toggleSidebar() {
+      const sidebar  = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const open     = sidebar.classList.toggle('sidebar-open');
+      backdrop.classList.toggle('active', open);
+      document.body.style.overflow = open ? 'hidden' : '';
+    }
+  </script>
+
+  <style>
+    /* ─────────────────────────────────────────────────────
+       Layout Shell
+    ───────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      display: flex;
+      min-height: 100vh;
+      background: var(--bg-primary, #0a0a0a);
+      color: var(--text-primary, #f0f0f0);
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      overflow-x: hidden;
+    }
+
+    /* ── Sidebar ──────────────────────────────────────── */
+    .sidebar {
+      width: 210px;
+      flex-shrink: 0;
+      background: var(--bg-secondary, #111);
+      border-right: 1px solid var(--border-color, rgba(255,255,255,0.08));
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.1) transparent;
+      z-index: 200;
+      transition: transform 0.25s ease;
+    }
+    .sidebar::-webkit-scrollbar        { width: 4px; }
+    .sidebar::-webkit-scrollbar-track  { background: transparent; }
+    .sidebar::-webkit-scrollbar-thumb  { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+    /* Logo */
+    .sidebar-logo {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 1.35rem 1.25rem 1.1rem;
+      border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.06));
+      flex-shrink: 0;
+    }
+    .logo-img  { height: 30px; width: auto; object-fit: contain; }
+    .logo-name {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-primary, #f0f0f0);
+    }
+
+    /* Nav structure */
+    .sidebar-nav {
+      flex: 1;
+      padding: 0.75rem 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .nav-section { display: flex; flex-direction: column; padding: 0 0.6rem; gap: 1px; }
+
+    .nav-group-label {
+      font-size: 0.58rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-secondary, #555);
+      padding: 0.9rem 1.1rem 0.3rem;
+    }
+
+    /* Individual link */
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.52rem 0.75rem;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-secondary, #888);
+      text-decoration: none;
+      transition: background 0.15s, color 0.15s;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .nav-link:hover {
+      background: rgba(255,255,255,0.06);
+      color: var(--text-primary, #f0f0f0);
+    }
+    .nav-link.active {
+      background: rgba(255,255,255,0.1);
+      color: var(--text-primary, #f0f0f0);
+      font-weight: 700;
+    }
+    .nav-icon  { font-size: 0.85rem; flex-shrink: 0; opacity: 0.75; }
+    .nav-label { overflow: hidden; text-overflow: ellipsis; }
+
+    /* Footer / logout */
+    .sidebar-footer {
+      padding: 0.75rem 1.2rem 1.25rem;
+      border-top: 1px solid var(--border-color, rgba(255,255,255,0.06));
+      flex-shrink: 0;
+    }
+    .logout-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-secondary, #888);
+      text-decoration: none;
+      padding: 0.45rem 0.5rem;
+      border-radius: 6px;
+      transition: color 0.15s, background 0.15s;
+    }
+    .logout-btn:hover {
+      color: #ef4444;
+      background: rgba(239,68,68,0.08);
+    }
+
+    /* ── Main content area ────────────────────────────── */
+    .layout-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .main-content {
+      flex: 1;
+      padding: 2rem 2.25rem;
+      max-width: 1400px;
+      width: 100%;
+    }
+
+    /* ── Mobile top bar (hidden on desktop) ───────────── */
+    .topbar {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 52px;
+      background: var(--bg-secondary, #111);
+      border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.08));
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 1rem;
+      z-index: 300;
+    }
+    .topbar-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .topbar-toggle {
+      background: none;
+      border: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+      padding: 4px;
+    }
+    .topbar-toggle span {
+      display: block;
+      width: 20px;
+      height: 2px;
+      background: var(--text-primary, #f0f0f0);
+      border-radius: 2px;
+      transition: all 0.2s;
+    }
+    .topbar-logout {
+      font-size: 1.05rem;
+      color: var(--text-secondary, #888);
+      text-decoration: none;
+      padding: 4px;
+    }
+    .topbar-logout:hover { color: #ef4444; }
+
+    /* Backdrop */
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      backdrop-filter: blur(3px);
+      z-index: 150;
+    }
+    .sidebar-backdrop.active { display: block; }
+
+    /* ── Toasts ───────────────────────────────────────── */
+    .toast-container {
+      position: fixed;
+      top: 1.25rem;
+      right: 1.25rem;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-width: 360px;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(20,20,20,0.92);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      animation: toast-in 0.25s ease forwards;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    @keyframes toast-in {
+      from { opacity: 0; transform: translateX(100%); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .toast-success { border-left: 3px solid #22c55e; }
+    .toast-error   { border-left: 3px solid #ef4444; }
+    .toast-warning { border-left: 3px solid #eab308; }
+    .toast-info    { border-left: 3px solid #3b82f6; }
+    .toast-close {
+      background: none;
+      border: none;
+      color: var(--text-secondary, #888);
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 0;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .toast-close:hover { color: var(--text-primary, #f0f0f0); }
+
+    /* ── Responsive ──────────────────────────────────── */
+    @media (max-width: 768px) {
+      body { flex-direction: column; }
+
+      .sidebar {
+        position: fixed;
+        top: 0; left: 0;
+        height: 100vh;
+        transform: translateX(-100%);
+        z-index: 200;
+        width: 230px;
+      }
+      .sidebar.sidebar-open { transform: translateX(0); }
+
+      .topbar { display: flex; }
+
+      .layout-main { margin-top: 52px; }
+      .main-content { padding: 1.25rem 1rem; }
+
+      .toast-container { left: 1rem; right: 1rem; max-width: none; }
+    }
+  </style>
+
+</body>
+</html>

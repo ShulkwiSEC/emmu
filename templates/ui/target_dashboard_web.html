@@ -1,0 +1,1268 @@
+{% extends "ui/layout.html" %}
+{% block title %}{{ target.domain }} - Web Dashboard{% endblock %}
+
+{% block content %}
+<style>
+  /* ── Layout ────────────────────────────────────────────── */
+  .emmu-layout {
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    gap: 1.5rem;
+    min-height: calc(100vh - 120px);
+    align-items: start;
+  }
+
+  /* ── Sidebar ───────────────────────────────────────────── */
+  .emmu-sidebar {
+    position: sticky;
+    top: 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .sidebar-section {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+
+  .sidebar-label {
+    padding: 0.6rem 1rem;
+    font-size: 0.58rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+  }
+
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.65rem 1rem;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-left: 3px solid transparent;
+    width: 100%;
+    text-align: left;
+    transition: all 0.16s ease;
+    font-family: 'Syne', sans-serif;
+  }
+  .nav-link:hover { background: rgba(255,255,255,0.04); color: white; }
+  .nav-link.active {
+    background: rgba(59,130,246,0.08);
+    color: var(--primary-color);
+    border-left-color: var(--primary-color);
+  }
+  .nav-icon { font-size: 0.95rem; width: 18px; text-align: center; flex-shrink: 0; }
+  .nav-badge {
+    margin-left: auto;
+    background: rgba(59,130,246,0.15);
+    color: var(--primary-color);
+    font-size: 0.58rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 20px;
+    min-width: 20px;
+    text-align: center;
+    font-family: 'Space Mono', monospace;
+  }
+  .nav-badge.danger { background: rgba(239,68,68,0.15); color: var(--danger-color); }
+  .nav-badge.pink   { background: rgba(236,72,153,0.15); color: #ec4899; }
+
+  /* Mini log */
+  .mini-log {
+    padding: 0.75rem;
+    height: 140px;
+    overflow-y: auto;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.62rem;
+    color: #3f3f46;
+    line-height: 1.65;
+  }
+  .mini-log::-webkit-scrollbar { width: 3px; }
+  .mini-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
+
+  /* ── Main ──────────────────────────────────────────────── */
+  .emmu-main { display: flex; flex-direction: column; gap: 1rem; }
+
+  .glass-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    backdrop-filter: blur(16px);
+  }
+
+  /* ── Header ────────────────────────────────────────────── */
+  .emmu-header {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--primary-color);
+    border-radius: var(--radius);
+    padding: 1.25rem 1.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    backdrop-filter: blur(16px);
+    transition: border-left-color 0.4s;
+  }
+  .emmu-header.scanning-active { border-left-color: var(--warning-color); }
+
+  .header-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: white;
+    margin: 0 0 0.3rem;
+    letter-spacing: -0.02em;
+  }
+  .header-sub {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    font-family: 'Space Mono', monospace;
+  }
+  .header-actions { display: flex; gap: 0.5rem; align-items: center; }
+
+  /* Status badge */
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.6rem; font-weight: 800;
+    padding: 3px 10px; border-radius: 20px;
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .status-badge.success { background: rgba(16,185,129,0.12); color: var(--success-color); border: 1px solid rgba(16,185,129,0.2); }
+  .status-badge.warning { background: rgba(245,158,11,0.12); color: var(--warning-color); border: 1px solid rgba(245,158,11,0.2); }
+  .status-badge.error   { background: rgba(239,68,68,0.12); color: var(--danger-color); border: 1px solid rgba(239,68,68,0.2); }
+  .status-badge .badge-pip { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: blink 1.5s infinite; }
+  @keyframes blink { 0%,100%{ opacity:1; } 50%{ opacity:0.25; } }
+
+  /* ── Buttons ───────────────────────────────────────────── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.5rem 1rem; border-radius: 9px; font-size: 0.78rem;
+    font-weight: 700; cursor: pointer; border: 1px solid transparent;
+    transition: all 0.18s ease; font-family: 'Syne', sans-serif;
+  }
+  .btn-primary { background: var(--primary-color); color: white; }
+  .btn-primary:hover { background: #2563eb; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(59,130,246,0.35); }
+  .btn-outline { background: transparent; color: var(--text-secondary); border-color: var(--border); }
+  .btn-outline:hover { border-color: rgba(255,255,255,0.18); color: white; background: rgba(255,255,255,0.04); }
+  .btn-outline:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-sm { padding: 0.35rem 0.75rem; font-size: 0.7rem; border-radius: 7px; }
+  .btn-danger { background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.2); }
+  .btn-danger:hover { background: rgba(239,68,68,0.2); }
+  .btn:active { transform: scale(0.97); }
+
+  /* ── Stats row ─────────────────────────────────────────── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.75rem;
+  }
+
+  .stat-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem 1.1rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+  .stat-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0; height: 2px;
+    background: var(--sc, var(--primary-color));
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.22s ease;
+  }
+  .stat-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.1); }
+  .stat-card:hover::after { transform: scaleX(1); }
+  .stat-card.active-stat::after { transform: scaleX(1); }
+  .stat-icon { font-size: 1.1rem; margin-bottom: 0.4rem; }
+  .stat-label { font-size: 0.57rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); font-weight: 700; margin-bottom: 0.3rem; }
+  .stat-value { font-size: 1.9rem; font-weight: 800; font-family: 'Space Mono', monospace; line-height: 1; }
+
+  /* ── Progress bar ──────────────────────────────────────── */
+  .progress-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.1rem 1.4rem;
+    backdrop-filter: blur(16px);
+  }
+  .progress-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 0.65rem;
+  }
+  .progress-label { font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); }
+  .progress-pct { font-family: 'Space Mono', monospace; font-weight: 800; color: var(--primary-color); font-size: 0.85rem; }
+  .progress-track {
+    background: rgba(255,255,255,0.05);
+    height: 6px; border-radius: 10px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary-color), #6366f1);
+    box-shadow: 0 0 8px rgba(59,130,246,0.5);
+    transition: width 1s cubic-bezier(0.19,1,0.22,1);
+    border-radius: 10px;
+  }
+  .progress-sub {
+    font-size: 0.62rem;
+    color: var(--text-secondary);
+    margin-top: 0.6rem;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 0.02em;
+  }
+
+  /* ── Tab pane animation ─────────────────────────────────── */
+  .tab-pane { animation: fadeUp 0.18s ease; }
+  @keyframes fadeUp { from{ opacity:0; transform:translateY(5px); } to{ opacity:1; transform:translateY(0); } }
+
+  /* ── Toolbar (filter bar above each pane) ───────────────── */
+  .pane-toolbar {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.7rem 1rem;
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    backdrop-filter: blur(16px);
+  }
+
+  .search-input {
+    flex: 1;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.42rem 0.85rem;
+    color: white;
+    font-size: 0.78rem;
+    font-family: 'Syne', sans-serif;
+    outline: none;
+    transition: all 0.15s;
+    min-width: 0;
+  }
+  .search-input::placeholder { color: var(--text-secondary); }
+  .search-input:focus { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.04); }
+
+  .sort-select {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.42rem 0.75rem;
+    color: white;
+    font-size: 0.72rem;
+    font-family: 'Syne', sans-serif;
+    outline: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+  .sort-select:focus { border-color: rgba(59,130,246,0.4); }
+  .sort-select option { background: #111116; }
+
+  /* ── Pipeline ──────────────────────────────────────────── */
+  .pipeline-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1rem;
+  }
+  .phase-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+  .phase-header {
+    padding: 0.8rem 1.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+  }
+  .phase-num {
+    width: 22px; height: 22px;
+    background: rgba(59,130,246,0.12);
+    color: var(--primary-color);
+    border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.6rem; font-weight: 800;
+    font-family: 'Space Mono', monospace;
+  }
+  .phase-name { font-size: 0.72rem; font-weight: 700; color: white; text-transform: uppercase; letter-spacing: 0.06em; }
+  .phase-body { padding: 0.5rem; }
+
+  .step-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 8px;
+    margin-bottom: 0.3rem;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+    opacity: 1;
+  }
+  .step-row:last-child { margin-bottom: 0; }
+  .step-row.is-done { background: rgba(16,185,129,0.03); border-color: rgba(16,185,129,0.08); }
+  .step-row.is-running { background: rgba(245,158,11,0.04); border-color: rgba(245,158,11,0.15); animation: pulse-row 2s infinite; }
+  .step-row.is-disabled { opacity: 0.35; }
+  .step-row:not(.is-done):not(.is-running):hover { background: rgba(255,255,255,0.02); }
+  @keyframes pulse-row { 0%,100%{ border-color:rgba(245,158,11,0.15); } 50%{ border-color:rgba(245,158,11,0.4); } }
+
+  .step-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+    border: 1.5px solid var(--text-secondary);
+    background: transparent;
+  }
+  .is-done .step-dot    { background: var(--success-color); border-color: var(--success-color); }
+  .is-running .step-dot { background: var(--warning-color); border-color: var(--warning-color); animation: blink 1s infinite; }
+
+  .step-name {
+    flex: 1; font-size: 0.73rem; font-weight: 600;
+    color: var(--text-secondary);
+    font-family: 'Space Mono', monospace;
+  }
+  .is-done .step-name    { color: rgba(255,255,255,0.4); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.15); }
+  .is-running .step-name { color: var(--warning-color); }
+
+  .step-tag {
+    font-size: 0.52rem; font-weight: 800;
+    padding: 2px 6px; border-radius: 20px;
+    text-transform: uppercase; letter-spacing: 0.07em;
+  }
+  .tag-done { background: rgba(16,185,129,0.1); color: var(--success-color); }
+  .tag-live { background: rgba(245,158,11,0.1); color: var(--warning-color); }
+
+  /* ── Findings ──────────────────────────────────────────── */
+  .finding-card {
+    background: rgba(255,255,255,0.015);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 1.1rem 1.25rem;
+    border-left: 3px solid transparent;
+    transition: all 0.18s;
+    margin-bottom: 0.75rem;
+  }
+  .finding-card:hover { background: rgba(255,255,255,0.03); transform: translateX(2px); }
+  .finding-card.sev-critical, .finding-card.sev-high { border-left-color: var(--danger-color); }
+  .finding-card.sev-medium { border-left-color: var(--warning-color); }
+  .finding-card.sev-low, .finding-card.sev-info { border-left-color: var(--success-color); }
+
+  .finding-name { font-size: 0.92rem; font-weight: 800; color: white; margin-bottom: 0.3rem; }
+  .finding-desc {
+    font-size: 0.78rem; color: var(--text-secondary); line-height: 1.6;
+    background: rgba(0,0,0,0.2); padding: 0.65rem 0.85rem;
+    border-radius: 8px; margin-top: 0.5rem;
+  }
+
+  .sev-badge {
+    display: inline-flex; align-items: center;
+    font-size: 0.58rem; font-weight: 800; letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 3px 9px; border-radius: 20px;
+    font-family: 'Space Mono', monospace;
+  }
+  .sev-critical, .sev-high-badge { background: rgba(239,68,68,0.12); color: var(--danger-color); border: 1px solid rgba(239,68,68,0.2); }
+  .sev-medium-badge   { background: rgba(245,158,11,0.12); color: var(--warning-color); border: 1px solid rgba(245,158,11,0.2); }
+  .sev-low-badge, .sev-info-badge { background: rgba(16,185,129,0.1); color: var(--success-color); border: 1px solid rgba(16,185,129,0.2); }
+
+  /* ── Infrastructure table ───────────────────────────────── */
+  .infra-table { width: 100%; border-collapse: collapse; }
+  .infra-table th {
+    padding: 0.6rem 1rem;
+    font-size: 0.58rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-secondary);
+    background: rgba(255,255,255,0.02);
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  .infra-table td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    font-size: 0.78rem;
+    vertical-align: middle;
+  }
+  .infra-table tr:last-child td { border-bottom: none; }
+  .infra-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+  .domain-cell {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.78rem;
+    color: white;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .live-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--success-color);
+    flex-shrink: 0;
+    box-shadow: 0 0 5px rgba(16,185,129,0.5);
+  }
+  .dead-dot { background: rgba(255,255,255,0.15); box-shadow: none; }
+
+  .ip-tag {
+    display: inline-flex;
+    font-size: 0.6rem;
+    background: rgba(59,130,246,0.08);
+    color: #60a5fa;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-family: 'Space Mono', monospace;
+    border: 1px solid rgba(59,130,246,0.12);
+    margin: 1px;
+  }
+
+  .tech-tag {
+    display: inline-flex;
+    font-size: 0.58rem;
+    background: rgba(255,255,255,0.04);
+    color: rgba(255,255,255,0.5);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'Space Mono', monospace;
+    margin: 1px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  /* ── Endpoints / Parameters / simple lists ──────────────── */
+  .mono-list-item {
+    padding: 0.55rem 0.9rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.73rem;
+    color: rgba(255,255,255,0.7);
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    transition: background 0.12s;
+  }
+  .mono-list-item:hover { background: rgba(255,255,255,0.03); }
+  .mono-list-item:last-child { border-bottom: none; }
+  .mono-list-item a { color: inherit; text-decoration: none; }
+  .mono-list-item a:hover { color: var(--primary-color); }
+
+  .method-badge {
+    font-size: 0.55rem; font-weight: 800; padding: 2px 6px;
+    border-radius: 4px; text-transform: uppercase; flex-shrink: 0;
+    font-family: 'Space Mono', monospace; letter-spacing: 0.05em;
+  }
+  .m-get    { background: rgba(16,185,129,0.12); color: var(--success-color); }
+  .m-post   { background: rgba(59,130,246,0.12); color: var(--primary-color); }
+  .m-put    { background: rgba(245,158,11,0.12); color: var(--warning-color); }
+  .m-delete { background: rgba(239,68,68,0.12); color: var(--danger-color); }
+  .m-patch  { background: rgba(139,92,246,0.12); color: #a78bfa; }
+
+  /* ── Secrets ───────────────────────────────────────────── */
+  .secret-card {
+    background: rgba(239,68,68,0.03);
+    border: 1px solid rgba(239,68,68,0.1);
+    border-radius: 10px;
+    padding: 1rem 1.1rem;
+    margin-bottom: 0.65rem;
+    border-left: 3px solid var(--danger-color);
+    transition: all 0.15s;
+  }
+  .secret-card:hover { background: rgba(239,68,68,0.05); }
+  .secret-type {
+    font-size: 0.6rem; font-weight: 800; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--danger-color); margin-bottom: 0.35rem;
+    font-family: 'Space Mono', monospace;
+  }
+  .secret-value {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    color: rgba(255,255,255,0.8);
+    word-break: break-all;
+    background: rgba(0,0,0,0.3);
+    padding: 0.5rem 0.75rem;
+    border-radius: 7px;
+    margin-top: 0.3rem;
+    filter: blur(4px);
+    transition: filter 0.2s;
+    cursor: pointer;
+    user-select: none;
+  }
+  .secret-value:hover { filter: blur(0); }
+  .secret-hint { font-size: 0.58rem; color: var(--text-secondary); margin-top: 0.3rem; }
+
+  /* ── JS Assets ─────────────────────────────────────────── */
+  .js-asset-row {
+    display: flex; align-items: center; gap: 1rem;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    transition: background 0.12s;
+  }
+  .js-asset-row:hover { background: rgba(255,255,255,0.025); }
+  .js-asset-row:last-child { border-bottom: none; }
+  .js-asset-name { flex: 1; font-family: 'Space Mono', monospace; font-size: 0.73rem; color: rgba(255,255,255,0.75); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .js-asset-version { font-family: 'Space Mono', monospace; font-size: 0.62rem; color: var(--text-secondary); flex-shrink: 0; }
+
+  /* ── JS Scan findings ──────────────────────────────────── */
+  .js-finding-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.5rem;
+    transition: all 0.15s;
+    border-left: 3px solid var(--primary-color);
+  }
+  .js-finding-card:hover { background: rgba(255,255,255,0.04); transform: translateX(2px); }
+  .js-finding-card.is-critical { border-left-color: var(--danger-color); }
+  .js-finding-card.is-warning  { border-left-color: var(--warning-color); }
+
+  /* ── API Mapper ────────────────────────────────────────── */
+  .api-route-card {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    transition: background 0.12s;
+  }
+  .api-route-card:hover { background: rgba(255,255,255,0.03); }
+  .api-route-card:last-child { border-bottom: none; }
+  .api-route-path { flex: 1; font-family: 'Space Mono', monospace; font-size: 0.73rem; color: rgba(255,255,255,0.75); }
+  .api-source-tag { font-size: 0.58rem; color: var(--text-secondary); font-family: 'Space Mono', monospace; flex-shrink: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #api-viz-container {
+    background: rgba(0,0,0,0.4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.5rem;
+    overflow-x: auto;
+    min-height: 350px;
+    display: none;
+    margin-bottom: 1rem;
+  }
+
+  /* ── Hunter Insights ───────────────────────────────────── */
+  .insight-card {
+    background: rgba(59,130,246,0.02);
+    border: 1px solid rgba(59,130,246,0.08);
+    border-left: 3px solid var(--primary-color);
+    border-radius: 10px;
+    padding: 0.9rem 1.1rem;
+    margin-bottom: 0.6rem;
+    transition: all 0.15s;
+  }
+  .insight-card:hover { background: rgba(59,130,246,0.04); }
+  .insight-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 0.35rem;
+  }
+  .insight-hunter { font-size: 0.62rem; font-weight: 800; color: var(--primary-color); font-family: 'Space Mono', monospace; text-transform: uppercase; }
+  .insight-time   { font-size: 0.58rem; color: var(--text-secondary); font-family: 'Space Mono', monospace; }
+  .insight-msg    { font-size: 0.78rem; color: rgba(255,255,255,0.8); line-height: 1.55; font-family: 'Space Mono', monospace; }
+
+  /* ── Terminal/Logs ─────────────────────────────────────── */
+  .log-shell {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+  .log-titlebar {
+    height: 38px;
+    background: #111116;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    align-items: center;
+    padding: 0 1rem;
+    gap: 0.75rem;
+  }
+  .log-dots { display: flex; gap: 5px; }
+  .log-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .ld-r { background: #ff5f57; } .ld-y { background: #febc2e; } .ld-g { background: #28c840; }
+  .log-title { font-size: 0.6rem; font-weight: 800; color: rgba(255,255,255,0.25); font-family: 'Space Mono', monospace; flex: 1; text-align: center; letter-spacing: 0.06em; }
+  .log-toolbar {
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(255,255,255,0.02);
+  }
+  .log-auto-scroll { display: flex; align-items: center; gap: 6px; font-size: 0.62rem; color: var(--text-secondary); cursor: pointer; user-select: none; }
+  .log-auto-scroll input { accent-color: var(--primary-color); cursor: pointer; }
+  #log-pre {
+    height: 580px; padding: 1.2rem; margin: 0;
+    background: #000; color: #39ff14;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.72rem; overflow-y: auto; line-height: 1.7;
+  }
+  #log-pre::-webkit-scrollbar { width: 4px; }
+  #log-pre::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.12); border-radius: 2px; }
+
+  /* ── Pagination ────────────────────────────────────────── */
+  .pagination {
+    display: flex; justify-content: center; align-items: center;
+    gap: 0.5rem; margin-top: 1.5rem;
+  }
+  .page-info {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.65rem; font-weight: 800;
+    color: var(--text-secondary); padding: 0.4rem 0.8rem;
+  }
+
+  /* ── Empty state ───────────────────────────────────────── */
+  .empty-state {
+    padding: 3.5rem 1rem; text-align: center; color: var(--text-secondary);
+  }
+  .empty-icon  { font-size: 2.5rem; opacity: 0.25; margin-bottom: 0.75rem; }
+  .empty-title { font-size: 0.85rem; font-weight: 700; margin-bottom: 0.3rem; }
+  .empty-sub   { font-size: 0.7rem; opacity: 0.5; }
+
+  /* ── Scrollbars ────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+</style>
+
+<div class="emmu-layout">
+
+  <!-- ── Sidebar ─────────────────────────────────────────── -->
+  <aside class="emmu-sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">Navigation</div>
+      <button onclick="switchTab('pipeline')"       id="tab-btn-pipeline"       class="nav-link active"><span class="nav-icon">⚡</span> Pipeline</button>
+      <button onclick="switchTab('findings')"       id="tab-btn-findings"       class="nav-link"><span class="nav-icon">🎯</span> Findings       <span class="nav-badge danger" id="nb-findings">{{ target.findings|length }}</span></button>
+      <button onclick="switchTab('infrastructure')" id="tab-btn-infrastructure" class="nav-link"><span class="nav-icon">🌐</span> Infrastructure  <span class="nav-badge" id="nb-infra">{{ target.subdomains|length }}</span></button>
+      <button onclick="switchTab('endpoints')"      id="tab-btn-endpoints"      class="nav-link"><span class="nav-icon">🔗</span> Endpoints       <span class="nav-badge" id="nb-endpoints">{{ target.endpoints|length }}</span></button>
+      <button onclick="switchTab('parameters')"     id="tab-btn-parameters"     class="nav-link"><span class="nav-icon">📋</span> Parameters      <span class="nav-badge" id="nb-params">{{ target.parameters|length }}</span></button>
+      <button onclick="switchTab('secrets')"        id="tab-btn-secrets"        class="nav-link"><span class="nav-icon">🔑</span> Secrets         <span class="nav-badge pink" id="nb-secrets">{{ target.secrets|length }}</span></button>
+      <button onclick="switchTab('js_assets')"      id="tab-btn-js_assets"      class="nav-link"><span class="nav-icon">📦</span> JS Assets</button>
+      <button onclick="switchTab('js_scan')"        id="tab-btn-js_scan"        class="nav-link"><span class="nav-icon">🧪</span> JS Analysis</button>
+      <button onclick="switchTab('api_mapping')"    id="tab-btn-api_mapping"    class="nav-link"><span class="nav-icon">🗺️</span> API Mapper</button>
+      <button onclick="switchTab('hunter_insights')"id="tab-btn-hunter_insights"class="nav-link"><span class="nav-icon">🧠</span> Hunter Insights</button>
+      <button onclick="switchTab('logs')"           id="tab-btn-logs"           class="nav-link"><span class="nav-icon">📟</span> Logs</button>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-label">Live Activity</div>
+      <div class="mini-log" id="mini-log">{{ (target.logs|default('')).splitlines()[-12:]|join('\n') }}</div>
+    </div>
+  </aside>
+
+  <!-- ── Main ────────────────────────────────────────────── -->
+  <main class="emmu-main">
+
+    <!-- Header -->
+    <div class="emmu-header {{ 'scanning-active' if target.status == 'Scanning' and not target.paused }}">
+      <div>
+        <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:0.3rem;">
+          <h1 class="header-title">{{ target.domain }}</h1>
+          <span id="status-badge" class="status-badge {{ 'success' if target.status == 'Completed' else ('error' if target.status == 'Error' else 'warning') }}">
+            <span class="badge-pip"></span>
+            {{ 'PAUSED' if target.paused else target.status|upper }}
+          </span>
+        </div>
+        <div class="header-sub" id="phase-label">
+          {{ target.current_phase or 'Idle' }}{% if target.current_step and target.current_step != 'Done' %} / {{ target.current_step }}{% endif %}
+        </div>
+      </div>
+      <div class="header-actions">
+        {% if target.status != 'Scanning' or target.paused %}
+        <button class="btn btn-primary" onclick="resumeScan()">▶ &nbsp;{{ 'Resume' if target.paused else 'Start Scan' }}</button>
+        {% else %}
+        <button class="btn btn-outline" onclick="pauseScan()">⏸ &nbsp;Pause</button>
+        {% endif %}
+        <form method="POST" action="{{ url_for('target_relaunch', target_id=target.id) }}" style="margin:0;">
+          <button class="btn btn-outline btn-sm" title="Fast Relaunch">↺ Relaunch</button>
+        </form>
+        <a href="/api/targets/{{ target.id }}/export" class="btn btn-outline btn-sm">⬇ Export</a>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card" style="--sc:#3b82f6;" onclick="switchTab('infrastructure')" title="Subdomains">
+        <div class="stat-icon">🌐</div>
+        <div class="stat-label">Subdomains</div>
+        <div class="stat-value" id="stat-subdomains_count" style="color:#3b82f6;">{{ target.subdomains|length }}</div>
+      </div>
+      <div class="stat-card" style="--sc:#f59e0b;" onclick="switchTab('endpoints')" title="Endpoints">
+        <div class="stat-icon">🔗</div>
+        <div class="stat-label">Endpoints</div>
+        <div class="stat-value" id="stat-endpoints_count" style="color:#f59e0b;">{{ target.endpoints|length }}</div>
+      </div>
+      <div class="stat-card" style="--sc:#60a5fa;" onclick="switchTab('parameters')" title="Parameters">
+        <div class="stat-icon">📋</div>
+        <div class="stat-label">Parameters</div>
+        <div class="stat-value" id="stat-parameters_count" style="color:#60a5fa;">{{ target.parameters|length }}</div>
+      </div>
+      <div class="stat-card" style="--sc:#ef4444;" onclick="switchTab('findings')" title="Findings">
+        <div class="stat-icon">🎯</div>
+        <div class="stat-label">Findings</div>
+        <div class="stat-value" id="stat-findings_count" style="color:#ef4444;">{{ target.findings|length }}</div>
+      </div>
+      <div class="stat-card" style="--sc:#ec4899;" onclick="switchTab('secrets')" title="Secrets">
+        <div class="stat-icon">🔑</div>
+        <div class="stat-label">Leaks</div>
+        <div class="stat-value" id="stat-secrets_count" style="color:#ec4899;">{{ target.secrets|length }}</div>
+      </div>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="progress-card">
+      <div class="progress-header">
+        <span class="progress-label">Scan Progression</span>
+        <span class="progress-pct" id="prog-pct">{{ target.scan_progress or 0 }}%</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="prog-fill" style="width: {{ target.scan_progress or 0 }}%;"></div>
+      </div>
+      <div class="progress-sub" id="prog-steps">
+        {{ target.completed_steps|length }} of {{ total_steps }} steps completed
+      </div>
+    </div>
+
+    <!-- ── Tab panes ─────────────────────────────────────── -->
+
+    <!-- Pipeline -->
+    <div id="tab-pipeline" class="tab-pane">
+      <div class="pipeline-grid">
+        {% for phase_name, steps in phases %}
+        <div class="phase-card">
+          <div class="phase-header">
+            <div class="phase-num">{{ loop.index }}</div>
+            <div class="phase-name">{{ phase_name }}</div>
+          </div>
+          <div class="phase-body">
+            {% for step in steps %}
+            {% set done    = step in target.completed_steps %}
+            {% set enabled = not target.enabled_steps or step in target.enabled_steps %}
+            {% set running = target.status == 'Scanning' and target.current_step == step %}
+            <div class="step-row {{ 'is-done' if done }} {{ 'is-running' if running }} {{ 'is-disabled' if not enabled }}">
+              <div class="step-dot"></div>
+              <div class="step-name">{{ step.replace('_',' ') }}</div>
+              {% if done %}
+                <span class="step-tag tag-done">✓ Done</span>
+              {% elif running %}
+                <span class="step-tag tag-live">● Live</span>
+                <button class="btn btn-danger btn-sm" onclick="skipStep('{{ step }}')">Skip</button>
+              {% elif target.status != 'Scanning' and enabled %}
+                <button class="btn btn-outline btn-sm" onclick="runStep('{{ step }}')">Run</button>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Findings -->
+    <div id="tab-findings" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🎯</span>
+        <input type="text" placeholder="Search findings..." class="search-input filter-input" data-pane="findings" oninput="updatePaneView('findings')">
+        <select class="sort-select" data-pane="findings" onchange="updatePaneView('findings')">
+          <option value="severity">Severity</option>
+          <option value="newest">Newest</option>
+          <option value="name">Name A–Z</option>
+        </select>
+      </div>
+      <div id="list-findings" style="margin-top:0.75rem;"></div>
+      <div id="pager-findings" class="pagination"></div>
+    </div>
+
+    <!-- Infrastructure -->
+    <div id="tab-infrastructure" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🌐</span>
+        <input type="text" placeholder="Filter subdomains..." class="search-input filter-input" data-pane="infrastructure" oninput="updatePaneView('infrastructure')">
+        <select class="sort-select" data-pane="infrastructure" onchange="updatePaneView('infrastructure')">
+          <option value="value">A–Z</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+        <table class="infra-table" id="list-infrastructure">
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>IP Addresses</th>
+              <th>Technologies</th>
+            </tr>
+          </thead>
+          <tbody id="infra-tbody"></tbody>
+        </table>
+      </div>
+      <div id="pager-infrastructure" class="pagination"></div>
+    </div>
+
+    <!-- Endpoints -->
+    <div id="tab-endpoints" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🔗</span>
+        <input type="text" placeholder="Filter endpoints..." class="search-input filter-input" data-pane="endpoints" oninput="updatePaneView('endpoints')">
+        <select class="sort-select" data-pane="endpoints" onchange="updatePaneView('endpoints')">
+          <option value="value">A–Z</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+        <div id="list-endpoints"></div>
+      </div>
+      <div id="pager-endpoints" class="pagination"></div>
+    </div>
+
+    <!-- Parameters -->
+    <div id="tab-parameters" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">📋</span>
+        <input type="text" placeholder="Filter parameters..." class="search-input filter-input" data-pane="parameters" oninput="updatePaneView('parameters')">
+      </div>
+      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+        <div id="list-parameters"></div>
+      </div>
+      <div id="pager-parameters" class="pagination"></div>
+    </div>
+
+    <!-- Secrets -->
+    <div id="tab-secrets" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🔑</span>
+        <input type="text" placeholder="Search secrets..." class="search-input filter-input" data-pane="secrets" oninput="updatePaneView('secrets')">
+      </div>
+      <div id="list-secrets" style="margin-top:0.75rem;"></div>
+      <div id="pager-secrets" class="pagination"></div>
+    </div>
+
+    <!-- JS Assets -->
+    <div id="tab-js_assets" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">📦</span>
+        <input type="text" placeholder="Search JS libraries..." class="search-input filter-input" data-pane="js_assets" oninput="updatePaneView('js_assets')">
+      </div>
+      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+        <div id="list-js_assets"></div>
+      </div>
+      <div id="pager-js_assets" class="pagination"></div>
+    </div>
+
+    <!-- JS Scan -->
+    <div id="tab-js_scan" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🧪</span>
+        <input type="text" placeholder="Search JS findings..." class="search-input filter-input" data-pane="js_scan" oninput="updatePaneView('js_scan')">
+      </div>
+      <div id="list-js_scan" style="margin-top:0.75rem;"></div>
+      <div id="pager-js_scan" class="pagination"></div>
+    </div>
+
+    <!-- API Mapper -->
+    <div id="tab-api_mapping" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🗺️</span>
+        <input type="text" placeholder="Filter API routes..." class="search-input filter-input" data-pane="api_mapping" oninput="updatePaneView('api_mapping')">
+        <select class="sort-select" data-pane="api_mapping" onchange="updatePaneView('api_mapping')">
+          <option value="value">A–Z</option>
+          <option value="newest">Newest</option>
+        </select>
+        <button class="btn btn-outline btn-sm" onclick="toggleApiViz()">🖼️ Map View</button>
+      </div>
+      <div id="api-viz-container" style="margin-top:0.75rem;">
+        <div id="api-mermaid-viz" class="mermaid" style="display:flex; justify-content:center;"></div>
+      </div>
+      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+        <div id="list-api_mapping"></div>
+      </div>
+      <div id="pager-api_mapping" class="pagination"></div>
+    </div>
+
+    <!-- Hunter Insights -->
+    <div id="tab-hunter_insights" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">🧠</span>
+        <input type="text" placeholder="Search hunter reasoning..." class="search-input filter-input" data-pane="hunter_insights" oninput="updatePaneView('hunter_insights')">
+      </div>
+      <div id="list-hunter_insights" style="margin-top:0.75rem;"></div>
+      <div id="pager-hunter_insights" class="pagination"></div>
+    </div>
+
+    <!-- Logs -->
+    <div id="tab-logs" class="tab-pane" style="display:none;">
+      <div class="log-shell">
+        <div class="log-titlebar">
+          <div class="log-dots">
+            <div class="log-dot ld-r"></div>
+            <div class="log-dot ld-y"></div>
+            <div class="log-dot ld-g"></div>
+          </div>
+          <div class="log-title">EMMU — Engine Output</div>
+        </div>
+        <div class="log-toolbar">
+          <label class="log-auto-scroll">
+            <input type="checkbox" id="autoScroll" checked> Auto-scroll
+          </label>
+          <button class="btn btn-outline btn-sm" onclick="copyLogs()">Copy All</button>
+        </div>
+        <pre id="log-pre">{{ target.logs or '(Initializing...)' }}</pre>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  const TARGET_ID  = {{ target.id | tojson }};
+  const TOTAL_STEPS = {{ total_steps }};
+  let isScanning = {{ 'true' if target.status == 'Scanning' else 'false' }};
+  let currentTab = 'pipeline';
+  let paneState  = {};
+  const PAGE_SIZE = 15;
+
+  const ALL_TABS = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','api_mapping','hunter_insights','logs'];
+  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','api_mapping','hunter_insights'];
+
+  // ── Tab switching ──────────────────────────────────────
+  function switchTab(name) {
+    currentTab = name;
+    ALL_TABS.forEach(t => {
+      const pane = document.getElementById('tab-' + t);
+      const btn  = document.getElementById('tab-btn-' + t);
+      if (pane) pane.style.display = t === name ? 'block' : 'none';
+      if (btn)  btn.classList.toggle('active', t === name);
+    });
+    // highlight active stat card
+    document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active-stat'));
+    const statMap = { findings:'findings', infrastructure:'subdomains', endpoints:'endpoints', parameters:'parameters', secrets:'secrets' };
+    if (statMap[name]) {
+      document.querySelector(`.stat-card[onclick*="${statMap[name]}"]`)?.classList.add('active-stat');
+    }
+    if (DATA_TABS.includes(name)) renderPane(name);
+  }
+
+  // ── Poll ───────────────────────────────────────────────
+  async function poll() {
+    try {
+      const r = await fetch(`/api/targets/${TARGET_ID}/refresh`);
+      if (!r.ok) return;
+      const t = await r.json();
+
+      // Progress
+      document.getElementById('prog-fill').style.width = (t.scan_progress || 0) + '%';
+      document.getElementById('prog-pct').textContent  = (t.scan_progress || 0) + '%';
+      document.getElementById('prog-steps').textContent = `${(t.completed_steps||[]).length} of ${TOTAL_STEPS} steps completed`;
+
+      // Status badge
+      const badge = document.getElementById('status-badge');
+      badge.innerHTML = `<span class="badge-pip"></span>${t.paused ? 'PAUSED' : (t.status||'').toUpperCase()}`;
+      badge.className = 'status-badge ' + (t.status === 'Completed' ? 'success' : t.status === 'Error' ? 'error' : 'warning');
+
+      document.getElementById('phase-label').textContent =
+        [t.current_phase, t.current_step !== 'Done' ? t.current_step : ''].filter(Boolean).join(' / ');
+
+      // Store data globally
+      window.all_findings     = t.findings     || [];
+      window.all_subdomains   = t.subdomains   || [];
+      window.all_endpoints    = t.endpoints    || [];
+      window.all_parameters   = t.parameters   || [];
+      window.all_secrets      = t.secrets      || [];
+      window.all_js_assets    = t.js_assets    || [];
+      window.all_js_findings  = t.js_findings  || [];
+      window.all_api_routes   = t.api_routes   || {};
+      window.all_hunter_logs  = t.hunter_logs  || [];
+      window.subdomain_info   = {{ subdomain_info | tojson }};
+      window.live_subdomains  = {{ live_subdomains | list | tojson }};
+
+      // Stat counts
+      const counts = {
+        subdomains_count: window.all_subdomains.length,
+        findings_count:   window.all_findings.length,
+        endpoints_count:  window.all_endpoints.length,
+        secrets_count:    window.all_secrets.length,
+        parameters_count: window.all_parameters.length,
+      };
+      Object.entries(counts).forEach(([k,v]) => {
+        const el = document.getElementById('stat-' + k);
+        if (el) el.textContent = v;
+      });
+
+      // Nav badges
+      const nb = { findings: window.all_findings.length, infra: window.all_subdomains.length, endpoints: window.all_endpoints.length, params: window.all_parameters.length, secrets: window.all_secrets.length };
+      Object.entries(nb).forEach(([k,v]) => { const el = document.getElementById('nb-'+k); if (el) el.textContent = v; });
+
+      // Logs
+      if (t.logs) {
+        const logPre = document.getElementById('log-pre');
+        logPre.textContent = t.logs;
+        const mini = document.getElementById('mini-log');
+        if (mini) mini.textContent = t.logs.split('\n').slice(-14).join('\n');
+        if (document.getElementById('autoScroll')?.checked) logPre.scrollTop = logPre.scrollHeight;
+      }
+
+      if (DATA_TABS.includes(currentTab)) renderPane(currentTab);
+      isScanning = t.status === 'Scanning';
+    } catch (e) {}
+  }
+
+  // ── Filter / Sort / Paginate ───────────────────────────
+  function updatePaneView(paneId) {
+    if (!paneState[paneId]) paneState[paneId] = { page:1, filter:'', sort:'newest' };
+    const fi = document.querySelector(`.filter-input[data-pane="${paneId}"]`);
+    const si = document.querySelector(`.sort-select[data-pane="${paneId}"]`);
+    if (fi) paneState[paneId].filter = fi.value.toLowerCase();
+    if (si) paneState[paneId].sort   = si.value;
+    paneState[paneId].page = 1;
+    renderPane(paneId);
+  }
+
+  function renderPane(paneId) {
+    if (!paneState[paneId]) paneState[paneId] = { page:1, filter:'', sort:'newest' };
+    const state = paneState[paneId];
+    let items = [];
+
+    if (paneId === 'findings')        items = window.all_findings    || [];
+    else if (paneId === 'infrastructure') items = window.all_subdomains || [];
+    else if (paneId === 'endpoints')  items = window.all_endpoints   || [];
+    else if (paneId === 'parameters') items = window.all_parameters  || [];
+    else if (paneId === 'secrets')    items = window.all_secrets     || [];
+    else if (paneId === 'js_assets')  items = window.all_js_assets   || [];
+    else if (paneId === 'js_scan')    items = window.all_js_findings || [];
+    else if (paneId === 'api_mapping') {
+      Object.entries(window.all_api_routes || {}).forEach(([src,routes]) => {
+        routes.forEach(r => items.push({ source: src, route: r, value: r }));
+      });
+    }
+    else if (paneId === 'hunter_insights') items = window.all_hunter_logs || [];
+
+    // Filter
+    const q = state.filter;
+    let filtered = items.filter(it => {
+      const txt = (it.value || it.name || it.route || (typeof it === 'string' ? it : '')).toLowerCase();
+      return txt.includes(q) || (it.description||'').toLowerCase().includes(q) || (it.source||'').toLowerCase().includes(q);
+    });
+
+    // Sort
+    filtered.sort((a,b) => {
+      if (state.sort === 'newest') return (b.timestamp||0) - (a.timestamp||0);
+      if (state.sort === 'severity') {
+        const m = { critical:4, high:3, medium:2, low:1, info:0 };
+        return (m[b.severity||'info']||0) - (m[a.severity||'info']||0);
+      }
+      const av = (a.value||a.name||a.route||'').toLowerCase();
+      const bv = (b.value||b.name||b.route||'').toLowerCase();
+      return av < bv ? -1 : av > bv ? 1 : 0;
+    });
+
+    const total   = filtered.length;
+    const maxPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (state.page > maxPage) state.page = maxPage;
+    const start = (state.page - 1) * PAGE_SIZE;
+    const page  = filtered.slice(start, start + PAGE_SIZE);
+
+    // Render
+    if (paneId === 'infrastructure') {
+      const tbody = document.getElementById('infra-tbody');
+      if (!tbody) return;
+      if (page.length === 0) { tbody.innerHTML = `<tr><td colspan="3"><div class="empty-state"><div class="empty-icon">🌐</div><div class="empty-title">No subdomains yet</div><div class="empty-sub">Run the scan to discover infrastructure</div></div></td></tr>`; }
+      else tbody.innerHTML = page.map(it => renderItemHtml('infrastructure', it)).join('');
+    } else {
+      const listEl = document.getElementById('list-' + paneId);
+      if (!listEl) return;
+      if (page.length === 0) { listEl.innerHTML = emptyState(paneId, q); }
+      else listEl.innerHTML = page.map(it => renderItemHtml(paneId, it)).join('');
+    }
+
+    // Pager
+    const pagerEl = document.getElementById('pager-' + paneId);
+    if (pagerEl) {
+      pagerEl.innerHTML = maxPage <= 1 ? '' : `
+        <button class="btn btn-outline btn-sm" onclick="setPage('${paneId}',${state.page-1})" ${state.page===1?'disabled':''}>‹ Prev</button>
+        <span class="page-info">Page ${state.page} / ${maxPage}</span>
+        <button class="btn btn-outline btn-sm" onclick="setPage('${paneId}',${state.page+1})" ${state.page===maxPage?'disabled':''}>Next ›</button>
+      `;
+    }
+  }
+
+  function setPage(paneId, p) { paneState[paneId].page = p; renderPane(paneId); }
+
+  function emptyState(paneId, query) {
+    const icons = { findings:'🎯', infrastructure:'🌐', endpoints:'🔗', parameters:'📋', secrets:'🔑', js_assets:'📦', js_scan:'🧪', api_mapping:'🗺️', hunter_insights:'🧠' };
+    const icon = icons[paneId] || '🔍';
+    const msg  = query ? 'No results match your search' : 'Nothing found yet — run the scan first';
+    const sub  = query ? 'Try a different keyword' : 'Results will appear here automatically';
+    return `<div class="empty-state"><div class="empty-icon">${icon}</div><div class="empty-title">${msg}</div><div class="empty-sub">${sub}</div></div>`;
+  }
+
+  // ── Item renderers ────────────────────────────────────
+  function renderItemHtml(paneId, item) {
+    // Findings
+    if (paneId === 'findings') {
+      const sev   = (item.severity || 'info').toLowerCase();
+      const sevCl = (sev==='critical'||sev==='high') ? 'sev-high-badge' : (sev==='medium' ? 'sev-medium-badge' : 'sev-info-badge');
+      const cardCl= (sev==='critical'||sev==='high') ? 'sev-critical sev-high' : `sev-${sev}`;
+      return `<div class="finding-card ${cardCl}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.3rem;">
+          <div class="finding-name">${item.name}</div>
+          <span class="sev-badge ${sevCl}">${sev.toUpperCase()}</span>
+        </div>
+        <div class="finding-desc">${item.description || '—'}</div>
+      </div>`;
+    }
+
+    // Infrastructure
+    if (paneId === 'infrastructure') {
+      const sub  = typeof item === 'string' ? item : (item.domain || item.value || '?');
+      const info = (window.subdomain_info || {})[sub] || { techs:[], ips:[], ports:[] };
+      const live = (window.live_subdomains || []).includes(sub);
+      const ips  = (info.ips || []).map(ip => `<span class="ip-tag">${ip}</span>`).join('');
+      const techs= (info.techs||[]).slice(0,4).map(t => `<span class="tech-tag">${t}</span>`).join('');
+      return `<tr>
+        <td><div class="domain-cell"><span class="${live?'live-dot':'live-dot dead-dot'}"></span>${sub}</div></td>
+        <td>${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</td>
+        <td>${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</td>
+      </tr>`;
+    }
+
+    // Endpoints
+    if (paneId === 'endpoints') {
+      const url = typeof item === 'string' ? item : (item.value || item.url || '?');
+      const method = (item.method || 'GET').toUpperCase();
+      const mCl = { GET:'m-get', POST:'m-post', PUT:'m-put', DELETE:'m-delete', PATCH:'m-patch' }[method] || 'm-get';
+      return `<div class="mono-list-item">
+        <span class="method-badge ${mCl}">${method}</span>
+        <a href="${url}" target="_blank" rel="noopener">${url}</a>
+      </div>`;
+    }
+
+    // Parameters
+    if (paneId === 'parameters') {
+      const val = typeof item === 'string' ? item : (item.value || item.name || '?');
+      return `<div class="mono-list-item">
+        <span style="color:var(--primary-color); font-size:0.7rem; flex-shrink:0;">?</span>${val}
+      </div>`;
+    }
+
+    // Secrets
+    if (paneId === 'secrets') {
+      const type = item.type || item.kind || 'SECRET';
+      const val  = item.value || item.secret || (typeof item === 'string' ? item : '');
+      return `<div class="secret-card">
+        <div class="secret-type">🔑 ${type}</div>
+        <div class="secret-value" onclick="this.style.filter='blur(0)'" title="Click to reveal">${val}</div>
+        <div class="secret-hint">Click value to reveal · Handle with care</div>
+      </div>`;
+    }
+
+    // JS Assets
+    if (paneId === 'js_assets') {
+      const name    = item.name || item.library || (typeof item === 'string' ? item : '?');
+      const version = item.version || '';
+      const vuln    = item.vulnerable || false;
+      return `<div class="js-asset-row">
+        <span style="font-size:0.85rem;">${vuln ? '⚠️' : '📦'}</span>
+        <span class="js-asset-name">${name}</span>
+        ${version ? `<span class="js-asset-version">${version}</span>` : ''}
+        ${vuln ? `<span class="step-tag" style="background:rgba(239,68,68,0.1);color:#ef4444;">Vulnerable</span>` : ''}
+      </div>`;
+    }
+
+    // JS Scan findings
+    if (paneId === 'js_scan') {
+      const name = item.name || item.type || 'Finding';
+      const desc = item.description || item.value || '';
+      const sev  = (item.severity || '').toLowerCase();
+      const cls  = sev === 'high' || sev === 'critical' ? 'is-critical' : (sev === 'medium' ? 'is-warning' : '');
+      return `<div class="js-finding-card ${cls}">
+        <div style="font-size:0.78rem; font-weight:700; color:white; margin-bottom:0.3rem;">${name}</div>
+        <div style="font-size:0.7rem; color:var(--text-secondary); line-height:1.5; font-family:'Space Mono',monospace;">${desc}</div>
+      </div>`;
+    }
+
+    // API Mapper
+    if (paneId === 'api_mapping') {
+      const route  = item.route || '';
+      const method = route.split(' ')[0] || 'GET';
+      const path   = route.includes(' ') ? route.split(' ').slice(1).join(' ') : route;
+      const mCl = { GET:'m-get', POST:'m-post', PUT:'m-put', DELETE:'m-delete', PATCH:'m-patch' }[method] || 'm-get';
+      return `<div class="api-route-card">
+        <span class="method-badge ${mCl}">${method}</span>
+        <span class="api-route-path">${path}</span>
+        <span class="api-source-tag" title="${item.source}">↳ ${item.source}</span>
+      </div>`;
+    }
+
+    // Hunter Insights
+    if (paneId === 'hunter_insights') {
+      const time = item.timestamp ? new Date(item.timestamp * 1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '';
+      return `<div class="insight-card">
+        <div class="insight-meta">
+          <span class="insight-hunter">${item.hunter || 'Hunter'}</span>
+          <span class="insight-time">${time}</span>
+        </div>
+        <div class="insight-msg">${item.message || ''}</div>
+      </div>`;
+    }
+
+    // Fallback
+    const v = typeof item === 'string' ? item : (item.value || item.name || JSON.stringify(item));
+    return `<div class="mono-list-item">${v}</div>`;
+  }
+
+  // ── API Viz (Mermaid) ──────────────────────────────────
+  function toggleApiViz() {
+    const c = document.getElementById('api-viz-container');
+    const showing = c.style.display !== 'none';
+    c.style.display = showing ? 'none' : 'block';
+    if (!showing) renderApiMermaid();
+  }
+
+  async function renderApiMermaid() {
+    const vizEl = document.getElementById('api-mermaid-viz');
+    if (!window.all_api_routes || !Object.keys(window.all_api_routes).length) {
+      vizEl.innerHTML = '<div style="padding:2rem;opacity:0.4;font-family:\'Space Mono\',monospace;font-size:0.75rem;">No API routes mapped yet.</div>';
+      return;
+    }
+    let def = 'graph LR\n    Start((API ROOT)):::rootStyle\n';
+    Object.keys(window.all_api_routes).forEach((src, si) => {
+      const sId = `S${si}`;
+      def += `    Start --> ${sId}[${src.split('/').pop() || src}]:::sourceStyle\n`;
+      window.all_api_routes[src].forEach((route, ri) => {
+        const rId = `${sId}R${ri}`;
+        const method = route.includes(' ') ? route.split(' ')[0] : 'GET';
+        const path   = route.includes(' ') ? route.split(' ').slice(1).join(' ') : route;
+        def += `    ${sId} --> ${rId}{{"${method} ${path}"}}:::routeStyle\n`;
+      });
+    });
+    def += '\n    classDef rootStyle fill:#3b82f6,stroke:#fff,stroke-width:2px,color:#fff\n    classDef sourceStyle fill:#1f2937,stroke:#3b82f6,stroke-width:1px,color:#60a5fa\n    classDef routeStyle fill:#000,stroke:#10b981,stroke-width:1px,color:#10b981\n';
+    try {
+      vizEl.removeAttribute('data-processed');
+      vizEl.innerHTML = def;
+      await mermaid.run({ nodes: [vizEl] });
+    } catch (e) { vizEl.innerHTML = '<div style="color:#ef4444;font-family:\'Space Mono\',monospace;font-size:0.75rem;">Visualization error</div>'; }
+  }
+
+  // ── Actions ────────────────────────────────────────────
+  async function pauseScan()  { await fetch(`/api/targets/${TARGET_ID}/pause`, { method:'POST' }); poll(); }
+  async function resumeScan() { await fetch(`/api/targets/${TARGET_ID}/resume`,{ method:'POST' }); poll(); }
+  async function runStep(step){ await fetch(`/api/targets/${TARGET_ID}/run-step/${step}`, { method:'POST' }); poll(); }
+  async function skipStep(step){ await fetch(`/api/targets/${TARGET_ID}/skip-step/${step}`,{ method:'POST' }); poll(); }
+  function copyLogs() { navigator.clipboard.writeText(document.getElementById('log-pre').textContent); }
+
+  setInterval(poll, isScanning ? 3000 : 10000);
+  window.onload = poll;
+</script>
+{% endblock %}

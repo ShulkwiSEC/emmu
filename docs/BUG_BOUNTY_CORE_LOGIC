@@ -1,0 +1,161 @@
+# Phase 23: Master Recon Pipeline — Full Rebuild + UI Overhaul
+
+## Root Cause Analysis
+
+| Problem | Root Cause | Fix |
+|---------|-----------|-----|
+| [hosts.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/hosts.txt) empty | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) never piped through `httpx` | Fix pipeline chaining in master template |
+| No passive APIs | SecurityTrails, HackerTarget etc. completely absent | Add 8+ native REST API steps via `curl` |
+| Shodan CLI failing | Requires `shodan init`. CLI unreliable. | Replace with REST API (`/shodan/host/search`) |
+| Phase 2 tools get raw domains | `katana` needs live HTTP URLs, not bare domains | Chain [hosts.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/hosts.txt) (httpx output) → katana |
+| Cloud enum broken | Wrong Shodan search query used | Add `cloud_enum` + S3/GCS/Azure fallback |
+| JS engine superficial | Only fetches JS, no module version detection | Expand regex for module versions, encoding |
+| No API tree map | Missing step entirely | Add katana-based API endpoint grouping by prefix |
+| Scope filter absent | All endpoints treated as in-scope | Add grep filter against `{target}` domain |
+| UI doesn't match pipeline | Only 3 phase tabs, no passive sources tab | Full dashboard redesign |
+
+---
+
+## Implementation
+
+### 1. [scan_templates.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/scan_templates.py) — Rebuilt `master-bug-hunter`
+
+> [!IMPORTANT]
+> The template now has **16 sequential steps**. Each step explicitly chains output from the previous step via shared workspace files.
+
+#### Phase 1: PASSIVE RECON (Steps 1–11)
+
+| Step | Command | Output File |
+|------|---------|-------------|
+| subfinder | `subfinder -d {target} -all -silent` | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| SecurityTrails | REST API `/v1/domain/{target}/subdomains` → python parse | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| HackerTarget | `hostsearch?q={target}` | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| WebArchive CDX | CDX API `*.{target}/*` | `wayback_urls.txt` |
+| BufferOver DNS | `dns.bufferover.run/dns` | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| URLScan.io | Search API for domain | `wayback_urls.txt` |
+| AlienVault OTX | `/indicators/domain/{target}/url_list` | `wayback_urls.txt` |
+| VirusTotal | `/domains/{target}/subdomains` via API | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| Dedup | `sort -u` | [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt) |
+| httpx (verify) | `httpx -sc -cl -title -tech-detect` | [hosts.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/hosts.txt) |
+| Shodan REST | `/dns/domain/{target}` + `/shodan/host/search` | `shodan_ips.txt` |
+| Cloud Enum | `cloud_enum -k {target}` with curl fallback | `cloud_resources.txt` |
+
+#### Phase 2: FURTHER PROCESSING (Steps 12–15)
+
+| Step | Input | Output |
+|------|-------|--------|
+| Katana Spider | [hosts.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/hosts.txt) (cut URL column) | `katana_urls.txt` |
+| Merge + Dedup URLs | `katana_urls.txt` + `wayback_urls.txt` | `endpoints.txt` |
+| Parameter Extraction | `endpoints.txt` (grep `?`) → `urllib.parse` | `params.txt` |
+| JS Engine fetch | `endpoints.txt` (grep `.js`) → `curl -sk` | `js_content.txt` |
+| API Map | `endpoints.txt` → group by `/api/v*/` prefix | `api_map.txt` |
+
+**JS Engine Enhanced Regex** (expanded):
+- **Secrets**: API keys, tokens, AWS keys (`AKIA...`)
+- **Sinks**: `innerHTML`, `eval`, `document.write`, `location.href`
+- **Encoded Values**: `atob(`, Base64 patterns, `unescape(`
+- **Outdated Modules**: `dompurify@`, `jquery@1`, `angular.js/1`, `moment@`
+- **Misconfigs**: `api_key=`, `?token=`, `?access_token=`
+- **Endpoints**: Relative paths, V1/V2/V3 API routes
+
+#### Phase 3: DATA REVISION (Steps 16–18)
+
+| Step | Input | Output |
+|------|-------|--------|
+| httpx-toolkit verify | `endpoints.txt` | `live_endpoints.txt` (`url status_code content_length title`) |
+| Scope filter | `live_endpoints.txt` → grep `{target}` | `in_scope_endpoints.txt` |
+| GitHub Dorking | API search `org:{target}` + `filename:.env` | `github_findings.txt` |
+
+---
+
+### 2. [parser.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/recon/parser.py) — Expanded Parser Rules
+
+New types to add alongside existing ones:
+
+| Type | Regex / Logic | Stored As |
+|------|--------------|-----------|
+| `wayback_url` | Full HTTP/HTTPS URLs from CDX/OTX/URLScan | [endpoints](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/recon/resilience.py#28-35) |
+| [ip](file:///c:/Users/shulkwi/Desktop/Work/emmu/tests/test_recon_engine.py#49-57) | IPv4 from Shodan output | `ips` (new field) |
+| `parameter` | Query param names from `params.txt` | `parameters` (new field) |
+| `js_module` | Version strings like `dompurify@2.0.3` | `findings` (severity: Medium) |
+| `js_encoded` | `atob(`, `unescape(`, suspicious base64 | `findings` (severity: Low) |
+| `api_route` | `/api/v[0-9]/` paths | [endpoints](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/recon/resilience.py#28-35) |
+| `cloud_resource` | S3/GCS/Azure bucket names | `findings` (severity: High if public) |
+
+Also add `TARGET_MANAGER.add_ip()` and `TARGET_MANAGER.add_parameter()` calls.
+
+---
+
+### 3. [targets.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/targets.py) — New Fields
+
+Add to target data model:
+- `ips: []` — Shodan-discovered raw IPs potentially bypassing Cloudflare
+- `parameters: []` — Extracted URL parameters
+- `api_routes: []` — Grouped API endpoint tree
+- `cloud_resources: []` — S3/GCS/Azure discovered assets
+
+---
+
+### 4. [target_dashboard.html](file:///c:/Users/shulkwi/Desktop/Work/emmu/templates/ui/target_dashboard.html) — Full UI Redesign
+
+#### Header Metrics Row (expanded)
+```
+[Subdomains] [Live Hosts] [Endpoints] [JS Assets] [Parameters] [Findings] [IPs] [APIs]
+```
+
+#### Phase Tracker (now 3 phases with sub-step counters)
+```
+Phase 1: Recon (12 sources)  →  Phase 2: Processing (5 analyzers)  →  Phase 3: Revision (3 checks)
+```
+Each phase pill shows: completed step count / total steps
+
+#### Intelligence Hub Tabs (expanded from 3 to 7)
+| Tab | Contents |
+|-----|---------|
+| **Findings** | Vuln cards by severity (Critical/High/Med/Low) |
+| **JS Deep Dive** | Assets table: URL, Risk level, Secrets, Sinks, Modules |
+| **Attack Surface** | Subdomains tree + IPs bypassing Cloudflare |
+| **Parameters** | Unique params list + frequency heatmap |
+| **API Map** | Grouped by `/api/v*/` prefix in collapsible tree |
+| **Passive Sources** | Active/inactive pills for all 8+ OSINT sources |
+| **Scanner Output** | Raw terminal log in monospace green-on-black |
+
+#### OSINT Sources Widget (dynamic, from server)
+Replace hardcoded "active/inactive" pills with Jinja2 logic checking env vars:
+```
+{{ ENV.SECURITYTRAILS_API_KEY | length > 0 → active }}
+```
+
+#### Live Stats Bar
+Animated counters that update via `/api/targets/<id>/refresh`:
+- Endpoints per second during scan
+- Live host hit rate (live / scanned)
+- Finding severity breakdown
+
+---
+
+## Files To Change
+
+#### [MODIFY] [scan_templates.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/scan_templates.py)
+Rebuild `master-bug-hunter` with all 18 steps.
+
+#### [MODIFY] [parser.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/recon/parser.py)
+Add new parser rules: `wayback_url`, [ip](file:///c:/Users/shulkwi/Desktop/Work/emmu/tests/test_recon_engine.py#49-57), `parameter`, `js_module`, `js_encoded`, `cloud_resource`.
+
+#### [MODIFY] [targets.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/targets.py)
+Add `ips`, `parameters`, `api_routes`, `cloud_resources` to data model + helper methods.
+
+#### [MODIFY] [target_dashboard.html](file:///c:/Users/shulkwi/Desktop/Work/emmu/templates/ui/target_dashboard.html)
+Full UI redesign: 7 tabs, expanded metrics row, dynamic OSINT pills, live stat bar, API map.
+
+#### [MODIFY] [ui.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/core/ui.py)
+Update `/api/targets/<id>/refresh` to include new fields (`ips`, `params`, `api_routes`).
+
+---
+
+## Verification Plan
+1. Delete old workspace runs.
+2. Run [test_recon_lifecycle.py](file:///c:/Users/shulkwi/Desktop/Work/emmu/tests/test_recon_lifecycle.py) with `master-bug-hunter`.
+3. Assert all 6 output files exist and have data: [subdomains.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/subdomains.txt), [hosts.txt](file:///c:/Users/shulkwi/Desktop/Work/emmu/workspace/targets/45401cc2-0d8c-473b-8821-00a7707af074/hosts.txt), `endpoints.txt`, `js_content.txt`, `live_endpoints.txt`, `in_scope_endpoints.txt`.
+4. Assert SecurityTrails and Shodan logs appear in target logs.
+5. View dashboard and verify all 7 tabs render correctly.

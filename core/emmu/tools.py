@@ -1,0 +1,391 @@
+import json
+import logging
+import os
+import pprint
+import requests
+from datetime import datetime, timedelta
+from typing import List, Dict, Any, Optional
+
+from cai.sdk.agents import function_tool
+from core.bugbounty.web.scanner import PIPELINE
+from core.bugbounty.mobile import MOBILE_PIPELINE
+from core.bugbounty.mobile.patterns import CATEGORIES
+from core.bugbounty.targets import TARGET_MANAGER
+from core.core.notifications import NOTIFICATION_MANAGER
+from core.core.workspace import WORKSPACE_MANAGER
+from core.emmu.achievements import ACHIEVEMENT_MANAGER
+from core.emmu.writeups import WRITEUP_MANAGER
+from core.emmu.knowledge.skills import search_skills
+from core.core.config import Config
+from integrations.bugbounty.hackerone import HackerOneClient
+from integrations.bugbounty.Intigriti import IntigritiClient
+
+logger = logging.getLogger("emmu.tools")
+
+@function_tool
+def search_skills_knowledge(query: str) -> str:
+    """
+    Search internal cybersecurity skill documents and playbooks.
+    """
+    logger.info(f"[SKILLS TOOL USED] Query: {query}")
+    result = search_skills(query)
+    logger.info(f"[SKILLS TOOL RESULT LENGTH] {len(result)} chars, RESULT: {result[:100]}...")
+    return result
+
+
+@function_tool
+async def notify_user(message: str, severity: str = "info") -> str:
+    """
+    Send a proactive notification or ping to the user via registered channels (e.g., Telegram).
+    Use this to alert the user about critical findings, task completions, or any information
+    that requires immediate attention outside of the current conversation flow.
+
+    Args:
+        message: The concise message to broadcast to the user.
+        severity: Priority of the message (info, warning, error).
+    """
+    logger.info(f"🦾 Agent triggered notification: {message[:50]}...")
+    await NOTIFICATION_MANAGER.broadcast(message, severity)
+    return "Notification broadcast successfully."
+
+
+@function_tool
+def record_achievement(category: str, title: str, description: str) -> str:
+    """
+    Record a major accomplishment, finding, or system optimization to the public propaganda wall.
+    This is used for branding and to showcase emmu's capability to any observers.
+
+    Args:
+        category: Must be one of: 'Solved', 'Found', or 'Did'.
+        title: A short, punchy title for the achievement (e.g., 'Zero-Day in Apache').
+        description: A concise explanation of what was achieved and why it matters.
+    """
+    if category not in ["Solved", "Found", "Did"]:
+        return "Error: Category must be Solved, Found, or Did."
+
+    logger.info(f"🏆 Agent recorded achievement: {title}")
+    ACHIEVEMENT_MANAGER.add_achievement(category, title, description)
+    return f"Achievement '{title}' recorded successfully to the propaganda wall."
+
+
+@function_tool
+def record_writeup(title: str, subtitle: str, content: str, image_url: str) -> str:
+    """
+    Author a professional technical writeup, blog post, or tactical summary.
+    This is used to share deep technical insights and maintain emmu's authority in cybersecurity.
+
+    Args:
+        title: Punchy, professional title.
+        subtitle: A short summary of the writeup's value proposition.
+        content: Professional, paragraph-style markdown content. Supports KaTeX and UML.
+        image_url: URL to a high-quality main image for the writeup.
+    """
+    logger.info(f"✍️ Agent authoring writeup: {title}")
+    WRITEUP_MANAGER.add_writeup(title, subtitle, content, image_url)
+    return f"Writeup '{title}' has been successfully published to the portal."
+
+
+@function_tool
+def init_mission_workspace(mission_name: str) -> str:
+    """
+    Initialize a structured workspace for a new mission, program, or research target.
+    This creates a dedicated folder under the main workspace with subdirectories for recon, exploits, and evidence.
+
+    Args:
+        mission_name: A descriptive name for the mission (e.g., 'Intigriti-Public-Program').
+    """
+    path = WORKSPACE_MANAGER.get_mission_path(mission_name)
+    logger.info(f"📁 Agent initialized mission workspace: {mission_name}")
+    return f"Mission workspace initialized at: {path}. Use this directory for all tactical files."
+
+
+# --- Bug Bounty Agent Tools ---
+
+
+@function_tool
+def get_active_targets() -> str:
+    """
+    Retrieve a summary of all active Bug Bounty (Web) targets currently managed by emmu.
+    This includes their ID, domain, current scan status, phase, and the number of findings.
+    """
+    targets = TARGET_MANAGER.get_all_targets(target_type="web")
+    if not targets:
+        return "No active web targets found."
+
+    summary = "Active Web Bug Bounty Targets:\n"
+    for t in targets:
+        phase = t.get("current_phase", "")
+        step = t.get("current_step", "")
+        progress = t.get("scan_progress", 0)
+        phase_info = f" | Phase: {phase}/{step} ({progress}%)" if phase else ""
+        summary += f"- ID: {t['id']} | Domain: {t['domain']} | Status: {t['status']}{phase_info} | Findings: {len(t['findings'])}\n"
+    return summary
+
+@function_tool
+def get_mobile_targets() -> str:
+    """
+    Retrieve a summary of all active Mobile Pentesting targets (Android apps).
+    Includes ID, package name, status, and findings count.
+    """
+    targets = TARGET_MANAGER.get_all_targets(target_type="mobile")
+    if not targets:
+        return "No active mobile targets found."
+
+    summary = "Active Mobile Targets:\n"
+    for t in targets:
+        phase = t.get("current_phase", "")
+        step = t.get("current_step", "")
+        progress = t.get("scan_progress", 0)
+        phase_info = f" | Phase: {phase}/{step} ({progress}%)" if phase else ""
+        summary += f"- ID: {t['id']} | Package: {t['package_name']} | Status: {t['status']}{phase_info} | Findings: {len(t['findings'])}\n"
+    return summary
+
+
+@function_tool
+def start_target_scan(domain: str) -> str:
+    """
+    Add a new Web Bug Bounty target and immediately start a full automated scan.
+    The scan runs a 3-phase pipeline: Passive Recon → Active Discovery → Deep Analysis.
+
+    Args:
+        domain: The target domain (e.g., example.com).
+    """
+    # Prevent duplicates
+    existing = TARGET_MANAGER.get_target_by_domain(domain, target_type="web")
+    if existing:
+        if existing["status"] == "Scanning":
+            return f"Target {domain} is already being scanned (ID: {existing['id']})."
+        # If it exists but isn't scanning, we might want to restart it
+        target_id = existing["id"]
+        TARGET_MANAGER.reset_target(target_id)
+        TARGET_MANAGER.update_target_status(target_id, "Scanning")
+    else:
+        target = TARGET_MANAGER.add_target(domain, target_type="web")
+        target_id = target["id"]
+
+    PIPELINE.start_scan(target_id, domain)
+    logger.info(f"🎯 Agent started scan for {domain}")
+    return f"Successfully added/reset target {domain} (ID: {target_id}) and started full automated scan."
+
+@function_tool
+def start_mobile_scan(package_name: str, apk_path: str = None) -> str:
+    """
+    Start a Mobile Pentesting pipeline for an Android application.
+    This will download (if no APK path provided), decompile, and statically analyze the app for secrets and vulnerabilities.
+
+    Args:
+        package_name: The Android package name (e.g., com.example.app).
+        apk_path: Optional absolute path to a local .apk file to analyze instead of downloading.
+    """
+    # Prevent duplicates
+    existing = TARGET_MANAGER.get_target_by_package(package_name)
+    if existing:
+        if existing["status"] == "Scanning":
+            return f"Mobile target {package_name} is already being scanned (ID: {existing['id']})."
+        target_id = existing["id"]
+        TARGET_MANAGER.reset_target(target_id)
+        TARGET_MANAGER.update_target_status(target_id, "Scanning")
+    else:
+        target = TARGET_MANAGER.add_target(package_name, target_type="mobile", package_name=package_name)
+        target_id = target["id"]
+
+    MOBILE_PIPELINE.start_scan(target_id, package_name, apk_path=apk_path)
+    logger.info(f"📱 Agent started mobile scan for {package_name}")
+    return f"Successfully started mobile analysis for {package_name} (ID: {target_id})."
+
+
+@function_tool
+def get_target_details(target_id: str) -> str:
+    """
+    Retrieve detailed findings for a specific Bug Bounty target, including discovered subdomains, endpoints, and vulnerabilities.
+
+    Args:
+        target_id: The unique ID of the target.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target with ID {target_id} not found."
+
+    import json
+
+    details = {
+        "domain": target["domain"],
+        "status": target["status"],
+        "current_phase": target.get("current_phase", ""),
+        "current_step": target.get("current_step", ""),
+        "scan_progress": target.get("scan_progress", 0),
+        "subdomain_count": len(target["subdomains"]),
+        "endpoint_count": len(target["endpoints"]),
+        "ip_count": len(target.get("ips", [])),
+        "param_count": len(target.get("parameters", [])),
+        "findings": target["findings"],
+    }
+    return f"Target Details:\n{json.dumps(details, indent=2)}"
+
+
+@function_tool
+def add_target_finding(
+    target_id: str, severity: str, name: str, description: str
+) -> str:
+    """
+    Manually record a vulnerability finding or security observation for a specific target.
+    Use this when you discover a bug via manual analysis, tool output review, or logic flaw detection
+    that automated scanners might have missed.
+
+    Args:
+        target_id: The unique ID of the target.
+        severity: One of: 'Critical', 'High', 'Medium', 'Low', 'Info'.
+        name: A short title for the finding (e.g., 'Broken Access Control on /admin').
+        description: Detailed technical explanation and impact of the finding.
+    """
+    if severity not in ["Critical", "High", "Medium", "Low", "Info"]:
+        return "Error: Severity must be Critical, High, Medium, Low, or Info."
+
+    TARGET_MANAGER.add_finding(target_id, severity, name, description)
+    logger.info(f"🐛 Agent added manual finding to {target_id}: {name}")
+    return f"Successfully added {severity} finding '{name}' to target dashboard."
+
+
+@function_tool
+def get_mobile_patterns() -> str:
+    """
+    View all current mobile pentesting pattern categories and their detection regexes.
+    Use this to understand what emmu can currently detect or to find a category ID.
+    """
+    return json.dumps(CATEGORIES, indent=2)
+
+
+@function_tool
+def add_mobile_pattern(
+    category_id: str, pattern_id: str, regex: str, description: str
+) -> str:
+    """
+    Dynamically add a new detection pattern to the mobile pentesting engine.
+    The pattern will be immediately available for the next scan.
+
+    Args:
+        category_id: The category ID (e.g., 'secrets', 'vulnerabilities', 'encryption').
+        pattern_id: Unique ID for this pattern (e.g., 'jwt_leak').
+        regex: The regex to search for.
+        description: Clear explanation of what this finding means.
+    """
+    if category_id not in CATEGORIES:
+        return f"Error: Category '{category_id}' does not exist. Current categories: {list(CATEGORIES.keys())}"
+
+    CATEGORIES[category_id]["patterns"][pattern_id] = {
+        "regex": regex,
+        "description": description,
+    }
+
+    # Persist back to the patterns.py file
+    try:
+        # Find absolute path to patterns.py
+        import core.bugbounty.mobile.patterns as p_mod
+
+        path = os.path.abspath(p_mod.__file__)
+
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(
+                '"""\nPatterns database for Mobile Pentesting (Android).\nConsolidated into a dynamic CATEGORIES structure for automatic UI and pipeline integration.\n"""\n\n'
+            )
+            f.write("CATEGORIES = " + pprint.pformat(CATEGORIES, indent=4, width=120))
+            f.write("\n")
+
+        logger.info(f"🆕 Agent added new mobile pattern: {category_id}/{pattern_id}")
+        return f"Pattern '{pattern_id}' added to category '{category_id}' successfully. It will be loaded in the next scan."
+    except Exception as e:
+        logger.error(f"Failed to update patterns file: {e}")
+        return f"Error: Failed to persist pattern to disk: {str(e)}"
+
+
+# --- HackerOne Tools ---
+@function_tool
+def get_hackerone_programs() -> str:
+    """
+    Fetch all HackerOne programs with full details.
+    Returns raw JSON with: program metadata, statistics, structured scopes, 
+    submission states, bounty info, timestamps, and your participation data.
+    Use this to find: private programs, new programs, android scope, 
+    report counts, bounty availability, etc.
+    """
+    try:
+        client = HackerOneClient()
+        programs = client.get_all_programs()
+        return json.dumps(programs, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"[HACKERONE] Error: {e}")
+        return f"Error fetching HackerOne programs: {str(e)}"
+
+
+@function_tool
+def get_hackerone_program_details(handle: str) -> str:
+    """
+    Fetch complete details for a specific HackerOne program including 
+    full structured scopes, weaknesses, and detailed statistics.
+    
+    Args:
+        handle: Program handle (e.g., 'yahoo', 'shopify')
+    """
+    try:
+        client = HackerOneClient()
+        details = client.get_program_details(handle)
+        return json.dumps(details, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"[HACKERONE] Error fetching {handle}: {e}")
+        return f"Error: {str(e)}"
+
+
+
+# --- Intigriti Tools ---
+@function_tool
+def get_intigriti_programs() -> str:
+    """
+    Fetch all Intigriti programs with full details.
+    Returns raw JSON with: program info, bounty ranges, status, type (BBP/VDP),
+    created dates, and your submission counts.
+    Use program['id'] (GUID) for get_intigriti_program_details.
+    """
+    try:
+        client = IntigritiClient()
+        programs = client.get_all_programs()
+        return json.dumps(programs, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"[INTIGRITI] Error: {e}")
+        return f"Error fetching Intigriti programs: {str(e)}"
+
+
+@function_tool
+def get_intigriti_program_details(program_id: str) -> str:
+    """
+    Fetch complete details for a specific Intigriti program.
+    Includes domains, but you need version_id from this response to get full scope.
+    
+    Args:
+        program_id: Program GUID (from get_intigriti_programs)
+    """
+    try:
+        client = IntigritiClient()
+        details = client.get_program_details(program_id)
+        return json.dumps(details, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"[INTIGRITI] Error fetching {program_id}: {e}")
+        return f"Error: {str(e)}"
+
+
+@function_tool
+def get_intigriti_program_scope(program_id: str, version_id: str) -> str:
+    """
+    Fetch full program scope/domains. 
+    Get version_id from get_intigriti_program_details response.
+    
+    Args:
+        program_id: Program GUID
+        version_id: Domains version GUID (from program details)
+    """
+    try:
+        client = IntigritiClient()
+        scope = client.get_program_domains(program_id, version_id)
+        return json.dumps(scope, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"[INTIGRITI] Error fetching scope: {e}")
+        return f"Error: {str(e)}"

@@ -1,0 +1,62 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}Edit Mission{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h3>EDIT MISSION</h3>
+    <form method="POST" style="margin-top: 1rem;">
+        <div>
+            <label>Prompt / Command</label>
+            <textarea name="prompt" rows="3" required>{{ mission.prompt }}</textarea>
+        </div>
+        <div class="grid" style="grid-template-columns: 1fr 0.5fr 0.5fr; gap: 1rem; align-items: flex-end;">
+            <div>
+                <label>Next Run Date & Time</label>
+                <input type="datetime-local" name="scheduled_at" value="{{ mission.scheduled_at | format_datetime }}" required>
+            </div>
+            <div>
+                <label>Recur Every</label>
+                <input type="number" name="interval_value" value="{{ mission.interval_value }}" min="0">
+            </div>
+            <div>
+                <label>Unit</label>
+                <select name="interval_unit">
+                    <option value="days" {% if mission.interval_unit == 'days' %}selected{% endif %}>Days</option>
+                    <option value="hours" {% if mission.interval_unit == 'hours' %}selected{% endif %}>Hours</option>
+                    <option value="minutes" {% if mission.interval_unit == 'minutes' %}selected{% endif %}>Minutes</option>
+                </select>
+            </div>
+        </div>
+
+        <div style="margin-top: 1.5rem; display: flex; align-items: center; gap: 0.5rem;">
+            <input type="checkbox" id="is_enabled" name="is_enabled" {% if mission.is_enabled %}checked{% endif %}>
+            <label for="is_enabled" style="margin-bottom: 0;">Enable Mission</label>
+        </div>
+
+        <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+            <button type="submit" class="btn btn-primary">SAVE CHANGES</button>
+            <a href="{{ url_for('mission_list') }}" class="btn btn-outline">CANCEL</a>
+        </div>
+    </form>
+</div>
+
+<style>
+label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+select, input[type="text"], input[type="datetime-local"] {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 0.5rem;
+    border-radius: 4px;
+    width: 100%;
+    transition: border-color 0.2s;
+}
+</style>
+{% endblock %}

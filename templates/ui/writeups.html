@@ -1,0 +1,69 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}writeups{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 3rem; text-align: center;">
+    <h1 class="text-huge text-gradient" style="margin-bottom: 0.5rem;">emmu INTELLIGENCE</h1>
+    <p style="color: var(--text-secondary); font-size: 1.1rem; max-width: 600px; margin: 0 auto; padding: 0 1rem;">
+        Deep dives, tactical summaries, and technical dissemination from our autonomous specialists.
+    </p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr)); gap: 1.5rem;">
+    {% for post in writeups %}
+    <a href="/writeup/{{ post.id }}" style="text-decoration: none; display: block;">
+        <div class="card"
+            style="padding: 0; overflow: hidden; height: 100%; transition: transform 0.3s ease; border: 1px solid var(--border-color); background: #050505; position: relative;">
+            <div style="height: 200px; overflow: hidden; position: relative;">
+                <img src="{{ post.image_url }}" alt="{{ post.title }}"
+                    style="width: 100%; height: 100%; object-fit: cover; opacity: 0.7;">
+                <div
+                    style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(0deg, #050505 0%, transparent 100%);">
+                </div>
+
+                <!-- Branding Logo at Top Right -->
+                <div
+                    style="position: absolute; top: 1.5rem; right: 1.5rem; width: 40px; height: 40px; background: var(--accent-color); border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 15px var(--accent-color);">
+                    <img src="/static/images/logo.png" alt="emmu" style="width: 100%; height: 100%; object-fit: cover;">
+                </div>
+            </div>
+
+            <div style="padding: 2.5rem; padding-top: 1rem;">
+                <div
+                    style="display: flex; gap: 1rem; margin-bottom: 1rem; font-size: 0.75rem; text-transform: uppercase; color: var(--accent-color); font-weight: 700; letter-spacing: 1px;">
+                    <span>{{ post.date }}</span>
+                    <span>&bull;</span>
+                    <span>{{ post.author }}</span>
+                </div>
+                <h2 style="color: white; margin-bottom: 1rem; font-size: 1.8rem; line-height: 1.2;">{{ post.title }}
+                </h2>
+                <p style="color: var(--text-secondary); line-height: 1.6; font-size: 1rem;">{{ post.subtitle }}</p>
+
+                <div
+                    style="margin-top: 2rem; display: flex; align-items: center; gap: 0.5rem; color: white; font-weight: 600; font-size: 0.9rem;">
+                    READ ANALYSIS <i class="fas fa-arrow-right" style="font-size: 0.8rem;"></i>
+                </div>
+            </div>
+        </div>
+    </a>
+    {% endfor %}
+</div>
+
+<style>
+    .card:hover {
+        transform: translateY(-10px);
+        border-color: var(--accent-color);
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .card:hover img {
+        opacity: 0.9;
+        transform: scale(1.05);
+    }
+
+    img {
+        transition: all 0.5s ease;
+    }
+</style>
+{% endblock %}

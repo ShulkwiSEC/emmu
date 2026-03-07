@@ -1,0 +1,13 @@
+name: pwn_ctf_challenge
+description: "Solve a pwn CTF challenge. Usage: /pwn_ctf_challenge <binary_info/source>"
+template: |
+  I'm working on a Pwn CTF challenge.
+  Target Info: {args}
+  
+  Please provide a strategy for:
+  1. Initial binary checks (checksec: NX, ASLR, Canary, PIE).
+  2. Finding common vulnerabilities (buffer overflow, format string, heap issues).
+  3. Drafting a basic exploit structure using pwntools.
+  4. Identifying the correct offset and any required leak (libc/stack).
+  
+  Give me a step-by-step exploit plan.

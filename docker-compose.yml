@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  emmu:
+    build: .
+    container_name: emmu
+    ports:
+      - "8765:8765"  # emmu API Bridge
+      - "5000:5000"  # emmu Web UI
+    volumes:
+      - ./.env:/app/.env
+      - ./workspace:/app/workspace
+      - ./emmu_logs:/app/emmu_logs
+      - ./data:/app/data
+      - ./output:/app/output
+      - ./Tools:/app/Tools
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+    environment:
+      # Use internal Docker networking (ollama service name)
+      - DOCKER_MODEL_API_BASE=http://ollama:11434/v1
+      - DOCKER_MODEL=phi3:mini
+    restart: unless-stopped
+    networks:
+      - emmu_net
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - emmu_net
+
+  # Lightweight puller service for phi3:mini
+  ollama-pull:
+    image: curlimages/curl:latest
+    container_name: ollama-pull
+    depends_on:
+      - ollama
+    command: >
+      sh -c '
+        echo "Waiting for Ollama..." &&
+        while ! curl -s http://ollama:11434/api/tags > /dev/null; do
+          sleep 3
+        done &&
+        echo "Ollama is up! Checking for phi3:mini..." &&
+        if curl -s http://ollama:11434/api/tags | grep -q "\"name\":\"phi3:mini\""; then
+          echo "Model phi3:mini already exists. Skipping pull."
+        else
+          echo "Pulling lightweight model phi3:mini..." &&
+          curl -s -X POST http://ollama:11434/api/pull -H "Content-Type: application/json" -d "{\"name\":\"phi3:mini\", \"stream\": false}" &&
+          echo -e "\nphi3:mini pulled successfully!"
+        fi
+      '
+    networks:
+      - emmu_net
+
+volumes:
+  ollama_data:
+
+networks:
+  emmu_net:
+    driver: bridge

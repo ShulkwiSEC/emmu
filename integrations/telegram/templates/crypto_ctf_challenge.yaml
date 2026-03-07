@@ -1,0 +1,12 @@
+name: crypto_ctf_challenge
+description: "Solve a crypto CTF challenge. Usage: /crypto_ctf_challenge <ciphertext/info>"
+template: |
+  I'm working on a Crypto CTF challenge.
+  Problem Info: {args}
+  
+  Please help me analyze this:
+  1. Identify the likely encryption algorithm or encoding.
+  2. Check for common weaknesses (weak keys, predictable IVs, frequency analysis if applicable).
+  3. Suggest tools or scripts (Sagemath, CyberChef, custom Python) to crack it.
+  
+  Explain the mathematical or logical reasoning behind your approach.

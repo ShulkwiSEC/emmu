@@ -1,0 +1,24 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}{{ 'Create' if key == 'new' else 'Edit' }} Agent{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 600px; margin: 0 auto;">
+    <h3>{{ 'CREATE NEW SPECIALIST' if key == 'new' else 'EDIT SPECIALIST: emmu-' + key }}</h3>
+    <form method="POST">
+        {% if key == 'new' %}
+        <label style="color: var(--text-secondary); font-size: 0.8rem;">IDENTIFIER (e.g., 'sqli', 'rop')</label>
+        <input type="text" name="new_key" placeholder="Enter identifier" required>
+        {% endif %}
+
+        <label style="color: var(--text-secondary); font-size: 0.8rem;">AGENT DESCRIPTION & FOCUS</label>
+        <textarea name="description" rows="5" placeholder="Define the agent's expertise..."
+            required>{{ description }}</textarea>
+
+        <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+            <button type="submit" class="btn btn-primary">SAVE AGENT</button>
+            <a href="{{ url_for('agent_config') }}" class="btn btn-outline">CANCEL</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

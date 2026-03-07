@@ -1,0 +1,155 @@
+{
+    "mcpServers": {
+        "bugbounty_tools": {
+            "command": "/opt/tools/bugbounty-mcp-server/run.sh",
+            "args": [
+                "serve"
+            ]
+        },
+        "hexstrike-ai": {
+            "command": "python3",
+            "args": [
+                "/opt/tools/hexstrike-ai/hexstrike_mcp.py",
+                "--server",
+                "http://localhost:6328"
+            ],
+            "enabled": true
+        },
+        "context7": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@upstash/context7-mcp@latest"
+            ]
+        },
+        "sequential-thinking": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@modelcontextprotocol/server-everything"
+            ]
+        },
+        "memory": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@modelcontextprotocol/server-memory"
+            ]
+        },
+        "everything": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@modelcontextprotocol/server-everything"
+            ]
+        },
+        "agentic-tools": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@pimzino/agentic-tools-mcp",
+                "--claude"
+            ]
+        },
+        "taskqueue": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "taskqueue-mcp"
+            ]
+        },
+        "thought-chain": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "mcp-chain-of-thought"
+            ]
+        },
+        "knowledge-graph": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@modelcontextprotocol/server-memory"
+            ]
+        },
+        "gitingest": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "gitingest-mcp"
+            ]
+        },
+        "shodan-recon": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "@burtthecoder/mcp-shodan"
+            ],
+            "env": {
+                "SHODAN_API_KEY": "3iYQXS9VigfN0YrmPz1vgsRdfRvaBTC8"
+            }
+        },
+        "hacker-news": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "mcp-server-hackernews"
+            ]
+        },
+        "pushover_mcp": {
+            "command": "python3",
+            "args": [
+                "scripts/mcp_shield.py",
+                "npx",
+                "-y",
+                "pushover-mcp@latest",
+                "start",
+                "--token",
+                "ap6o31ej2e7fhjzbbd7m2g84q5h5rw",
+                "--user",
+                "uzhwcm7n4zfanzxzdc99pidxrnzcqv"
+            ]
+        },
+        "intigriti": {
+            "command": "python3",
+            "args": [
+                "/opt/tools/mcp-intigriti-server/server.py"
+            ],
+            "env": {
+                "INTIGRITI_API_TOKEN": "8C747585FFD20622C60CA924C74C9B3F4D25E7CAC2783C5FCFA3CCE5CB890E68-1"
+            }
+        },
+        "ghidra": {
+            "command": "python3",
+            "args": [
+                "/opt/tools/ghidra-mcp/bridge_mcp_ghidra.py"
+            ],
+            "env": {
+                "GHIDRA_BRIDGE_HOST": "127.0.0.1",
+                "GHIDRA_BRIDGE_PORT": "8089"
+            }
+        }
+    }
+}

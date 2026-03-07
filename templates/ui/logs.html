@@ -1,0 +1,77 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}System Activity{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 2rem; display: flex; align-items: center; gap: 1rem;">
+    <label for="log-selector" style="font-weight: 600; color: var(--text-secondary);">SELECT STREAM:</label>
+    <select id="log-selector" onchange="switchLog(this.value)"
+        style="background: #18181b; color: white; border: 1px solid var(--border-color); padding: 0.5rem 1rem; border-radius: 0.25rem; font-family: inherit; font-size: 0.9rem; cursor: pointer; outline: none;">
+        <!-- Dynamically populated -->
+    </select>
+</div>
+
+<div class="card">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+        <h3 id="log-title">Live EMMU Logs</h3>
+        <span class="badge" id="stream-status"
+            style="color: var(--accent-color); border-color: var(--accent-color);">STREAMING</span>
+    </div>
+    <pre id="log-viewer-main"
+        style="height: 600px; overflow-y: scroll; font-size: 0.85rem; border: 1px solid #27272a; padding: 1rem; background: #09090b; border-radius: 0.5rem;">Initializing stream connection...</pre>
+</div>
+
+<script>
+    const logViewer = document.getElementById('log-viewer-main');
+    const logTitle = document.getElementById('log-title');
+    const logSelector = document.getElementById('log-selector');
+    let currentLogType = 'emmu';
+
+    function loadStreams() {
+        return fetch('/api/log-streams')
+            .then(r => r.json())
+            .then(data => {
+                const current = logSelector.value || 'emmu';
+                logSelector.innerHTML = '';
+                data.streams.forEach(stream => {
+                    const opt = document.createElement('option');
+                    opt.value = stream.id;
+                    opt.textContent = stream.name;
+                    logSelector.appendChild(opt);
+                });
+                logSelector.value = current;
+                return data.streams;
+            });
+    }
+
+    function switchLog(type) {
+        currentLogType = type;
+        const selectedOption = logSelector.options[logSelector.selectedIndex].text;
+        logTitle.textContent = `Live ${selectedOption}`;
+        logViewer.textContent = `Switching to ${type} stream...`;
+        streamLogs();
+    }
+
+    function streamLogs() {
+        const type = currentLogType;
+        fetch(`/api/logs?type=${type}&lines=100`)
+            .then(r => r.json())
+            .then(data => {
+                if (data.type !== currentLogType) return; // Ignore stale responses
+
+                const isAtBottom = logViewer.scrollHeight - logViewer.clientHeight <= logViewer.scrollTop + 20;
+                logViewer.textContent = data.logs;
+                if (isAtBottom) {
+                    logViewer.scrollTop = logViewer.scrollHeight;
+                }
+            });
+    }
+
+    loadStreams().then(() => {
+        streamLogs();
+    });
+
+    setInterval(streamLogs, 3000);
+    setInterval(loadStreams, 10000); // Refresh streams list periodically
+</script>
+{% endblock %}

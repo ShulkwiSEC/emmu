@@ -1,0 +1,19 @@
+{% extends "ui/layout.html" %}
+
+{% block title %}MCP Configuration{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h3>Tool Configuration (mcp.json)</h3>
+    <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Edit your MCP server definitions below. Ensure the
+        content is valid JSON.</p>
+    <form method="POST">
+        <textarea name="mcp_content" rows="25"
+            style="border-radius: 4px; font-family: 'Fira Code', monospace; font-size: 0.9rem;">{{ mcp_json }}</textarea>
+        <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+            <button type="submit" class="btn btn-primary">SAVE CHANGES</button>
+            <a href="{{ url_for('mcp_config') }}" class="btn btn-outline">CANCEL</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

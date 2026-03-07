@@ -1,0 +1,514 @@
+🤖 LLM Request Info: {
+  "model": "test",
+  "tools": "NOT_GIVEN",
+  "temperature": "NOT_GIVEN",
+  "top_p": "NOT_GIVEN",
+  "frequency_penalty": "NOT_GIVEN",
+  "presence_penalty": "NOT_GIVEN",
+  "max_tokens": "NOT_GIVEN",
+  "tool_choice": "auto",
+  "response_format": null,
+  "parallel_tool_calls": "NOT_GIVEN",
+  "stream": false,
+  "stream_options": "NOT_GIVEN",
+  "store": "NOT_GIVEN",
+  "extra_headers": {
+    "User-Agent": "Agents/Python 0.0.0"
+  },
+  "api_key": "<AsyncMo...40'>",
+  "api_base": "<AsyncMock name='mock.base_url' id='140265433384000'>",
+  "custom_llm_provider": "openai"
+}
+╭─ Traceback (most recent call last) ──╮
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/litellm_cor │
+│ e_utils/get_llm_provider_logic.py:13 │
+│ 8 in get_llm_provider                │
+│                                      │
+│   135 │   │   │   model = custom_llm │
+│   136 │   │                          │
+│   137 │   │   if api_key and api_key │
+│ ❱ 138 │   │   │   dynamic_api_key =  │
+│   139 │   │   # check if llm provide │
+│   140 │   │                          │
+│   141 │   │   if (                   │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/secret_mana │
+│ gers/main.py:60 in get_secret_str    │
+│                                      │
+│    57 │   """                        │
+│    58 │   Guarantees response from ' │
+│    59 │   """                        │
+│ ❱  60 │   value = get_secret(secret_ │
+│    61 │   if value is not None and n │
+│    62 │   │   return None            │
+│    63                                │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/secret_mana │
+│ gers/main.py:102 in get_secret       │
+│                                      │
+│    99 │   │   secret_name = secret_n │
+│   100 │                              │
+│   101 │   # Example: oidc/google/htt │
+│ ❱ 102 │   if secret_name.startswith( │
+│   103 │   │   secret_name_split = se │
+│   104 │   │   oidc_provider, oidc_au │
+│   105 │   │   # TODO: Add caching fo │
+╰──────────────────────────────────────╯
+AttributeError: 'coroutine' object has 
+no attribute 'startswith'
+
+During handling of the above exception, 
+another exception occurred:
+
+╭─ Traceback (most recent call last) ──╮
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/utils.py:13 │
+│ 22 in wrapper_async                  │
+│                                      │
+│   1319 │   │   │   │   return _cachi │
+│   1320 │   │   │                     │
+│   1321 │   │   │   # MODEL CALL      │
+│ ❱ 1322 │   │   │   result = await or │
+│   1323 │   │   │   end_time = dateti │
+│   1324 │   │   │   if "stream" in kw │
+│   1325 │   │   │   │   if (          │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/main.py:526 │
+│  in acompletion                      │
+│                                      │
+│    523 │   │   return response       │
+│    524 │   except Exception as e:    │
+│    525 │   │   custom_llm_provider = │
+│ ❱  526 │   │   raise exception_type( │
+│    527 │   │   │   model=model,      │
+│    528 │   │   │   custom_llm_provid │
+│    529 │   │   │   original_exceptio │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/main.py:499 │
+│  in acompletion                      │
+│                                      │
+│    496 │   │   ctx = contextvars.cop │
+│    497 │   │   func_with_context = p │
+│    498 │   │                         │
+│ ❱  499 │   │   init_response = await │
+│    500 │   │   if isinstance(init_re │
+│    501 │   │   │   init_response, Mo │
+│    502 │   │   ):  ## CACHING SCENAR │
+│                                      │
+│ /usr/lib/python3.13/concurrent/futur │
+│ es/thread.py:59 in run               │
+│                                      │
+│    56 │   │   │   return             │
+│    57 │   │                          │
+│    58 │   │   try:                   │
+│ ❱  59 │   │   │   result = self.fn(* │
+│    60 │   │   except BaseException a │
+│    61 │   │   │   self.future.set_ex │
+│    62 │   │   │   # Break a referenc │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/utils.py:99 │
+│ 0 in wrapper                         │
+│                                      │
+│    987 │   │   │   │   │   │   raise │
+│    988 │   │   │                     │
+│    989 │   │   │   # MODEL CALL      │
+│ ❱  990 │   │   │   result = original │
+│    991 │   │   │   if "stream" in kw │
+│    992 │   │   │   │   if (          │
+│    993 │   │   │   │   │   "complete │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/main.py:321 │
+│ 6 in completion                      │
+│                                      │
+│   3213 │   │   return response       │
+│   3214 │   except Exception as e:    │
+│   3215 │   │   ## Map to OpenAI Exce │
+│ ❱ 3216 │   │   raise exception_type( │
+│   3217 │   │   │   model=model,      │
+│   3218 │   │   │   custom_llm_provid │
+│   3219 │   │   │   original_exceptio │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/main.py:103 │
+│ 1 in completion                      │
+│                                      │
+│   1028 │   │   if deployment_id is n │
+│   1029 │   │   │   model = deploymen │
+│   1030 │   │   │   custom_llm_provid │
+│ ❱ 1031 │   │   model, custom_llm_pro │
+│   1032 │   │   │   model=model,      │
+│   1033 │   │   │   custom_llm_provid │
+│   1034 │   │   │   api_base=api_base │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/litellm_cor │
+│ e_utils/get_llm_provider_logic.py:36 │
+│ 5 in get_llm_provider                │
+│                                      │
+│   362 │   │   │   error_str = (      │
+│   363 │   │   │   │   f"GetLLMProvid │
+│   364 │   │   │   )                  │
+│ ❱ 365 │   │   │   raise litellm.exce │
+│   366 │   │   │   │   message=f"GetL │
+│   367 │   │   │   │   model=model,   │
+│   368 │   │   │   │   response=httpx │
+╰──────────────────────────────────────╯
+BadRequestError: 
+litellm.BadRequestError: GetLLMProvider 
+Exception - 'coroutine' object has no 
+attribute 'startswith'
+
+original model: openai/test
+
+During handling of the above exception, 
+another exception occurred:
+
+╭─ Traceback (most recent call last) ──╮
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/unit_tests/verify_sdk_guards.py:1 │
+│ 19 in <module>                       │
+│                                      │
+│   116 │   │   self.assertIsInstance( │
+│   117                                │
+│   118 if __name__ == "__main__":     │
+│ ❱ 119 │   unittest.main()            │
+│   120                                │
+│                                      │
+│ /usr/lib/python3.13/unittest/main.py │
+│ :104 in __init__                     │
+│                                      │
+│   101 │   │   self.testLoader = test │
+│   102 │   │   self.progName = os.pat │
+│   103 │   │   self.parseArgs(argv)   │
+│ ❱ 104 │   │   self.runTests()        │
+│   105 │                              │
+│   106 │   def _print_help(self, *arg │
+│   107 │   │   if self.module is None │
+│                                      │
+│ /usr/lib/python3.13/unittest/main.py │
+│ :270 in runTests                     │
+│                                      │
+│   267 │   │   else:                  │
+│   268 │   │   │   # it is assumed to │
+│   269 │   │   │   testRunner = self. │
+│ ❱ 270 │   │   self.result = testRunn │
+│   271 │   │   if self.exit:          │
+│   272 │   │   │   if self.result.tes │
+│   273 │   │   │   │   sys.exit(_NO_T │
+│                                      │
+│ /usr/lib/python3.13/unittest/runner. │
+│ py:240 in run                        │
+│                                      │
+│   237 │   │   │   if startTestRun is │
+│   238 │   │   │   │   startTestRun() │
+│   239 │   │   │   try:               │
+│ ❱ 240 │   │   │   │   test(result)   │
+│   241 │   │   │   finally:           │
+│   242 │   │   │   │   stopTestRun =  │
+│   243 │   │   │   │   if stopTestRun │
+│                                      │
+│ /usr/lib/python3.13/unittest/suite.p │
+│ y:84 in __call__                     │
+│                                      │
+│    81 │   │   │   self._tests[index] │
+│    82 │                              │
+│    83 │   def __call__(self, *args,  │
+│ ❱  84 │   │   return self.run(*args, │
+│    85 │                              │
+│    86 │   def debug(self):           │
+│    87 │   │   """Run the tests witho │
+│                                      │
+│ /usr/lib/python3.13/unittest/suite.p │
+│ y:122 in run                         │
+│                                      │
+│   119 │   │   │   │   │   continue   │
+│   120 │   │   │                      │
+│   121 │   │   │   if not debug:      │
+│ ❱ 122 │   │   │   │   test(result)   │
+│   123 │   │   │   else:              │
+│   124 │   │   │   │   test.debug()   │
+│   125                                │
+│                                      │
+│ /usr/lib/python3.13/unittest/suite.p │
+│ y:84 in __call__                     │
+│                                      │
+│    81 │   │   │   self._tests[index] │
+│    82 │                              │
+│    83 │   def __call__(self, *args,  │
+│ ❱  84 │   │   return self.run(*args, │
+│    85 │                              │
+│    86 │   def debug(self):           │
+│    87 │   │   """Run the tests witho │
+│                                      │
+│ /usr/lib/python3.13/unittest/suite.p │
+│ y:122 in run                         │
+│                                      │
+│   119 │   │   │   │   │   continue   │
+│   120 │   │   │                      │
+│   121 │   │   │   if not debug:      │
+│ ❱ 122 │   │   │   │   test(result)   │
+│   123 │   │   │   else:              │
+│   124 │   │   │   │   test.debug()   │
+│   125                                │
+│                                      │
+│ /usr/lib/python3.13/unittest/case.py │
+│ :707 in __call__                     │
+│                                      │
+│    704 │   │   │   │   cls.tearDown_ │
+│    705 │                             │
+│    706 │   def __call__(self, *args, │
+│ ❱  707 │   │   return self.run(*args │
+│    708 │                             │
+│    709 │   def debug(self):          │
+│    710 │   │   """Run the test witho │
+│                                      │
+│ /usr/lib/python3.13/unittest/async_c │
+│ ase.py:135 in run                    │
+│                                      │
+│   132 │   def run(self, result=None) │
+│   133 │   │   self._setupAsyncioRunn │
+│   134 │   │   try:                   │
+│ ❱ 135 │   │   │   return super().run │
+│   136 │   │   finally:               │
+│   137 │   │   │   self._tearDownAsyn │
+│   138                                │
+│                                      │
+│ /usr/lib/python3.13/unittest/case.py │
+│ :651 in run                          │
+│                                      │
+│    648 │   │   │   │   if outcome.su │
+│    649 │   │   │   │   │   outcome.e │
+│    650 │   │   │   │   │   with outc │
+│ ❱  651 │   │   │   │   │   │   self. │
+│    652 │   │   │   │   │   outcome.e │
+│    653 │   │   │   │   │   with outc │
+│    654 │   │   │   │   │   │   self. │
+│                                      │
+│ /usr/lib/python3.13/unittest/async_c │
+│ ase.py:94 in _callTestMethod         │
+│                                      │
+│    91 │   │   self._callAsync(self.a │
+│    92 │                              │
+│    93 │   def _callTestMethod(self,  │
+│ ❱  94 │   │   if self._callMaybeAsyn │
+│    95 │   │   │   warnings.warn(f'It │
+│    96 │   │   │   │   │   │     f'te │
+│    97                                │
+│                                      │
+│ /usr/lib/python3.13/unittest/async_c │
+│ ase.py:116 in _callMaybeAsync        │
+│                                      │
+│   113 │   def _callMaybeAsync(self,  │
+│   114 │   │   assert self._asyncioRu │
+│   115 │   │   if inspect.iscoroutine │
+│ ❱ 116 │   │   │   return self._async │
+│   117 │   │   │   │   func(*args, ** │
+│   118 │   │   │   │   context=self._ │
+│   119 │   │   │   )                  │
+│                                      │
+│ /usr/lib/python3.13/asyncio/runners. │
+│ py:118 in run                        │
+│                                      │
+│   115 │   │                          │
+│   116 │   │   self._interrupt_count  │
+│   117 │   │   try:                   │
+│ ❱ 118 │   │   │   return self._loop. │
+│   119 │   │   except exceptions.Canc │
+│   120 │   │   │   if self._interrupt │
+│   121 │   │   │   │   uncancel = get │
+│                                      │
+│ /usr/lib/python3.13/asyncio/base_eve │
+│ nts.py:712 in run_until_complete     │
+│                                      │
+│    709 │   │                         │
+│    710 │   │   future.add_done_callb │
+│    711 │   │   try:                  │
+│ ❱  712 │   │   │   self.run_forever( │
+│    713 │   │   except:               │
+│    714 │   │   │   if new_task and f │
+│    715 │   │   │   │   # The corouti │
+│                                      │
+│ /usr/lib/python3.13/asyncio/base_eve │
+│ nts.py:683 in run_forever            │
+│                                      │
+│    680 │   │   self._run_forever_set │
+│    681 │   │   try:                  │
+│    682 │   │   │   while True:       │
+│ ❱  683 │   │   │   │   self._run_onc │
+│    684 │   │   │   │   if self._stop │
+│    685 │   │   │   │   │   break     │
+│    686 │   │   finally:              │
+│                                      │
+│ /usr/lib/python3.13/asyncio/base_eve │
+│ nts.py:2042 in _run_once             │
+│                                      │
+│   2039 │   │   │   │   try:          │
+│   2040 │   │   │   │   │   self._cur │
+│   2041 │   │   │   │   │   t0 = self │
+│ ❱ 2042 │   │   │   │   │   handle._r │
+│   2043 │   │   │   │   │   dt = self │
+│   2044 │   │   │   │   │   if dt >=  │
+│   2045 │   │   │   │   │   │   logge │
+│                                      │
+│ /usr/lib/python3.13/asyncio/events.p │
+│ y:89 in _run                         │
+│                                      │
+│    86 │                              │
+│    87 │   def _run(self):            │
+│    88 │   │   try:                   │
+│ ❱  89 │   │   │   self._context.run( │
+│    90 │   │   except (SystemExit, Ke │
+│    91 │   │   │   raise              │
+│    92 │   │   except BaseException a │
+│                                      │
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/unit_tests/verify_sdk_guards.py:4 │
+│ 1 in test_empty_response_guard       │
+│                                      │
+│    38 │   │   mock_tracing = MagicMo │
+│    39 │   │                          │
+│    40 │   │   # This should return a │
+│ ❱  41 │   │   result = await model.g │
+│    42 │   │   │   system_instruction │
+│    43 │   │   │   input=[],          │
+│    44 │   │   │   model_settings=moc │
+│                                      │
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/cai/src/cai/sdk/agents/models/ope │
+│ nai_chatcompletions.py:710 in        │
+│ get_response                         │
+│                                      │
+│    707 │   │   │   │   │   raise     │
+│    708 │   │   │                     │
+│    709 │   │   │   try:              │
+│ ❱  710 │   │   │   │   response = aw │
+│    711 │   │   │   │   │   system_in │
+│    712 │   │   │   │   │   input,    │
+│    713 │   │   │   │   │   model_set │
+│                                      │
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/cai/src/cai/sdk/agents/models/ope │
+│ nai_chatcompletions.py:2965 in       │
+│ _fetch_response                      │
+│                                      │
+│   2962 │   │   │   │   │   │   kwarg │
+│   2963 │   │   │   │   │   )         │
+│   2964 │   │   │   │   else:         │
+│ ❱ 2965 │   │   │   │   │   return aw │
+│   2966 │   │   │   │   │   │   kwarg │
+│   2967 │   │   │   │   │   )         │
+│   2968 │   │   │   except litellm.ex │
+│                                      │
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/cai/src/cai/sdk/agents/models/ope │
+│ nai_chatcompletions.py:3346 in       │
+│ _fetch_response_litellm_openai       │
+│                                      │
+│   3343 │   │   │   │   return respon │
+│   3344 │   │   │   else:             │
+│   3345 │   │   │   │   # Standard Op │
+│ ❱ 3346 │   │   │   │   ret = await l │
+│   3347 │   │   │   │   return ret    │
+│   3348 │   │   except Exception as e │
+│   3349 │   │   │   error_msg = str(e │
+│                                      │
+│ /home/shulkwisec/.local/lib/python3. │
+│ 13/site-packages/litellm/utils.py:13 │
+│ 99 in wrapper_async                  │
+│                                      │
+│   1396 │   │   │                     │
+│   1397 │   │   │   return result     │
+│   1398 │   │   except Exception as e │
+│ ❱ 1399 │   │   │   traceback_excepti │
+│   1400 │   │   │   end_time = dateti │
+│   1401 │   │   │   if logging_obj:   │
+│   1402 │   │   │   │   try:          │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:212 │
+│ in format_exc                        │
+│                                      │
+│    209                               │
+│    210 def format_exc(limit=None, ch │
+│    211 │   """Like print_exc() but r │
+│ ❱  212 │   return "".join(format_exc │
+│    213                               │
+│    214 def print_last(limit=None, fi │
+│    215 │   """This is a shorthand fo │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:154 │
+│ in format_exception                  │
+│                                      │
+│    151 │   """                       │
+│    152 │   colorize = kwargs.get("co │
+│    153 │   value, tb = _parse_value_ │
+│ ❱  154 │   te = TracebackException(t │
+│    155 │   return list(te.format(cha │
+│    156                               │
+│    157                               │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:105 │
+│ 2 in __init__                        │
+│                                      │
+│   1049 │   │   self.max_group_width  │
+│   1050 │   │   self.max_group_depth  │
+│   1051 │   │                         │
+│ ❱ 1052 │   │   self.stack = StackSum │
+│   1053 │   │   │   _walk_tb_with_ful │
+│   1054 │   │   │   limit=limit, look │
+│   1055 │   │   │   capture_locals=ca │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:476 │
+│ in _extract_from_extended_frame_gen  │
+│                                      │
+│    473 │   │                         │
+│    474 │   │   result = klass()      │
+│    475 │   │   fnames = set()        │
+│ ❱  476 │   │   for f, (lineno, end_l │
+│    477 │   │   │   co = f.f_code     │
+│    478 │   │   │   filename = co.co_ │
+│    479 │   │   │   name = co.co_name │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:408 │
+│ in _walk_tb_with_full_positions      │
+│                                      │
+│    405 │   # Internal version of wal │
+│    406 │   # end line and column inf │
+│    407 │   while tb is not None:     │
+│ ❱  408 │   │   positions = _get_code │
+│    409 │   │   # Yield tb_lineno whe │
+│    410 │   │   # maintain behavior w │
+│    411 │   │   if positions[0] is No │
+│                                      │
+│ /usr/lib/python3.13/traceback.py:422 │
+│ in _get_code_position                │
+│                                      │
+│    419 │   if instruction_index < 0: │
+│    420 │   │   return (None, None, N │
+│    421 │   positions_gen = code.co_p │
+│ ❱  422 │   return next(itertools.isl │
+│    423                               │
+│    424                               │
+│    425 _RECURSIVE_CUTOFF = 3 # Also  │
+│                                      │
+│ /mnt/c/Users/shulkwi/Desktop/Work/em │
+│ mu/cai/src/cai/util.py:208 in        │
+│ signal_handler                       │
+│                                      │
+│    205 │   cleanup_all_streaming_res │
+│    206 │                             │
+│    207 │   # Re-raise KeyboardInterr │
+│ ❱  208 │   raise KeyboardInterrupt() │
+│    209                               │
+│    210                               │
+│    211 # Register signal handler for │
+╰──────────────────────────────────────╯
+KeyboardInterrupt
+
+Total CAI Session Cost: $0.000000

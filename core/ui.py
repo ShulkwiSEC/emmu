@@ -1,0 +1,1557 @@
+import json
+import logging
+import os
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta
+
+import psutil
+import requests
+from core.emmu.agents.specialists import SpecialistRegistry
+from core.core.orchestrator import run_prompt_with_fallback
+from flask import (Flask, flash, jsonify, redirect, render_template, request,
+                   session, url_for)
+
+from core.bugbounty.targets import TARGET_MANAGER
+from core.core.config import Config
+from core.emmu.achievements import ACHIEVEMENT_MANAGER
+from core.emmu.writeups import WRITEUP_MANAGER
+from core.bugbounty.web.scanner import PIPELINE
+from core.bugbounty.mobile import MOBILE_PIPELINE
+from core.bugbounty.mobile.patterns import CATEGORIES
+from core.core.missions import MISSION_MANAGER
+from core.core.manager import EMMU_MANAGER
+from integrations import INTEGRATIONS  
+
+
+# Define paths relative to project root
+BASE_DIR = os.path.dirname(os.path.dirname(__file__))
+TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
+app.secret_key = os.urandom(24)
+
+# --- Jinja Filters ---
+
+@app.template_filter('format_datetime')
+def format_datetime_filter(ts):
+    if not ts:
+        return ""
+    return datetime.fromtimestamp(ts).strftime('%Y-%m-%dT%H:%M')
+
+# --- Helpers ---
+
+def queue_target_cleanup(tid, delete_apk=False, preserve_source=False):
+    """Background cleanup of target filesystem data"""
+    def background_task(target_id, clean_apk, keep_source):
+        try:
+            # Workspace cleanup
+            ws_base = os.path.join(BASE_DIR, "workspace", "targets")
+            ws_path = os.path.join(ws_base, target_id)
+            
+            if os.path.exists(ws_path):
+                if keep_source:
+                    # Granular cleanup: delete everything EXCEPT the 'source' folder
+                    for item in os.listdir(ws_path):
+                        if item == "source": continue
+                        item_path = os.path.join(ws_path, item)
+                        try:
+                            if os.path.isdir(item_path): shutil.rmtree(item_path, ignore_errors=True)
+                            else: os.remove(item_path)
+                        except: pass
+                else:
+                    # Move to a temporary name first to free up the path immediately
+                    temp_tid = f"{target_id}_del_{uuid.uuid4().hex}"
+                    temp_path = os.path.join(ws_base, temp_tid)
+                    try:
+                        os.rename(ws_path, temp_path)
+                        shutil.rmtree(temp_path, ignore_errors=True)
+                    except:
+                        # If rename fails (e.g. across filesystems), just delete directly
+                        shutil.rmtree(ws_path, ignore_errors=True)
+            
+            if clean_apk:
+                # Delete uploaded APK if exists
+                apk_path = os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk")
+                if os.path.exists(apk_path):
+                    os.remove(apk_path)
+        except Exception as e:
+            logging.error(f"Background cleanup error for {target_id}: {e}")
+
+    threading.Thread(target=background_task, args=(tid, delete_apk, preserve_source), daemon=True).start()
+
+
+def get_mcp_count():
+    mcp_path = os.path.join(BASE_DIR, "mcp.json")
+    if os.path.exists(mcp_path):
+        try:
+            with open(mcp_path, "r") as f:
+                data = json.load(f)
+                return len(data.get("mcpServers", {}))
+        except:
+            pass
+    return 0
+
+
+# --- Public Route ---
+
+
+@app.route("/")
+def propaganda():
+    video_dir = os.path.join(STATIC_DIR, "videos")
+    videos = []
+    if os.path.exists(video_dir):
+        videos = [f for f in os.listdir(video_dir) if f.endswith(".mp4")]
+
+    # Add some safe "branding" metrics
+    metrics = {
+        "uptime": "99.9%",
+        "threats_blocked": "42,000+",
+        "specialists_ready": len(SpecialistRegistry.get_all()),
+        "mcp_nodes": get_mcp_count(),
+    }
+    return render_template(
+        "ui/propaganda.html",
+        active_page="propaganda",
+        videos=videos,
+        metrics=metrics,
+        achievements=ACHIEVEMENT_MANAGER.get_achievements(),
+    )
+
+
+@app.route("/integrations")
+def integration_list():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    status_list = []
+    for key, info in INTEGRATIONS.items():
+        is_running = False
+        if info["process"] and info["process"].poll() is None:
+            is_running = True
+
+        status_list.append(
+            {
+                "id": key,
+                "name": info["name"],
+                "description": info["description"],
+                "path": info["path"],
+                "running": is_running,
+            }
+        )
+    return render_template(
+        "ui/integrations.html", active_page="integrations", integrations=status_list
+    )
+
+
+@app.route("/writeups")
+def public_writeups():
+    return render_template(
+        "ui/writeups.html",
+        active_page="writeups",
+        writeups=WRITEUP_MANAGER.get_writeups(),
+    )
+
+
+@app.route("/writeup/<writeup_id>")
+def public_writeup_detail(writeup_id):
+    writeup = WRITEUP_MANAGER.get_writeup(writeup_id)
+    if not writeup:
+        return "Writeup not found", 404
+    return render_template(
+        "ui/writeup_detail.html", active_page="writeups", writeup=writeup
+    )
+
+
+# --- Auth Routes ---
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        if request.form.get("password") == Config.UI_PASSWORD:
+            session["authed"] = True
+            return redirect(url_for("dashboard"))
+        else:
+            flash("Invalid engine access key", "error")
+    return render_template("ui/login.html")
+
+
+@app.route("/logout")
+def logout():
+    session.pop("authed", None)
+    return redirect(url_for("login"))
+
+
+@app.before_request
+def check_auth():
+    # Public routes
+    public_endpoints = [
+        "login",
+        "propaganda",
+        "static",
+        "api_logs",
+        "api_stats",
+        "public_writeups",
+        "public_writeup_detail",
+        "api_missions",
+    ]
+    if request.endpoint in public_endpoints or request.path.startswith("/static"):
+        return
+
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+
+# --- Dashboard ---
+
+
+@app.route("/dashboard")
+def dashboard():
+    return render_template(
+        "ui/dashboard.html",
+        active_page="dashboard",
+        agents_count=len(SpecialistRegistry.get_all()),
+        mcp_count=get_mcp_count(),
+        emmu_stats=TARGET_MANAGER.get_global_stats(),
+    )
+
+
+@app.route("/api/stats")
+def api_stats():
+    # Only allow stats for authed users or public limited stats
+    cpu = psutil.cpu_percent()
+    mem = psutil.virtual_memory().percent
+    disk = psutil.disk_usage("/").percent
+    return jsonify({"cpu": cpu, "memory": mem, "disk": disk, "timestamp": time.time()})
+
+
+# --- MCP Configuration ---
+
+
+@app.route("/mcp", methods=["GET", "POST"])
+async def mcp_config():
+    mcp_path = os.path.join(BASE_DIR, "mcp.json")
+    if request.method == "POST":
+        action = request.form.get("action")
+        server_name = request.form.get("name")
+
+        if action == "toggle":
+            if os.path.exists(mcp_path):
+                with open(mcp_path, "r") as f:
+                    data = json.load(f)
+
+                if server_name in data.get("mcpServers", {}):
+                    server = data["mcpServers"][server_name]
+                    server["enabled"] = not server.get("enabled", True)
+                    with open(mcp_path, "w") as f:
+                        json.dump(data, f, indent=4)
+                    flash(
+                        f"Server {server_name} {'enabled' if server['enabled'] else 'disabled'}",
+                        "success",
+                    )
+
+        return redirect(url_for("mcp_config"))
+
+    mcp_data = {"mcpServers": {}}
+    if os.path.exists(mcp_path):
+        with open(mcp_path, "r") as f:
+            try:
+                mcp_data = json.load(f)
+            except:
+                pass
+
+    # Fetch tools from active MCP servers
+    tools_by_server = {}
+    for server_name, server_config in mcp_data.get("mcpServers", {}).items():
+        if server_config.get("enabled", True): # Only list tools for enabled servers
+            try:
+                # Use EMMU_MANAGER to get the actual running server instance
+                running_server = EMMU_MANAGER.get_mcp_server(server_name)
+                if running_server:
+                    tools_by_server[server_name] = await running_server.list_tools()
+            except Exception as e:
+                logging.error(f"Error fetching tools for {server_name}: {e}")
+                tools_by_server[server_name] = [{"name": "Error fetching tools", "description": str(e)}]
+    
+    return render_template(
+        "ui/mcp_list.html",
+        active_page="mcp",
+        mcp_servers=mcp_data.get("mcpServers", {}),
+        tools_by_server=tools_by_server
+    )
+
+
+@app.route("/mcp/raw", methods=["GET", "POST"])
+def mcp_raw():
+    mcp_path = os.path.join(BASE_DIR, "mcp.json")
+    if request.method == "POST":
+        try:
+            new_content = request.form.get("mcp_content")
+            json.loads(new_content)
+            with open(mcp_path, "w") as f:
+                f.write(new_content)
+            flash("Raw MCP Configuration updated!", "success")
+        except Exception as e:
+            flash(f"Invalid JSON: {str(e)}", "error")
+
+    mcp_json = ""
+    if os.path.exists(mcp_path):
+        with open(mcp_path, "r") as f:
+            mcp_json = f.read()
+    return render_template("ui/mcp_edit.html", active_page="mcp", mcp_json=mcp_json)
+
+
+# --- Agent Management ---
+
+
+@app.route("/agents")
+def agent_config():
+    agents = SpecialistRegistry.get_all()
+    return render_template("ui/agent_list.html", active_page="agents", agents=agents)
+
+
+@app.route("/agents/edit/<key>", methods=["GET", "POST"])
+def agent_edit(key):
+    if request.method == "POST":
+        new_key = request.form.get("new_key", key)
+        description = request.form.get("description")
+        SpecialistRegistry.update_specialist(new_key, description)
+        flash(f"Specialist {new_key} updated!", "success")
+        return redirect(url_for("agent_config"))
+
+    description = SpecialistRegistry.get_specialist(key) if key != "new" else ""
+    return render_template(
+        "ui/agent_edit.html", active_page="agents", key=key, description=description
+    )
+
+
+@app.route("/agents/delete/<key>", methods=["POST"])
+def agent_delete(key):
+    SpecialistRegistry.delete_specialist(key)
+    flash(f"Specialist {key} deleted.", "success")
+    return redirect(url_for("agent_config"))
+
+
+# --- Bug Bounty Targets ---
+
+
+@app.route("/targets")
+def targets_view():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    targets = TARGET_MANAGER.get_all_targets(target_type="web")
+    return render_template(
+        "ui/targets.html",
+        active_page="targets",
+        targets=targets,
+        phases=PIPELINE.PHASES,
+        target_type="web"
+    )
+
+
+@app.route("/mobile")
+def mobile_view():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    # Sanitize CATEGORIES (remove non-serializable lambdas)
+    safe_categories = {}
+    for cat_id, cat_data in CATEGORIES.items():
+        safe_categories[cat_id] = {
+            "label": cat_data.get("label"),
+            "icon": cat_data.get("icon"),
+            "color": cat_data.get("color"),
+        }
+
+    targets = TARGET_MANAGER.get_all_targets(target_type="mobile")
+    return render_template(
+        "ui/mobile.html",
+        active_page="mobile",
+        targets=targets,
+        phases=MOBILE_PIPELINE.PHASES,
+        target_type="mobile",
+        categories=safe_categories,
+    )
+
+@app.route("/targets/add", methods=["POST"])
+def target_add():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    target_type = request.form.get("target_type", "web")
+    schedule = request.form.get("schedule")
+    if schedule == "none":
+        schedule = None
+    enabled_steps = request.form.getlist("steps")
+
+    if target_type == "web":
+        raw = request.form.get("domains", "")
+        domains = [d.strip() for d in raw.replace(",", "\n").splitlines() if d.strip()]
+        if not domains:
+            flash("At least one domain is required.", "error")
+            return redirect(url_for("targets_view"))
+
+        added = 0
+        skipped = 0
+        for domain in domains:
+            if "." in domain and len(domain) > 2:
+                if TARGET_MANAGER.get_target_by_domain(domain, target_type="web"):
+                    skipped += 1
+                    continue
+
+                target = TARGET_MANAGER.add_target(
+                    domain, schedule, enabled_steps=enabled_steps, target_type="web"
+                )
+                PIPELINE.start_scan(target["id"], domain)
+                added += 1
+        
+        if added > 0: flash(f"Added {added} web targets.", "success")
+        return redirect(url_for("targets_view"))
+
+    else: # mobile
+        package_name = request.form.get("package_name", "").strip()
+        if not package_name:
+            # Check if it's an upload-based add
+            package_name = request.form.get("upload_label", "").strip()
+            
+        if not package_name:
+            flash("Target name or package name is required for mobile targets.", "error")
+            return redirect(url_for("mobile_view"))
+
+        if TARGET_MANAGER.get_target_by_package(package_name):
+            flash(f"Target '{package_name}' already exists.", "warning")
+            return redirect(url_for("mobile_view"))
+
+        target = TARGET_MANAGER.add_target(
+            package_name, schedule, enabled_steps=enabled_steps, target_type="mobile", package_name=package_name
+        )
+        
+        # Handle APK upload if present
+        apk_path = None
+        if 'apk_file' in request.files:
+            file = request.files['apk_file']
+            if file and file.filename.endswith('.apk'):
+                upload_dir = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads"))
+                os.makedirs(upload_dir, exist_ok=True)
+                apk_path = os.path.join(upload_dir, f"{target['id']}.apk")
+                file.save(apk_path)
+
+        # Set status to Scanning immediately for better UI feedback
+        TARGET_MANAGER.update_target_status(target["id"], "Scanning")
+        MOBILE_PIPELINE.start_scan(target["id"], package_name, apk_path=apk_path)
+        flash(f"Mobile target {package_name} added.", "success")
+        return redirect(url_for("mobile_view"))
+
+
+
+@app.route("/targets/relaunch/<target_id>", methods=["POST"])
+def target_relaunch(target_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        flash("Target not found", "error")
+        return redirect(url_for("targets_view"))
+
+    # Support 'full' relaunch via query param
+    full_relaunch = request.args.get("full") == "true"
+    is_mobile = target.get("target_type") == "mobile"
+
+    # 1. Queue background cleanup. 
+    # For mobile, default to PRESERVING source unless 'full' is specified.
+    queue_target_cleanup(target_id, delete_apk=full_relaunch, preserve_source=(is_mobile and not full_relaunch))
+
+    # 2. Reset target data in DB
+    TARGET_MANAGER.reset_target(target_id)
+    
+    if is_mobile:
+        # Check if an uploaded APK exists
+        apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target['id']}.apk"))
+        if not os.path.exists(apk_path):
+            apk_path = None
+            
+        MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
+        
+        # FIX: Differentiate flash message based on relaunch mode
+        if full_relaunch:
+            msg = f'Full Reset & Relaunch initiated for {target["package_name"]}'
+        else:
+            msg = f'Fast Relaunch initiated for {target["package_name"]} (Keeping source)'
+            
+        flash(msg, "success")
+        return redirect(url_for("mobile_view"))
+    else:
+        PIPELINE.start_scan(target["id"], target["domain"])
+        flash(f'Relaunched scan for {target["domain"]}', "success")
+        return redirect(url_for("targets_view"))
+
+
+@app.route("/targets/resume/<target_id>", methods=["POST"])
+def target_resume(target_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        flash("Target not found", "error")
+        return redirect(url_for("targets_view"))
+
+    # If it was paused, just unpause it
+    if target.get("paused"):
+        TARGET_MANAGER.resume_target(target_id)
+        flash(f'Resumed scan for {target["domain"]}', "success")
+    else:
+        # If it was stopped/idle, actually restart the pipeline
+        TARGET_MANAGER.update_target_status(target_id, "Scanning")
+        if target.get("target_type") == "mobile":
+            apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk"))
+            if not os.path.exists(apk_path): apk_path = None
+            MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
+        else:
+            PIPELINE.start_scan(target["id"], target["domain"])
+        flash(f'Started scan pipeline for {target["domain"]}', "success")
+
+    return redirect(url_for("target_detail", target_id=target_id))
+
+
+@app.route("/api/targets/<target_id>/pause", methods=["POST"])
+def api_target_pause(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    TARGET_MANAGER.pause_target(target_id)
+    return jsonify({"status": "paused"})
+
+
+@app.route("/api/targets/<target_id>/resume", methods=["POST"])
+def api_target_resume(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+
+    # If it was paused, just unpause it
+    if target.get("paused"):
+        TARGET_MANAGER.resume_target(target_id)
+        return jsonify({"status": "resumed"})
+    
+    # If it was stopped/idle/error, actually restart the pipeline
+    if target.get("status") in ["Idle", "Stopped", "Error", "Completed"]:
+        TARGET_MANAGER.update_target_status(target_id, "Scanning")
+        if target.get("target_type") == "mobile":
+            apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk"))
+            if not os.path.exists(apk_path): apk_path = None
+            MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
+        else:
+            PIPELINE.start_scan(target["id"], target["domain"])
+        return jsonify({"status": "initiated"})
+
+    # Already scanning
+    return jsonify({"status": "active"})
+
+
+@app.route("/api/targets/<target_id>/delete", methods=["POST"])
+def api_target_delete(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    TARGET_MANAGER.delete_target(target_id)
+    return jsonify({"status": "deleted"})
+
+
+@app.route("/api/targets/<target_id>/run-step/<step>", methods=["POST"])
+def api_target_run_step(target_id, step):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+        
+    # Run manual step in background
+    if target.get("target_type") == "mobile":
+        MOBILE_PIPELINE.run_step(target_id, step)
+    else:
+        PIPELINE.run_step(target_id, step)
+        
+    return jsonify({"status": "triggered", "step": step})
+
+
+@app.route("/api/targets/<target_id>/skip-step/<step>", methods=["POST"])
+def api_target_skip_step(target_id, step):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    TARGET_MANAGER.skip_step(target_id, step)
+    return jsonify({"status": "skipped", "step": step})
+
+
+@app.route("/targets/upload", methods=["POST"])
+def target_upload():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    if "file" not in request.files:
+        flash("No file part", "error")
+        return redirect(url_for("targets_view"))
+
+    file = request.files["file"]
+    template_id = request.form.get("template_id", "deep-nuclei")
+
+    if file.filename == "":
+        flash("No selected file", "error")
+        return redirect(url_for("targets_view"))
+
+    if file:
+        content = file.read().decode("utf-8")
+        domains = [line.strip() for line in content.splitlines() if line.strip()]
+
+        count = 0
+        skipped = 0
+        for domain in domains:
+            if "." in domain and len(domain) > 3:
+                # Check for duplicate
+                if TARGET_MANAGER.get_target_by_domain(domain):
+                    skipped += 1
+                    continue
+
+                target = TARGET_MANAGER.add_target(domain, None)
+                PIPELINE.start_scan(target["id"], domain)
+                count += 1
+
+        if skipped > 0:
+            flash(f"Successfully ingested {count} targets, skipped {skipped} duplicates.", "success")
+        else:
+            flash(f"Successfully ingested {count} targets from file.", "success")
+
+    return redirect(url_for("targets_view"))
+
+
+@app.route("/targets/<target_id>")
+def target_detail(target_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        flash("Target not found", "error")
+        return redirect(url_for("targets_view"))
+    from core.core.config import Config
+
+    enabled = target.get("enabled_steps", [])
+    
+    if target.get("target_type") == "mobile":
+        current_phases = MOBILE_PIPELINE.PHASES
+    else:
+        current_phases = PIPELINE.PHASES
+        
+    all_step_ids = [s for _, steps in current_phases for s in steps]
+    total_steps = len([s for s in all_step_ids if not enabled or s in enabled])
+
+    # Compute param URLs and live subdomains in Python — Jinja is too limited for this
+    endpoints = target.get("endpoints") or []
+    subdomains = target.get("subdomains") or []
+    param_urls = [ep for ep in endpoints if "?" in ep][:500]
+
+    # A subdomain is "live" if it appears as the host in any endpoint URL
+    # or just if the subdomain string is contained in any endpoint string
+    live_subdomains = set()
+    for sub in subdomains:
+        sub_str = sub if isinstance(sub, str) else sub.get("domain", "")
+        if any(sub_str in ep for ep in endpoints):
+            live_subdomains.add(sub_str)
+
+    # Compile subdomain metadata: tech, IPs, and ports
+    subdomain_info = {}
+    for sub in subdomains:
+        sub_str = sub if isinstance(sub, str) else sub.get("domain", "")
+        subdomain_info[sub_str] = {"techs": [], "ips": [], "ports": []}
+
+        # 1. Map Tech (stored as "host|tech" or just "tech")
+        for t_entry in target.get("technologies") or []:
+            if "|" in t_entry:
+                host, val = t_entry.split("|", 1)
+                if host == sub_str:
+                    subdomain_info[sub_str]["techs"].append(val)
+            # If no pipe, it might be a global tech, we can keep it as is or ignore here
+
+        # 2. Map IPs (stored as "host|ip" or just "ip")
+        for ip_entry in target.get("ips") or []:
+            if "|" in ip_entry:
+                host, val = ip_entry.split("|", 1)
+                if host == sub_str:
+                    subdomain_info[sub_str]["ips"].append(val)
+            elif sub_str == target.get("domain"):  # root domain gets generic IPs
+                subdomain_info[sub_str]["ips"].append(ip_entry)
+
+        # 3. Map Ports (stored as "host:port")
+        for p_entry in target.get("ports") or []:
+            if ":" in p_entry:
+                host, port = p_entry.rsplit(":", 1)
+                if host == sub_str:
+                    subdomain_info[sub_str]["ports"].append(port)
+
+    # Sanitize CATEGORIES for template (remove non-serializable lambdas)
+    safe_categories = {}
+    for cat_id, cat_data in CATEGORIES.items():
+        safe_categories[cat_id] = {
+            "label": cat_data.get("label"),
+            "icon": cat_data.get("icon"),
+            "color": cat_data.get("color"),
+            # We don't need the patterns (with lambdas) in JS for the UI we built
+        }
+
+    # CHOOSE TEMPLATE
+    template = "ui/target_dashboard_web.html"
+    if target.get("target_type") == "mobile":
+        template = "ui/target_dashboard_mobile.html"
+
+    return render_template(
+        template,
+        active_page=target.get("target_type"),
+        target=target,
+        config=Config,
+        phases=current_phases,
+        total_steps=total_steps,
+        all_step_ids=all_step_ids,
+        param_urls=param_urls,
+        live_subdomains=live_subdomains,
+        subdomain_info=subdomain_info,
+        secrets=target.get("secrets", []),
+        js_assets=target.get("js_assets", []),
+        js_findings=target.get("js_findings", []),
+        api_routes=target.get("api_routes", {}),
+        hunter_logs=target.get("hunter_logs", []),
+        mobile_categories=safe_categories,
+    )
+
+
+@app.route("/targets/delete/<target_id>", methods=["POST"])
+def target_delete(target_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        flash("Target not found.", "error")
+        return redirect(url_for("targets_view"))
+        
+    t_type = target.get("target_type", "web")
+    
+    # 1. Queue background cleanup of everything
+    queue_target_cleanup(target_id, delete_apk=True)
+
+    # 2. Database Deletion
+    TARGET_MANAGER.delete_target(target_id)
+    flash("Target and associated data queued for deletion.", "success")
+    if t_type == "mobile":
+        return redirect(url_for("mobile_view"))
+    return redirect(url_for("targets_view"))
+
+
+@app.route("/api/targets/<target_id>/refresh")
+def target_refresh(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Not Found"}), 404
+    return jsonify(target)
+
+@app.route("/api/targets/<target_id>/files")
+def api_target_files(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target or target.get("target_type") != "mobile":
+        return jsonify({"error": "Mobile target not found"}), 404
+    
+    source_root = os.path.join(BASE_DIR, "workspace", "targets", target_id, "source")
+    if not os.path.exists(source_root):
+        return jsonify({"files": []})
+
+    # Support lazy loading via path parameter
+    requested_rel_path = request.args.get("path", "")
+    target_dir = os.path.abspath(os.path.join(source_root, requested_rel_path))
+    
+    # Security: ensure requested path is inside source_root
+    if not target_dir.startswith(os.path.abspath(source_root)):
+        return jsonify({"error": "Invalid path"}), 403
+
+    if not os.path.exists(target_dir) or not os.path.isdir(target_dir):
+        return jsonify({"files": []})
+
+    entries = []
+    try:
+        for item in os.listdir(target_dir):
+            item_path = os.path.join(target_dir, item)
+            rel_path = os.path.relpath(item_path, source_root).replace("\\", "/")
+            is_dir = os.path.isdir(item_path)
+            entries.append({
+                "name": item,
+                "type": "folder" if is_dir else "file",
+                "path": rel_path
+            })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+            
+    # Sort: folders first, then alphabetical
+    entries.sort(key=lambda x: (x["type"] != "folder", x["name"].lower()))
+    return jsonify({"files": entries})
+
+@app.route("/api/targets/<target_id>/file-content")
+def api_target_file_content(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    file_path = request.args.get("path")
+    if not file_path:
+        return jsonify({"error": "Path required"}), 400
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+        
+    abs_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "source", file_path))
+    # Security check: ensure path is within target source dir
+    if not abs_path.startswith(os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "source"))):
+        return jsonify({"error": "Invalid path"}), 403
+        
+    if not os.path.exists(abs_path):
+        return jsonify({"error": "File not found"}), 404
+        
+    try:
+        with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
+            content = f.read()
+        return jsonify({"content": content})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/pocs")
+def api_target_pocs(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+        
+    poc_dir = os.path.join(BASE_DIR, "workspace", "targets", target_id, "pocs")
+    if not os.path.exists(poc_dir):
+        return jsonify({"pocs": []})
+
+    pocs = []
+    try:
+        for item in os.listdir(poc_dir):
+            if item.endswith((".py", ".sh")):
+                pocs.append({
+                    "name": item,
+                    "path": item,
+                    "type": "file"
+                })
+        return jsonify({"pocs": sorted(pocs, key=lambda x: x["name"].lower())})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/poc-content")
+def api_target_poc_content(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    filename = request.args.get("filename")
+    if not filename:
+        return jsonify({"error": "Filename required"}), 400
+        
+    abs_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "pocs", filename))
+    if not abs_path.startswith(os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "pocs"))):
+        return jsonify({"error": "Invalid path"}), 403
+        
+    if not os.path.exists(abs_path):
+        return jsonify({"error": "File not found"}), 404
+        
+    try:
+        with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
+            content = f.read()
+        return jsonify({"content": content})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/save-file", methods=["POST"])
+def api_target_save_file(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    data = request.json
+    file_path = data.get("path")
+    content = data.get("content")
+    
+    if not file_path or content is None:
+        return jsonify({"error": "Path and content required"}), 400
+        
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+        
+    base_ws = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))
+    abs_path = os.path.abspath(os.path.join(base_ws, file_path))
+    
+    if not abs_path.startswith(base_ws):
+        return jsonify({"error": "Invalid path"}), 403
+        
+    try:
+        with open(abs_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return jsonify({"status": "saved"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/run-script", methods=["POST"])
+def api_target_run_script(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    data = request.json
+    script_path = data.get("path")
+    
+    if not script_path:
+        return jsonify({"error": "Script path required"}), 400
+        
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+        
+    base_ws = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))
+    abs_path = os.path.abspath(os.path.join(base_ws, script_path))
+    
+    if not abs_path.startswith(base_ws):
+        return jsonify({"error": "Invalid path"}), 403
+        
+    if not os.path.exists(abs_path):
+        return jsonify({"error": "Script not found"}), 404
+        
+    # Determine execution command
+    if abs_path.endswith(".py"):
+        cmd = ["python3", "-u", abs_path] # -u for unbuffered output
+    elif abs_path.endswith(".sh"):
+        cmd = ["bash", abs_path]
+    else:
+        return jsonify({"error": "Unsupported script type"}), 400
+        
+    def run_background():
+        try:
+            # Log start
+            TARGET_MANAGER.append_log(target_id, f"🚀 Executing script: {script_path}")
+            
+            process = subprocess.Popen(
+                cmd, 
+                stdout=subprocess.PIPE, 
+                stderr=subprocess.STDOUT, 
+                cwd=base_ws, # Run in workspace root
+                text=True,
+                bufsize=1
+            )
+            
+            # Stream output to target logs
+            for line in process.stdout:
+                TARGET_MANAGER.append_log(target_id, f"[{script_path}] {line.strip()}")
+                
+            process.wait()
+            ret = process.returncode
+            if ret == 0:
+                TARGET_MANAGER.append_log(target_id, f"✅ Script {script_path} finished successfully.")
+            else:
+                TARGET_MANAGER.append_log(target_id, f"❌ Script {script_path} failed with code {ret}.")
+                
+        except Exception as e:
+            TARGET_MANAGER.append_log(target_id, f"❌ Script execution error: {e}")
+
+    threading.Thread(target=run_background, daemon=True).start()
+    return jsonify({"status": "running"})
+
+
+@app.route("/api/targets/<target_id>/export")
+def target_export(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Not Found"}), 404
+
+    # Generate markdown report
+    md = f"#Emmu Bug Bounty Report: {target['domain']}\n\n"
+    md += f"**Status**: {target['status']}\n"
+    md += f"**Total Findings**: {len(target['findings'])}\n\n"
+
+    md += "## Findings\n"
+    for f in target["findings"]:
+        md += f"- **[{f['severity']}]** {f['name']}\n"
+        md += f"  - `Details`: {f['description']}\n"
+
+    md += "\n## Infrastructure Profile\n"
+    md += f"- **Ports**: {', '.join(target.get('ports', []))}\n"
+    md += f"- **Technologies**: {', '.join(target.get('technologies', []))}\n"
+    md += f"- **Subdomains**: {len(target.get('subdomains', []))}\n"
+    md += f"- **Endpoints**: {len(target.get('endpoints', []))}\n"
+    md += f"- **Parameters**: {', '.join(target.get('parameters', [])[:30])}\n"
+    md += f"- **Raw IPs (Shodan)**: {', '.join(target.get('ips', [])[:20])}\n"
+    md += f"- **Cloud Resources**: {', '.join(target.get('cloud_resources', []))}\n"
+
+    # Return as downloadable file
+    from flask import Response
+
+    return Response(
+        md,
+        mimetype="text/markdown",
+        headers={
+            "Content-disposition": f"attachment; filename={target['domain']}_report.md"
+        },
+    )
+
+
+@app.route("/api/screenshots/<target_id>/<filename>")
+def api_screenshot(target_id, filename):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target or not target.get("workspace"):
+        return jsonify({"error": "Not Found"}), 404
+
+    ss_path = os.path.join(target["workspace"], "screenshots", filename)
+    if not os.path.exists(ss_path):
+        return jsonify({"error": "File not found"}), 404
+
+    from flask import send_file
+
+    return send_file(ss_path)
+
+
+# --- Mission Template Management ---
+
+
+@app.route("/templates")
+def template_list():
+    templates_dir = os.path.join(BASE_DIR, "templates/.skills/")
+    files = []
+    if os.path.exists(templates_dir):
+        files = [f for f in os.listdir(templates_dir) if f.endswith(".md")]
+    return render_template(
+        "ui/template_list.html", active_page="templates", files=files
+    )
+
+
+@app.route("/templates/create", methods=["GET", "POST"])
+def template_create():
+    if request.method == "POST":
+        filename = request.form.get("filename")
+        if not filename.endswith(".md"):
+            filename += ".md"
+        content = request.form.get("content")
+        path = os.path.join(BASE_DIR, "templates/.skills/", filename)
+        with open(path, "w") as f:
+            f.write(content)
+        flash(f"Template {filename} created!", "success")
+        return redirect(url_for("template_list"))
+    return render_template(
+        "ui/template_edit.html", active_page="templates", is_new=True, content=""
+    )
+
+
+@app.route("/templates/edit/<filename>", methods=["GET", "POST"])
+def template_edit(filename):
+    path = os.path.join(BASE_DIR, "templates/.skills/", filename)
+    if request.method == "POST":
+        content = request.form.get("content")
+        with open(path, "w") as f:
+            f.write(content)
+        flash(f"Template {filename} saved!", "success")
+        return redirect(url_for("template_list"))
+    content = ""
+    if os.path.exists(path):
+        with open(path, "r") as f:
+            content = f.read()
+    return render_template(
+        "ui/template_edit.html",
+        active_page="templates",
+        is_new=False,
+        filename=filename,
+        content=content,
+    )
+
+
+@app.route("/templates/delete/<filename>", methods=["POST"])
+def template_delete(filename):
+    path = os.path.join(BASE_DIR, "templates/.skills/", filename)
+    if os.path.exists(path):
+        os.remove(path)
+        flash(f"Template {filename} removed.", "success")
+    return redirect(url_for("template_list"))
+
+
+@app.route("/templates/upload", methods=["POST"])
+def template_bulk_upload():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    if "files" not in request.files:
+        flash("No files provided", "error")
+        return redirect(url_for("template_list"))
+
+    files = request.files.getlist("files")
+    count = 0
+    for file in files:
+        if file.filename == "":
+            continue
+        
+        # Ensure it's a markdown file or something safe
+        if file.filename.endswith((".md", ".txt")):
+            path = os.path.join(BASE_DIR, "templates/.skills/", file.filename)
+            file.save(path)
+            count += 1
+    
+    if count > 0:
+        flash(f"Successfully uploaded {count} templates!", "success")
+    else:
+        flash("No valid templates were uploaded.", "warning")
+        
+    return redirect(url_for("template_list"))
+
+
+# --- Mission Management ---
+
+
+@app.route("/missions")
+def mission_list():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    missions = MISSION_MANAGER.get_all_missions()
+    return render_template(
+        "ui/missions.html", active_page="missions", missions=missions
+    )
+
+
+@app.route("/missions/add", methods=["POST"])
+def mission_add():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    prompt = request.form.get("prompt")
+    dt_str = request.form.get("scheduled_at")  # Format: YYYY-MM-DDTHH:MM
+    interval_val = int(request.form.get("interval_value", 0))
+    interval_unit = request.form.get("interval_unit", "days")
+
+    if not prompt or not dt_str:
+        flash("Prompt and Date/Time are required.", "error")
+        return redirect(url_for("mission_list"))
+
+    try:
+        dt = datetime.strptime(dt_str, "%Y-%m-%dT%H:%M")
+        
+        # Calculate interval in seconds
+        interval_seconds = 0
+        if interval_val > 0:
+            if interval_unit == "minutes":
+                interval_seconds = interval_val * 60
+            elif interval_unit == "hours":
+                interval_seconds = interval_val * 3600
+            else: # days
+                interval_seconds = interval_val * 86400
+
+        MISSION_MANAGER.add_mission(prompt, dt.timestamp(), interval_seconds, is_enabled=True)
+        flash("Mission scheduled successfully!", "success")
+    except Exception as e:
+        flash(f"Error scheduling mission: {str(e)}", "error")
+
+    return redirect(url_for("mission_list"))
+
+
+@app.route("/missions/edit/<mission_id>", methods=["GET", "POST"])
+def mission_edit(mission_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        prompt = request.form.get("prompt")
+        dt_str = request.form.get("scheduled_at")
+        interval_val = int(request.form.get("interval_value", 0))
+        interval_unit = request.form.get("interval_unit", "days")
+        is_enabled = request.form.get("is_enabled") == "on"
+
+        if not prompt or not dt_str:
+            flash("All fields are required.", "error")
+            return redirect(url_for("mission_edit", mission_id=mission_id))
+        
+        try:
+            dt = datetime.strptime(dt_str, "%Y-%m-%dT%H:%M")
+            
+            interval_seconds = 0
+            if interval_val > 0:
+                if interval_unit == "minutes":
+                    interval_seconds = interval_val * 60
+                elif interval_unit == "hours":
+                    interval_seconds = interval_val * 3600
+                else: # days
+                    interval_seconds = interval_val * 86400
+            
+            MISSION_MANAGER.update_mission(mission_id, prompt, dt.timestamp(), interval_seconds, is_enabled)
+            flash("Mission updated successfully!", "success")
+            return redirect(url_for("mission_list"))
+        except Exception as e:
+            flash(f"Error updating mission: {str(e)}", "error")
+
+    mission = MISSION_MANAGER.get_mission(mission_id)
+    if not mission:
+        flash("Mission not found.", "error")
+        return redirect(url_for("mission_list"))
+
+    return render_template("ui/mission_edit.html", mission=mission, active_page="missions")
+
+
+@app.route("/missions/toggle/<mission_id>", methods=["POST"])
+def mission_toggle(mission_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    MISSION_MANAGER.toggle_mission_enabled(mission_id)
+    flash("Mission enabled/disabled.", "success")
+    return redirect(url_for("mission_list"))
+
+
+@app.route("/missions/delete/<mission_id>", methods=["POST"])
+def mission_delete(mission_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    MISSION_MANAGER.delete_mission(mission_id)
+    flash("Mission deleted.", "success")
+    return redirect(url_for("mission_list"))
+
+
+@app.route("/api/missions")
+def api_missions():
+    # Public (or internal) check for pending missions
+    missions = MISSION_MANAGER.get_all_missions()
+    return jsonify(missions)
+
+
+# --- Logs ---
+
+
+@app.route("/logs")
+def view_logs():
+    return render_template("ui/logs.html", active_page="logs")
+
+
+@app.route("/chat")
+def chamber():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    return render_template("ui/chat.html", active_page="chat")
+
+
+@app.route("/event", methods=["POST"])
+def proxy_event():
+    """Proxy requests to the FastAPI bridge"""
+    try:
+        bridge_url = f"http://127.0.0.1:{Config.LISTEN_PORT}/event"
+        response = requests.post(bridge_url, json=request.json, timeout=None)
+        return jsonify(response.json()), response.status_code
+    except Exception as e:
+        return jsonify({"ok": False, "reply": f"Internal Bridge Error: {str(e)}"}), 500
+
+
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    env_path = os.path.join(BASE_DIR, ".env")
+    env_data = {}
+
+    # Read .env
+    if os.path.exists(env_path):
+        with open(env_path, "r") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, value = line.split("=", 1)
+                    env_data[key.strip()] = value.strip()
+
+    if request.method == "POST":
+        # Update .env
+        new_env = request.form.to_dict()
+
+        # We try to preserve existing file structure if it exists, otherwise write new
+        lines = []
+        updated_keys = set()
+
+        if os.path.exists(env_path):
+            with open(env_path, "r") as f:
+                for line in f:
+                    orig_line = line
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        key = line.split("=", 1)[0].strip()
+                        if key in new_env:
+                            lines.append(f"{key}={new_env[key]}\n")
+                            updated_keys.add(key)
+                        else:
+                            lines.append(orig_line)
+                    else:
+                        lines.append(orig_line)
+
+        # Add new keys that weren't in the original file
+        for key, value in new_env.items():
+            if key not in updated_keys and key.strip():
+                lines.append(f"{key}={value}\n")
+
+        with open(env_path, "w") as f:
+            f.writelines(lines)
+
+        flash(
+            "Configuration updated successfully. Restart may be required for some changes."
+        )
+        return redirect(url_for("settings"))
+
+    # Prepare integration status
+    integration_status = []
+    for key, info in INTEGRATIONS.items():
+        is_running = False
+        if info["process"] and info["process"].poll() is None:
+            is_running = True
+
+        integration_status.append(
+            {
+                "id": key,
+                "name": info["name"],
+                "description": info["description"],
+                "running": is_running,
+            }
+        )
+
+    return render_template(
+        "ui/settings.html",
+        env=env_data,
+        integrations=integration_status,
+        active_page="settings",
+    )
+
+
+@app.route("/api/integrations/<id>/<action>", methods=["POST"])
+def integration_action(id, action):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    if id not in INTEGRATIONS:
+        return jsonify({"error": "Integration not found"}), 404
+
+    info = INTEGRATIONS[id]
+
+    if action == "start":
+        if info["process"] and info["process"].poll() is None:
+            return jsonify({"status": "already running"})
+
+        try:
+            # Using relative paths for kali run since it starts in project root
+            script_path = info["path"]
+            log_path = os.path.join(Config.LOGS_DIR, f"{id}.log")
+
+            # Using python3 -u for unbuffered stream visibility
+            # emmu is already in Kali, so we run natively
+            cmd = f'python3 -u {script_path} > "{log_path}" 2>&1'
+            proc = subprocess.Popen(cmd, shell=True)
+            info["process"] = proc
+            return jsonify({"status": "started"})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    elif action == "stop":
+        if info["process"] and info["process"].poll() is None:
+            info["process"].terminate()
+            info["process"] = None
+            return jsonify({"status": "stopped"})
+        return jsonify({"status": "already stopped"})
+
+    return jsonify({"error": "Invalid action"}), 400
+
+
+@app.route("/api/log-streams")
+def api_log_streams():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    streams = [
+        {"id": "emmu", "name": "EMMU BRIDGE (Main)"},
+        {"id": "cai", "name": "CAI SDK (Internal)"},
+        {"id": "thoughts", "name": "THOUGHT CHAIN (Agents)"},
+        {"id": "notifications", "name": "NOTIFICATION HISTORY"},
+    ]
+
+    # Add active integration logs
+    for key, info in INTEGRATIONS.items():
+        log_path = os.path.join(Config.LOGS_DIR, f"{key}.log")
+        if os.path.exists(log_path):
+            streams.append({"id": key, "name": f"INTEGRATION: {info['name']}"})
+
+    # Add target-specific logs
+    targets = TARGET_MANAGER.get_all_targets()
+    for t in targets:
+        streams.append({"id": f"target_{t['id']}", "name": f"RECON: {t['domain']}"})
+
+    return jsonify({"streams": streams})
+
+
+@app.route("/api/logs")
+def api_logs():
+    lines_count = int(request.args.get("lines", 50))
+    log_type = request.args.get("type", "emmu")
+
+    logs_dir = Config.LOGS_DIR
+    log_files = {
+        "emmu": os.path.join(logs_dir, "emmu.log"),
+        "cai": os.path.join(logs_dir, "cai.log"),
+        "thoughts": os.path.join(logs_dir, "thoughts.log"),
+        "notifications": os.path.join(logs_dir, "notifications.log"),
+    }
+
+    # Dynamically add integration log files
+    for key in INTEGRATIONS:
+        log_files[key] = os.path.join(logs_dir, f"{key}.log")
+
+    log_path = log_files.get(log_type)
+
+    # Handle Target-specific logs from memory/db
+    if log_type.startswith("target_"):
+        target_id = log_type.replace("target_", "")
+        target = TARGET_MANAGER.get_target(target_id)
+        if target:
+            log_content = target.get("logs")
+            if not log_content:
+                log_content = "[INFO] No logs yet for this target."
+        else:
+            log_content = "[ERROR] Target not found."
+        return jsonify({"logs": log_content, "type": log_type})
+
+    if not log_path:
+        log_path = os.path.join(logs_dir, "emmu.log")
+
+    log_content = f"[SYSTEM] Initializing {log_type} stream...\\n"
+
+    if os.path.exists(log_path):
+        try:
+            with open(log_path, "r") as f:
+                lines = f.readlines()
+                log_content = "".join(lines[-lines_count:])
+        except:
+            pass
+    else:
+        log_content = (
+            f"[INFO] {log_type.upper()} log file not found. Wait for activity...\\n"
+        )
+
+    return jsonify({"logs": log_content, "type": log_type})
+
+
+@app.route("/api/health/recon")
+def api_health_recon():
+    """Diagnostic endpoint to verify the pipeline event loop is alive."""
+    import asyncio
+
+    async def diag():
+        proc = await asyncio.create_subprocess_shell(
+            "whoami",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await proc.communicate()
+        return f"OK: {stdout.decode().strip()}"
+
+    future = asyncio.run_coroutine_threadsafe(diag(), PIPELINE._loop)
+    try:
+        result = future.result(timeout=5)
+        return jsonify(
+            {"status": "health_check", "engine": "PIPELINE", "result": result}
+        )
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+@app.route("/api/ai/review", methods=["POST"])
+async def api_ai_review():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    data = request.json
+    chunk = data.get("chunk")
+    user_prompt = data.get("prompt")
+    target_info = data.get("target", "Unknown Target")
+    file_path = data.get("file_path", "Unknown File")
+    history = data.get("history", []) # List of {"role": "user/assistant", "content": "..."}
+    
+    if not chunk:
+        return jsonify({"error": "No code chunk provided"}), 400
+        
+    system_prompt = (
+        f"You are a professional security researcher and code auditor. "
+        f"You are currently analyzing the target: <{target_info}>. "
+        f"The following code chunk is from the file: `{file_path}`. "
+        "Analyze the provided code chunk for vulnerabilities, logic errors, or interesting patterns specific to this context. "
+        "Provide a detailed, professional report in Markdown format."
+    )
+    
+    # Construct conversation
+    full_prompt = f"{system_prompt}\n\nCode Context from `{file_path}`:\n```\n{chunk}\n```\n\n"
+    
+    if history:
+        full_prompt += "Previous Conversation:\n"
+        for msg in history:
+            role = "USER" if msg['role'] == 'user' else "AI_AUDITOR"
+            full_prompt += f"[{role}]: {msg['content']}\n"
+        full_prompt += f"\nNEW USER QUESTION: {user_prompt}"
+    else:
+        instruction = user_prompt if user_prompt else "Please review this code for security issues and vulnerabilities."
+        full_prompt += f"User Question/Instruction: {instruction}"
+    
+    try:
+        success, reply, agent_name = await run_prompt_with_fallback(full_prompt, chunk)
+        if success:
+            return jsonify({"review": reply, "agent": agent_name})
+        else:
+            return jsonify({"error": reply}), 500
+    except Exception as e:
+        logging.error(f"Internal AI Review Error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/health/mobile")
+def api_health_mobile():
+    """Diagnostic endpoint to verify the mobile pipeline event loop is alive."""
+    import asyncio
+
+    async def diag():
+        return "MOBILE_LOOP_OK"
+
+    if not MOBILE_PIPELINE._loop.is_running():
+        return jsonify({"status": "error", "message": "Mobile event loop is NOT running"})
+
+    future = asyncio.run_coroutine_threadsafe(diag(), MOBILE_PIPELINE._loop)
+    try:
+        result = future.result(timeout=5)
+        return jsonify(
+            {"status": "health_check", "engine": "MOBILE_PIPELINE", "result": result}
+        )
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
+
+
+def run_ui(port=5000):
+    from waitress import serve
+
+    logging.getLogger("waitress").setLevel(logging.INFO)
+    serve(app, host="0.0.0.0", port=port)

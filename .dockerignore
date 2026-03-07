@@ -1,0 +1,27 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.venv
+venv/
+ENV/
+
+# EMMU Workspace & Logs (Handled by volumes)
+workspace/
+emmu_logs/
+logs/
+data/
+output/
+attachments/
+Tools/
+
+# OS/IDEs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+name: web_ctf_challenge
+description: "Solve a web CTF challenge. Usage: /web_ctf_challenge <objective/url>"
+template: |
+  I'm working on a Web CTF challenge.
+  Objective: {args}
+  
+  Analyze the following and suggest potential exploitation paths:
+  1. Check for common web vulnerabilities (SQLi, XSS, SSRF, IDOR).
+  2. Inspect HTTP headers and cookies for anything suspicious.
+  3. Review client-side code if available.
+  4. Look for hidden directories or files.
+  
+  Think step-by-step and provide a clear plan.

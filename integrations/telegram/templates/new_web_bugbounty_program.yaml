@@ -1,0 +1,12 @@
+name: new_web_bugbounty_program
+description: "Start a new bug bounty hunt on a web app. Usage: /new_web_bugbounty_program <domain>"
+template: |
+  I'm starting a new bug bounty hunt on the web application: {args}
+  
+  Please perform the following initial reconnaissance:
+  1. Identify the technology stack (languages, framework, server).
+  2. Map out the attack surface (available endpoints, login pages, API documentation).
+  3. Look for common misconfigurations (security headers, sensitive files exposure).
+  4. Suggest a plan for deeper vulnerability scanning.
+  
+  Format your response as a structured report.
