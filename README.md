@@ -45,7 +45,7 @@ The table below previews emmu’s key demonstrations. Click the images to view t
 Ensure you have **Python 3.11+** installed. WSL2 is highly recommended for Linux-based security tools.
 
 ```bash
-git clone https://github.com/your-repo/emmu.git
+git clone https://github.com/ShulkwiSEC/emmu.git
 cd emmu
 pip install -r requirements.txt
 pip install -e ./cai
