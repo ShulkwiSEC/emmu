@@ -1,0 +1,43 @@
+name: Mobile Security / APK Analysis Issue
+description: Report an issue with the mobile pipeline, APK decompilation, or pattern matching
+title: "[Mobile-Sec]: "
+labels: ["mobile", "apk", "pipeline"]
+
+body:
+  - type: dropdown
+    id: mobile_component
+    attributes:
+      label: Affected Component
+      description: Which part of the mobile analysis failed?
+      options:
+        - emmuapk.py (Core APK Logic)
+        - Pipeline / Steps (Execution Flow)
+        - Pattern Matching (Vulnerability Detection)
+        - Context Generation (Static Analysis)
+    validations:
+      required: true
+
+  - type: input
+    id: apk_name
+    attributes:
+      label: APK Name / Package
+      placeholder: e.g., com.example.app
+
+  - type: textarea
+    id: traceback
+    attributes:
+      label: Error Traceback
+      description: Provide the Python traceback if the pipeline crashed.
+      render: python
+
+  - type: textarea
+    id: expected_finding
+    attributes:
+      label: Expected vs Actual Finding
+      description: Did the scanner miss a specific pattern or report a false positive?
+
+  - type: textarea
+    id: additional_context
+    attributes:
+      label: Additional Context
+      description: Any specific APK characteristics (obfuscated, split-apk, etc.)

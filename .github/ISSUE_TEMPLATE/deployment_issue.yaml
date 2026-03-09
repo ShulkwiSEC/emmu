@@ -1,0 +1,38 @@
+name: Deployment & Environment
+description: Issues with Docker, Kali WSL2, or system requirements
+title: "[Deploy]: "
+labels: ["deployment", "docker", "environment"]
+
+body:
+  - type: dropdown
+    id: environment_type
+    attributes:
+      label: Environment Type
+      options:
+        - Docker Compose (Recommended)
+        - Local Python (venv)
+        - Kali Linux / WSL2
+        - Custom Cloud / VPS
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Python / Docker Version
+      placeholder: e.g., Python 3.11 / Docker v24.0.5
+
+  - type: textarea
+    id: env_file
+    attributes:
+      label: Environment Configuration (.env)
+      description: DO NOT include secrets/keys. Only the structure and flags.
+    validations:
+      required: true
+
+  - type: textarea
+    id: runtime_error
+    attributes:
+      label: Runtime / Startup Error
+      description: Paste the output of `python run.py` or `docker logs emmu`.
+      render: shell

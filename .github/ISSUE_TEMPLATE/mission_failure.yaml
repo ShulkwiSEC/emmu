@@ -1,0 +1,51 @@
+name: Mission Failure / AI Hallucination
+description: Report a stalled mission or incorrect technical output from an AI specialist
+title: "[Mission-Fail]: "
+labels: ["mission-manager", "ai-logic", "hallucination"]
+
+body:
+  - type: input
+    id: mission_id
+    attributes:
+      label: Mission ID
+      description: The unique ID assigned to the mission (found in logs or workspace).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: specialist_used
+    attributes:
+      label: Assigned Specialist
+      description: Which specialist was handling this mission?
+      options:
+        - emmu-reviewer (Anti-Hallucination)
+        - specialist-router
+        - web-vulnerability-expert
+        - binary-exploit-specialist
+        - osint-agent
+        - other
+    validations:
+      required: true
+
+  - type: textarea
+    id: prompt_provided
+    attributes:
+      label: Initial User Prompt
+      description: The exact command or text you sent to start the mission.
+
+  - type: textarea
+    id: hallucination_details
+    attributes:
+      label: Technical Inaccuracy / Hallucination
+      description: What exactly was wrong with the AI's output? (e.g., non-existent tool flag, fake CVE, invalid PoC)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: reviewer_status
+    attributes:
+      label: Anti-Hallucination Reviewer Status
+      options:
+        - label: The Reviewer caught the error but the agent failed to fix it.
+        - label: The Reviewer incorrectly approved the hallucinated content.
+        - label: The mission stalled in the "Verification" phase.

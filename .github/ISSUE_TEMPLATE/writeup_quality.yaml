@@ -1,0 +1,35 @@
+name: Writeup & Dissemination Quality
+description: Report issues with automated report generation, formatting, or the public portal
+title: "[Writeup]: "
+labels: ["documentation", "writeup-engine", "dissemination"]
+
+body:
+  - type: input
+    id: mission_ref
+    attributes:
+      label: Source Mission Reference
+      description: Which mission generated this writeup?
+
+  - type: dropdown
+    id: format_type
+    attributes:
+      label: Output Format
+      options:
+        - Markdown
+        - PDF
+        - Dissemination Portal (Web)
+        - JSON / Raw
+
+  - type: textarea
+    id: rendering_glitch
+    attributes:
+      label: Rendering or Content Issue
+      description: Describe issues with Math (LaTeX), Mermaid diagrams, or code block highlighting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: portal_logs
+    attributes:
+      label: Portal / Generator Logs
+      description: Logs from the dissemination system.

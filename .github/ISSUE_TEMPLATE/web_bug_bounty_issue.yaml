@@ -1,0 +1,51 @@
+name: Web Bug Bounty / Recon Issue
+description: Report an issue with web scanning, recon steps, or the Kill Chain
+title: "[Web-BB]: "
+labels: ["web", "bug-bounty", "scanner"]
+
+body:
+  - type: dropdown
+    id: scanner_phase
+    attributes:
+      label: Scanner Phase
+      description: In which phase of the scan did the issue occur?
+      options:
+        - Phase 1: Subdomain Enumeration
+        - Phase 2: Live Probing / Fingerprinting
+        - Phase 3: Deep Analysis / Probing
+        - Post-Process: Technical Writeup Generation
+    validations:
+      required: true
+
+  - type: input
+    id: target_domain
+    attributes:
+      label: Target Domain/URL
+      placeholder: e.g., example.com
+    validations:
+      required: true
+
+  - type: textarea
+    id: scanner_logs
+    attributes:
+      label: Scanner Logs
+      description: Provide the relevant output from the "Terminal Log" or TargetManager.
+      render: shell
+
+  - type: checkboxes
+    id: features_involved
+    attributes:
+      label: Features Involved
+      options:
+        - label: Kill Chain Dashboard Rendering
+        - label: TargetManager (TM) Data Persistence
+        - label: Specialist Routing (AI Decision)
+        - label: Anti-Hallucination Review Loop
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Describe the behavior vs expected behavior.
+    validations:
+      required: true

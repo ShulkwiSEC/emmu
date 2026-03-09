@@ -1,0 +1,36 @@
+name: Messaging & Bot Integration
+description: Report issues with Discord, Telegram, or command-line interaction
+title: "[Bot-Issue]: "
+labels: ["integration", "discord", "telegram"]
+
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Messaging Platform
+      options:
+        - Discord
+        - Telegram
+        - Web UI
+        - CLI / Terminal
+    validations:
+      required: true
+
+  - type: input
+    id: command_used
+    attributes:
+      label: Command Triggered
+      description: Which bot command caused the issue? (e.g., /scan, /mission, /specialist)
+
+  - type: textarea
+    id: bot_response
+    attributes:
+      label: Bot Response / Error Message
+      description: Paste the exact message the bot returned (if any).
+
+  - type: textarea
+    id: startup_logs
+    attributes:
+      label: Integration Logs
+      description: Logs from the `integrations/` directory or stdout.
+      render: shell

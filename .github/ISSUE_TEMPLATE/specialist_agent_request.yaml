@@ -1,0 +1,37 @@
+name: Specialist Agent Request
+description: Request a new AI Specialist Persona or improvements to an existing agent
+title: "[Agent-Req]: "
+labels: ["agent", "specialist", "enhancement"]
+
+body:
+  - type: input
+    id: agent_name
+    attributes:
+      label: Specialist Name
+      description: Name of the proposed or existing specialist (e.g., Binary Exploiter, OSINT Expert)
+    validations:
+      required: true
+
+  - type: textarea
+    id: domain_expertise
+    attributes:
+      label: Domain Expertise
+      description: What specific security domain or tools should this specialist master? (e.g., GraphQL, Kernel Debugging, AWS IAM)
+    validations:
+      required: true
+
+  - type: textarea
+    id: example_query
+    attributes:
+      label: Example Query / Task
+      description: Provide a sample prompt that this specialist should handle better than a general LLM.
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Mission Priority
+      options:
+        - Critical (Needed for current active mission)
+        - High (Significant gap in current agent library)
+        - Medium (Nice to have for broader coverage)
+        - Low (Experimental / Future consideration)
