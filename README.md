@@ -129,14 +129,20 @@ emmu is designed for professional security research. It respects your privacy by
 <p align="center">
   <i>Redefining the boundary between human intuition and AI-driven security automation.</i>
 </p>
+
+
+> **For contributors:** Please review the technical and developer documentation in [`/docs/`](./docs).
+
 ---
 
-> **For contributors:** Please review the technical and developer documentation in [`/docs/`](./docs/).---
+# 🙏 Acknowledgements
 
-# 🙏 Thanks
+Special thanks to the people and projects that supported the development of **emmu**.
 
-Special thanks to the people who supported the development of **emmu**.
-
-| Name | Contribution | Profile |
-|------|-------------|---------|
-| **w4llz** | My CTF team mentor — providing guidance, support, and valuable insights during development and testing. | <a href="https://x.com/w4llz_Team"><img src="https://pbs.twimg.com/profile_images/2023506709738819584/9q0aC_b0_400x400.jpg" style="width:80px;height:80px;border-radius:50%;object-fit:cover;"></a> |
+| Name                                 | Contribution                                                                                  | Profile                                                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CAI – Cybersecurity AI Framework** | Core framework powering the AI orchestration engine of **emmu** (extended and optimized).     | <a href="https://github.com/aliasrobotics/cai"><img src="https://img2.helpnetsecurity.com/posts2025/cybersecurity-ai-cai.webp" style="width:80px;height:80px;border-radius:50%;object-fit:cover;"></a> |
+| **w4llz**                            | My CTF team mentor — guidance, support, and strategic insight during development and testing. | <a href="https://x.com/w4llz_Team"><img src="https://pbs.twimg.com/profile_images/2023506709738819584/9q0aC_b0_400x400.jpg" style="width:80px;height:80px;border-radius:50%;object-fit:cover;"></a>         |
+| **@mr_k0anti**                        | Mentor — technical guidance and support during development.                                   | <img src="https://avatars.githubusercontent.com/u/82882556?v=4" style="width:80px;height:80px;border-radius:50%;object-fit:cover;">                                                                                                |
+| **@0x_mystr0**                        | Mentor — guidance and feedback during development.                                            | <img src="https://miro.medium.com/v2/resize:fill:96:96/1*9B-kZyB6jxvJ9ps8ZkForw.jpeg" style="width:80px;height:80px;border-radius:50%;object-fit:cover;">                                                                                                |
+| **@abdelrahman.sh**                   | Mentor — support and technical advice.                                                        | <img src="https://media.licdn.com/dms/image/v2/D4D03AQGMJ8y6qZT-Dw/profile-displayphoto-scale_400_400/B4DZsAOnKIJcAk-/0/1765235396957?e=1774483200&v=beta&t=ueAVRghVgg2vV6RJe_tEzFrvGbQEPA3514s2o8XE_cg" style="width:80px;height:80px;border-radius:50%;object-fit:cover;">                                                                                                |
