@@ -1265,7 +1265,6 @@ def proxy_event():
     except Exception as e:
         return jsonify({"ok": False, "reply": f"Internal Bridge Error: {str(e)}"}), 500
 
-
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if not session.get("authed"):
@@ -1284,10 +1283,12 @@ def settings():
                     env_data[key.strip()] = value.strip()
 
     if request.method == "POST":
-        # Update .env
         new_env = request.form.to_dict()
 
-        # We try to preserve existing file structure if it exists, otherwise write new
+        # Only keep keys that exist in the current .env
+        filtered_env = {k: v for k, v in new_env.items() if k in env_data}
+
+        # Write back to .env preserving comments and order
         lines = []
         updated_keys = set()
 
@@ -1295,28 +1296,26 @@ def settings():
             with open(env_path, "r") as f:
                 for line in f:
                     orig_line = line
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        key = line.split("=", 1)[0].strip()
-                        if key in new_env:
-                            lines.append(f"{key}={new_env[key]}\n")
+                    line_strip = line.strip()
+                    if line_strip and not line_strip.startswith("#") and "=" in line_strip:
+                        key = line_strip.split("=", 1)[0].strip()
+                        if key in filtered_env:
+                            lines.append(f"{key}={filtered_env[key]}\n")
                             updated_keys.add(key)
                         else:
                             lines.append(orig_line)
                     else:
                         lines.append(orig_line)
 
-        # Add new keys that weren't in the original file
-        for key, value in new_env.items():
-            if key not in updated_keys and key.strip():
-                lines.append(f"{key}={value}\n")
-
+        # Write final .env
         with open(env_path, "w") as f:
             f.writelines(lines)
 
-        flash(
-            "Configuration updated successfully. Restart may be required for some changes."
-        )
+        # Reload .env in backend (optional)
+        from dotenv import load_dotenv
+        load_dotenv(env_path, override=True)
+
+        flash("Configuration updated successfully. Restart automatically wait a bit may be required for some time.")
         return redirect(url_for("settings"))
 
     # Prepare integration status
@@ -1325,14 +1324,8 @@ def settings():
         is_running = False
         if info["process"] and info["process"].poll() is None:
             is_running = True
-
         integration_status.append(
-            {
-                "id": key,
-                "name": info["name"],
-                "description": info["description"],
-                "running": is_running,
-            }
+            {"id": key, "name": info["name"], "description": info["description"], "running": is_running}
         )
 
     return render_template(
@@ -1341,7 +1334,6 @@ def settings():
         integrations=integration_status,
         active_page="settings",
     )
-
 
 @app.route("/api/integrations/<id>/<action>", methods=["POST"])
 def integration_action(id, action):
@@ -1552,6 +1544,8 @@ def api_health_mobile():
 
 def run_ui(port=5000):
     from waitress import serve
-
+    # DEBUG: On
+    app.config["TEMPLATES_AUTO_RELOAD"] = True
+    app.jinja_env.auto_reload = True
     logging.getLogger("waitress").setLevel(logging.INFO)
     serve(app, host="0.0.0.0", port=port)
