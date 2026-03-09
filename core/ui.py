@@ -31,7 +31,6 @@ from core.core.manager import EMMU_MANAGER
 from integrations import INTEGRATIONS
 from utils.issues_template import load_issue_templates
 
-
 # Define paths relative to project root
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
@@ -1558,6 +1557,47 @@ def api_health_mobile():
         )
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
+
+
+def _safe_filename(name) -> str:
+    import re as _re
+    if not name:
+        return "file"
+    base, ext = os.path.splitext(name)
+    base = _re.sub(r"[^\w\-.]", "_", base).strip("._") or "file"
+    ext  = _re.sub(r"[^\w.]", "", ext)[:16]
+    return base + ext
+
+
+@app.route("/api/upload", methods=["POST"])
+def upload_file():
+    if "file" not in request.files:
+        return jsonify(ok=False, error="No file field in request."), 400
+
+    f = request.files["file"]
+
+    if not f or f.filename == "":
+        return jsonify(ok=False, error="Empty filename."), 400
+
+    # Save to WORKSPACE_DIR/attachments/
+    attachments_dir = os.path.join(Config.WORKSPACE_DIR, "attachments")
+    os.makedirs(attachments_dir, exist_ok=True)
+
+    safe_name  = _safe_filename(f.filename)
+    final_name = f"{int(time.time() * 1000)}_{safe_name}"
+    dest_path  = os.path.join(attachments_dir, final_name)
+
+    try:
+        f.save(dest_path)
+    except OSError as exc:
+        return jsonify(ok=False, error=f"Could not save file: {exc}"), 500
+
+    return jsonify(
+        ok=True,
+        path=os.path.abspath(dest_path),
+        filename=final_name,
+        original_filename=f.filename,
+    ), 200
 
 
 def run_ui(port=5000):
