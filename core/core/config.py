@@ -11,6 +11,7 @@ class Config:
     PUSHOVER_TOKEN = os.getenv("PUSHOVER_TOKEN")
     PUSHOVER_USER = os.getenv("PUSHOVER_USER")
 
+
     # Server configuration
     LISTEN_PORT = int(os.getenv("LISTEN_PORT", 8765))
     DEBUG_LLM = os.getenv("CAI_DEBUG_LLM", "true").lower() == "true"
@@ -55,6 +56,10 @@ class Config:
 
     # UI Password
     UI_PASSWORD = os.getenv("EMMU_UI_PASSWORD", "shulkiwsec")
+
+    #  GitHub Repo for Issues and PRs
+    GITHUB_OWNER = "ShulkwiSEC"
+    GITHUB_REPO = "emmu"
 
     # Bug Bounty Platforms
     HACKERONE_USERNAME = os.getenv("HACKERONE_USERNAME")

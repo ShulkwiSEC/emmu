@@ -7,6 +7,10 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta
+import base64
+from urllib.parse import quote
+import yaml
+
 
 import psutil
 import requests
@@ -24,7 +28,8 @@ from core.bugbounty.mobile import MOBILE_PIPELINE
 from core.bugbounty.mobile.patterns import CATEGORIES
 from core.core.missions import MISSION_MANAGER
 from core.core.manager import EMMU_MANAGER
-from integrations import INTEGRATIONS  
+from integrations import INTEGRATIONS
+from utils.issues_template import load_issue_templates
 
 
 # Define paths relative to project root
@@ -1333,6 +1338,19 @@ def settings():
         env=env_data,
         integrations=integration_status,
         active_page="settings",
+    )
+
+
+
+@app.route("/feedback")
+def feedback():
+    templates = load_issue_templates()
+
+    return render_template(
+        "ui/feedback.html",
+        templates=templates,
+        github_owner=Config.GITHUB_OWNER,
+        github_repo=Config.GITHUB_REPO
     )
 
 @app.route("/api/integrations/<id>/<action>", methods=["POST"])

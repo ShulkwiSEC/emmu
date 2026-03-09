@@ -1,0 +1,48 @@
+name: Integration Request
+description: Request support for a new platform or service integration
+title: "[Integration]: "
+labels: ["integration", "enhancement"]
+
+body:
+
+  - type: dropdown
+    id: integration_type
+    attributes:
+      label: Integration Type
+      description: What kind of integration is this?
+      options:
+        - Bug Bounty Platform
+        - Security API
+        - OSINT Source
+        - Notification Service
+        - AI Model / LLM
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: service_name
+    attributes:
+      label: Service Name
+      description: Name of the platform/service
+      placeholder: e.g. Bugcrowd
+    validations:
+      required: true
+
+  - type: input
+    id: api_docs
+    attributes:
+      label: API Documentation
+      description: Link to official API docs
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use Case
+      description: How should Emmu use this integration?
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional Information
+      description: Any extra details, screenshots, or examples
