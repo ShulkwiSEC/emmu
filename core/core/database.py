@@ -103,6 +103,9 @@ class Subdomain(Base):
     target_id = Column(String(36), ForeignKey("targets.id"))
     domain = Column(String(255))
     source = Column(String(100), nullable=True)
+    title = Column(String(500), nullable=True)
+    is_live = Column(Integer, default=0) # 0=Off, 1=On
+    is_lfi = Column(Integer, default=0) # 0=Not Vuln, 1=Vulnerable
     timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
     target = relationship("Target", back_populates="subdomains")
@@ -276,6 +279,22 @@ def init_db():
             pass
         try:
             con.execute(text("ALTER TABLE missions ADD COLUMN is_enabled INTEGER DEFAULT 1"))
+            con.commit()
+        except Exception:
+            pass
+        # Subdomain table migrations
+        try:
+            con.execute(text("ALTER TABLE subdomains ADD COLUMN title TEXT"))
+            con.commit()
+        except Exception:
+            pass
+        try:
+            con.execute(text("ALTER TABLE subdomains ADD COLUMN is_live INTEGER DEFAULT 0"))
+            con.commit()
+        except Exception:
+            pass
+        try:
+            con.execute(text("ALTER TABLE subdomains ADD COLUMN is_lfi INTEGER DEFAULT 0"))
             con.commit()
         except Exception:
             pass

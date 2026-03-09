@@ -19,14 +19,22 @@
     display: flex;
     flex-direction: column;
     gap: 1rem;
+    min-height: 90vh;
+    overflow-y: auto;
   }
-
   .sidebar-section {
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    overflow: hidden;
     backdrop-filter: blur(16px);
+  }
+  .sidebar-section:first-child {
+    max-height: 100vh;
+    overflow-y: auto;
+  }
+  
+  .emmu-sidebar::-webkit-scrollbar {
+    width: 6px;
   }
 
   .sidebar-label {
@@ -93,13 +101,16 @@
   .mini-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
 
   /* ── Main ──────────────────────────────────────────────── */
-  .emmu-main { display: flex; flex-direction: column; gap: 1rem; }
+  .emmu-main { display: flex; flex-direction: column; gap: 1rem; max-width: 60vw;}
 
   .glass-card {
     background: var(--card-bg);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     backdrop-filter: blur(16px);
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
   }
 
   /* ── Header ────────────────────────────────────────────── */
@@ -445,6 +456,26 @@
     margin: 1px;
     border: 1px solid rgba(255,255,255,0.06);
   }
+
+  .title-scroll {
+    max-width: 200px;
+    overflow-x: auto;
+    white-space: nowrap;
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+  }
+  .title-scroll::-webkit-scrollbar { height: 2px; }
+
+  .lfi-badge {
+    font-size: 0.55rem;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    font-family: 'Space Mono', monospace;
+  }
+  .lfi-vuln { background: rgba(239,68,68,0.15); color: var(--danger-color); border: 1px solid rgba(239,68,68,0.2); }
+  .lfi-safe { background: rgba(16,185,129,0.1); color: var(--success-color); opacity: 0.5; }
 
   /* ── Endpoints / Parameters / simple lists ──────────────── */
   .mono-list-item {
@@ -794,6 +825,8 @@
         <select class="sort-select" data-pane="infrastructure" onchange="updatePaneView('infrastructure')">
           <option value="value">A–Z</option>
           <option value="newest">Newest</option>
+          <option value="live">Live Status</option>
+          <option value="lfi">LFI Vulnerability</option>
         </select>
       </div>
       <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
@@ -801,6 +834,9 @@
           <thead>
             <tr>
               <th>Domain</th>
+              <th>Title</th>
+              <th>Live</th>
+              <th>LFI</th>
               <th>IP Addresses</th>
               <th>Technologies</th>
             </tr>
@@ -1062,6 +1098,14 @@
         const m = { critical:4, high:3, medium:2, low:1, info:0 };
         return (m[b.severity||'info']||0) - (m[a.severity||'info']||0);
       }
+      if (state.sort === 'live') {
+        const al = a.is_live || (window.live_subdomains || []).includes(a.domain || a.value);
+        const bl = b.is_live || (window.live_subdomains || []).includes(b.domain || b.value);
+        return (bl ? 1 : 0) - (al ? 1 : 0);
+      }
+      if (state.sort === 'lfi') {
+        return (b.is_lfi ? 1 : 0) - (a.is_lfi ? 1 : 0);
+      }
       const av = (a.value||a.name||a.route||'').toLowerCase();
       const bv = (b.value||b.name||b.route||'').toLowerCase();
       return av < bv ? -1 : av > bv ? 1 : 0;
@@ -1125,15 +1169,20 @@
 
     // Infrastructure
     if (paneId === 'infrastructure') {
-      const sub  = typeof item === 'string' ? item : (item.domain || item.value || '?');
+      const sub  = item.domain || item.value || '?';
       const info = (window.subdomain_info || {})[sub] || { techs:[], ips:[], ports:[] };
-      const live = (window.live_subdomains || []).includes(sub);
-      const ips  = (info.ips || []).map(ip => `<span class="ip-tag">${ip}</span>`).join('');
-      const techs= (info.techs||[]).slice(0,4).map(t => `<span class="tech-tag">${t}</span>`).join('');
+      const live = item.is_live || (window.live_subdomains || []).includes(sub);
+      const title = item.title || '—';
+      const lfi   = item.is_lfi;
+      const ips  = (info.ips || []).map(ip => `<span class=\"ip-tag\">${ip}</span>`).join('');
+      const techs= (info.techs||[]).slice(0,4).map(t => `<span class=\"tech-tag\">${t}</span>`).join('');
       return `<tr>
-        <td><div class="domain-cell"><span class="${live?'live-dot':'live-dot dead-dot'}"></span>${sub}</div></td>
-        <td>${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</td>
-        <td>${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</td>
+        <td><div class=\"domain-cell\"><span class=\"${live?'live-dot':'live-dot dead-dot'}\"></span>${sub}</div></td>
+        <td><div class=\"title-scroll\">${title}</div></td>
+        <td><span class=\"badge-pip\" style=\"background:${live?'var(--success-color)':'#ef4444'}\"></span> <span style=\"color:${live?'var(--success-color)':'#ef4444'}; font-weight:800;\">${live?'ON':'OFF'}</span></td>
+        <td><span class=\"lfi-badge ${lfi?'lfi-vuln':'lfi-safe'}\">${lfi?'VULNERABLE':'SAFE'}</span></td>
+        <td>${ips || '<span style=\"color:var(--text-secondary);font-size:0.65rem;\">—</span>'}</td>
+        <td>${techs || '<span style=\"color:var(--text-secondary);font-size:0.65rem;\">—</span>'}</td>
       </tr>`;
     }
 

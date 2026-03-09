@@ -681,7 +681,11 @@ def target_detail(target_id):
                 host, val = t_entry.split("|", 1)
                 if host == sub_str:
                     subdomain_info[sub_str]["techs"].append(val)
-            # If no pipe, it might be a global tech, we can keep it as is or ignore here
+            else:
+                # Fallback: if the technology string contains the subdomain name,
+                # or if it's a general tech and this is the root domain
+                if sub_str in t_entry or (sub_str == target.get("domain")):
+                    subdomain_info[sub_str]["techs"].append(t_entry)
 
         # 2. Map IPs (stored as "host|ip" or just "ip")
         for ip_entry in target.get("ips") or []:

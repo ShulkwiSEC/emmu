@@ -121,7 +121,13 @@ class TargetManager:
 
         # Load subdomains
         for s in t.subdomains:
-            res["subdomains"].append(s.domain)
+            res["subdomains"].append({
+                "domain": s.domain,
+                "title": s.title,
+                "is_live": bool(s.is_live),
+                "is_lfi": bool(s.is_lfi),
+                "source": s.source
+            })
 
         # Load SecurityData
         if t.security_data:
@@ -428,7 +434,7 @@ class TargetManager:
         finally:
             session.close()
 
-    def add_subdomain(self, target_id: str, subdomain: str):
+    def add_subdomain(self, target_id: str, subdomain: str, title: str = None, is_live: bool = False, is_lfi: bool = False, source: str = None):
         session = SessionLocal()
         try:
             exists = (
@@ -438,7 +444,14 @@ class TargetManager:
             )
 
             if not exists:
-                s = Subdomain(target_id=target_id, domain=subdomain)
+                s = Subdomain(
+                    target_id=target_id, 
+                    domain=subdomain, 
+                    title=title, 
+                    is_live=1 if is_live else 0,
+                    is_lfi=1 if is_lfi else 0,
+                    source=source
+                )
                 session.add(s)
 
                 t = session.query(Target).filter(Target.id == target_id).first()
@@ -448,6 +461,24 @@ class TargetManager:
                     v["subdomains"] = v.get("subdomains", 0) + 1
                     t.v = v
 
+                session.commit()
+            else:
+                # Update existing if new info is provided
+                if title: exists.title = title
+                if is_live: exists.is_live = 1
+                if is_lfi: exists.is_lfi = 1
+                session.commit()
+        finally:
+            session.close()
+
+    def update_subdomain(self, target_id: str, subdomain: str, **kwargs):
+        session = SessionLocal()
+        try:
+            s = session.query(Subdomain).filter(Subdomain.target_id == target_id, Subdomain.domain == subdomain).first()
+            if s:
+                if 'title' in kwargs: s.title = kwargs['title']
+                if 'is_live' in kwargs: s.is_live = 1 if kwargs['is_live'] else 0
+                if 'is_lfi' in kwargs: s.is_lfi = 1 if kwargs['is_lfi'] else 0
                 session.commit()
         finally:
             session.close()

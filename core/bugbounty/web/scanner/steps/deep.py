@@ -48,24 +48,47 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     return ["kali", "run", cmd_str]
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 600) -> str:
-    def _sync():
-        try:
-            env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-            if sys.platform != "win32":
-                env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+    """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
+    # Force pause check before starting
+    while tm.is_paused(ctx.target_id):
+        await asyncio.sleep(2.0)
 
-            if tm: tm.append_log(ctx.target_id, f"[$] {' '.join(shlex.quote(str(p)) for p in cmd)}")
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ctx.workspace, text=True, bufsize=1, env=env)
-            out = []
-            for line in proc.stdout:
-                c = ToolOutputSanitizer.clean(line)
-                if c: out.append(c)
-            proc.wait()
-            return "\n".join(out)
-        except Exception as e:
-            if tm: tm.append_log(ctx.target_id, f"[!] subprocess error: {e}")
+    if tm:
+        cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
+        tm.append_log(ctx.target_id, f"[$] {cmd_str}")
+
+    env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+    if sys.platform != "win32":
+        env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=env,
+            cwd=ctx.workspace
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            output = stdout.decode()
+            return "\n".join(ToolOutputSanitizer.clean(l) for l in output.splitlines() if ToolOutputSanitizer.clean(l))
+        except asyncio.CancelledError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            raise
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
             return ""
-    return await asyncio.wait_for(asyncio.to_thread(_sync), timeout=timeout)
+    except Exception as e:
+        if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
+        return ""
 
 async def _run_ai_task(specialist_key: str, task: str, context_data: Any = None) -> str:
     """Helper to run a task via Emmu Orchestrator."""
@@ -137,7 +160,8 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                         
                         # Check for sensitive headers
                         if "Server" in r.headers:
-                            tm.add_technology(ctx.target_id, f"Server: {r.headers['Server']}")
+                            host = urlparse(url).netloc
+                            tm.add_technology(ctx.target_id, f"{host}|Server: {r.headers['Server']}")
                             
                         if r.status in [200, 403, 404, 500]:
                             text = await r.text(errors="replace")
@@ -250,6 +274,35 @@ async def step_js_analysis(ctx: ScanContext, batch: List[str], tm) -> None:
                                     tm.add_js_finding(ctx.target_id, f"AI Analysis of {url}: {ai_report[:200]}")
             except: pass
     await asyncio.gather(*[_analyze(u) for u in interesting[:30]])
+
+@register_step("lfi_probe")
+async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
+    """Probes subdomains for LFI vulnerabilities."""
+    # Extract unique hosts from batch
+    hosts = list(set(urlparse(u).netloc for u in batch if u.startswith("http")))
+    if not hosts: return
+
+    LFI_PAYLOADS = [
+        "/../../../../etc/passwd",
+        "/../../../../../../../../etc/passwd",
+        "/..%2f..%2f..%2f..%2fetc/passwd"
+    ]
+    
+    sem = asyncio.Semaphore(15)
+    async def _check(host):
+        async with sem:
+            for payload in LFI_PAYLOADS:
+                # We use curl via kali run to match the user's request for --path-as-is
+                target_url = f"http://{host}{payload}"
+                cmd = _build_cmd(["curl", "-k", "--path-as-is", target_url, "-L", "-s"], ctx)
+                output = await _run(cmd, ctx, tm, timeout=30)
+                
+                if "root:x:0:0:root" in output:
+                    tm.add_finding(ctx.target_id, "critical", "Local File Inclusion (LFI)", f"LFI vulnerability confirmed on {host} via {payload}")
+                    tm.update_subdomain(ctx.target_id, host, is_lfi=True)
+                    break # Stop if one payload works
+    
+    await asyncio.gather(*[_check(h) for h in hosts])
 
 @register_step("ai_vulnerability_probe")
 async def step_ai_vulnerability_probe(ctx: ScanContext, batch: List[str], tm) -> None:

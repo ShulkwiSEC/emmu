@@ -38,30 +38,47 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     return ["kali", "run", cmd_str]
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
-    def _sync():
+    """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
+    # Force pause check before starting
+    while tm.is_paused(ctx.target_id):
+        await asyncio.sleep(2.0)
+
+    if tm:
+        cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
+        tm.append_log(ctx.target_id, f"[$] {cmd_str}")
+
+    env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+    if sys.platform != "win32":
+        env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=env,
+            cwd=ctx.workspace
+        )
         try:
-            env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-            # Add Go Bin Path to environment for Linux
-            if sys.platform != "win32":
-                env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
-
-            if tm:
-                cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
-                tm.append_log(ctx.target_id, f"[$] {cmd_str}")
-
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=ctx.workspace, text=True, bufsize=1, env=env)
-            lines = []
-            for line in proc.stdout:
-                clean = ToolOutputSanitizer.clean(line)
-                if clean: lines.append(clean)
-            proc.wait()
-            output = "\n".join(lines)
-            return output
-        except Exception as e:
-            if tm: tm.append_log(ctx.target_id, f"[!] subprocess error: {e}")
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            output = stdout.decode()
+            return "\n".join(ToolOutputSanitizer.clean(l) for l in output.splitlines() if ToolOutputSanitizer.clean(l))
+        except asyncio.CancelledError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            raise
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
             return ""
-
-    return await asyncio.wait_for(asyncio.to_thread(_sync), timeout=timeout)
+    except Exception as e:
+        if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
+        return ""
 
 def _write_batch(path: str, items: List[str]) -> None:
     with open(path, "w") as f:
@@ -86,13 +103,21 @@ async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech
         try:
             data = json.loads(line)
             url = data.get("url")
+            input_domain = data.get("input")
+            title = data.get("title", "")
+            
             if url:
                 await add_ep(url, "httpx")
                 found_count += 1
+                
+                # Update subdomain info in DB
+                if input_domain:
+                    tm.update_subdomain(ctx.target_id, input_domain, title=title, is_live=True)
+
                 if data.get("host"):
-                    tm.add_ip(ctx.target_id, f"{data.get('input')}|{data.get('host')}")
+                    tm.add_ip(ctx.target_id, f"{input_domain}|{data.get('host')}")
                 for t in data.get("tech", []):
-                    tm.add_technology(ctx.target_id, f"{data.get('input')}|{t}")
+                    tm.add_technology(ctx.target_id, f"{input_domain}|{t}")
         except: continue
     
     tm.append_log(ctx.target_id, f"    [httpx] Discovered {found_count} live endpoints")
@@ -171,7 +196,9 @@ async def batch_naabu_ports(ctx: ScanContext, batch: List[str], add_port, tm) ->
     cmd = _build_cmd(["naabu", "-l", ctx.wsl_path(batch_file), "-top-ports", "100", "-silent"], ctx)
     output = await _run(cmd, ctx, tm, timeout=300)
     for line in output.splitlines():
-        if ":" in line: tm.add_port(ctx.target_id, line.strip())
+        if ":" in line:
+            # naabu output is usually host:port
+            tm.add_port(ctx.target_id, line.strip())
     if os.path.exists(batch_file): os.unlink(batch_file)
 
 async def batch_shodan(ctx: ScanContext, batch: List[str], add_ip, tm) -> None:
@@ -179,11 +206,15 @@ async def batch_shodan(ctx: ScanContext, batch: List[str], add_ip, tm) -> None:
     if not key: return
     async with aiohttp.ClientSession() as s:
         try:
+            # Check domain info
             async with s.get(f"https://api.shodan.io/dns/domain/{ctx.domain}", params={"key": key}, timeout=TIMEOUT) as resp:
                 data = await resp.json(content_type=None)
                 for r in data.get("data", []):
+                    sub = r.get("subdomain", "")
                     ip = r.get("value", "")
-                    if ip and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip): await add_ip(ip)
+                    if ip and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip):
+                        full_host = f"{sub}.{ctx.domain}" if sub else ctx.domain
+                        await add_ip(f"{full_host}|{ip}")
         except Exception: pass
 
 async def batch_cloud_enum(ctx: ScanContext, batch: List[str], tm) -> None:

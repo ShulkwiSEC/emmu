@@ -55,7 +55,7 @@ class ReconPipeline:
     PHASES = [
         ("Passive Recon", passive_steps.ALL_STEPS),
         ("Active Discovery", active_steps.ALL_STEPS),
-        ("Endpoint Recon & Analysis", deep_steps.ALL_STEPS),
+        ("Endpoint Recon & Analysis", deep_steps.ALL_STEPS + ["lfi_probe"]),
     ]
 
     def __init__(self):
@@ -106,6 +106,14 @@ class ReconPipeline:
         asyncio.run_coroutine_threadsafe(
             self._manual_step(target_id, step_name), self._loop
         )
+
+    # ── Helpers ───────────────────────────────────────────────────────────────
+
+    async def _check_paused(self, target_id: str) -> None:
+        """Helper to block execution if the target is paused."""
+        from core.bugbounty.targets import TARGET_MANAGER as tm
+        while tm.is_paused(target_id):
+            await asyncio.sleep(2.0)
 
     # ── Core runner ───────────────────────────────────────────────────────────
 
@@ -213,6 +221,7 @@ class ReconPipeline:
             tm.append_log(ctx.target_id, f"  [+] {name}")
 
             async def _run_step(n=name, f=fn):
+                await self._check_paused(ctx.target_id)
                 if tm.is_step_skipped(ctx.target_id, n):
                     tm.append_log(ctx.target_id, f"  [⏩] {n} skipped by user request")
                     on_step_done(n, "Passive Recon")
@@ -271,6 +280,7 @@ class ReconPipeline:
 
             # 1. URL Discovery Tools (Sequential for clear status/order)
             for name in ["katana_spider", "gospider", "httpx_probe"]:
+                await self._check_paused(ctx.target_id)
                 if ctx.is_enabled(name):
                     if tm.is_step_skipped(ctx.target_id, name):
                         tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
@@ -356,6 +366,7 @@ class ReconPipeline:
 
             # Dynamically execute all registered steps in Phase 3
             for name, func in deep_steps.STEP_REGISTRY.items():
+                await self._check_paused(ctx.target_id)
                 if ctx.is_enabled(name):
                     if tm.is_step_skipped(ctx.target_id, name):
                         tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
@@ -439,6 +450,8 @@ class ReconPipeline:
                     await active_steps.batch_js_discovery(ctx, subdomains, tm)
                 elif step_name == "param_extract":
                     await active_steps.batch_param_extract(ctx, subdomains, tm)
+                elif step_name == "lfi_probe":
+                    await deep_steps.step_lfi_probe(ctx, subdomains, tm)
 
             elif step_name in deep_steps.ALL_STEPS:
                 endpoints = tm.get_endpoints(target_id)
