@@ -238,6 +238,11 @@ def init_db():
         except Exception:
             pass
         try:
+            con.execute(text("ALTER TABLE security_data ADD COLUMN shodan_intel JSON DEFAULT '[]'"))
+            con.commit()
+        except Exception:
+            pass
+        try:
             con.execute(text("ALTER TABLE security_data ADD COLUMN mobile_findings JSON DEFAULT '{}'"))
             con.commit()
         except Exception:

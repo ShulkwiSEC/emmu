@@ -143,6 +143,7 @@ class TargetManager:
             res["js_assets"] = t.security_data.assets or []  # Alias for UI
             res["js_findings"] = t.security_data.js_findings or []
             res["hunter_logs"] = t.security_data.hunter_logs or []
+            res["shodan_intel"] = t.security_data.shodan_intel or []
             res["mobile_findings"] = t.security_data.mobile_findings or {}
             res["ports"] = t.security_data.ports or []
             res["mobile_findings"] = t.security_data.mobile_findings or {} if t.security_data else {}
@@ -810,6 +811,36 @@ class TargetManager:
                         t.version += 1
                         v = dict(t.v or {})
                         v["js_findings"] = v.get("js_findings", 0) + 1
+                        t.v = v
+                    session.commit()
+        finally:
+            session.close()
+
+    def add_shodan_intel(self, target_id: str, intel_item: Dict):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if sd:
+                intel = list(sd.shodan_intel or [])
+                # Avoid duplicates by dork and ip
+                is_duplicate = any(
+                    i.get("dork") == intel_item.get("dork") and i.get("ip") == intel_item.get("ip") 
+                    for i in intel
+                )
+                if not is_duplicate:
+                    intel.append(intel_item)
+                    sd.shodan_intel = intel
+                    flag_modified(sd, "shodan_intel")
+
+                    t = session.query(Target).filter(Target.id == target_id).first()
+                    if t:
+                        t.version += 1
+                        v = dict(t.v or {})
+                        v["shodan"] = v.get("shodan", 0) + 1
                         t.v = v
                     session.commit()
         finally:

@@ -16,6 +16,7 @@ import json
 import tempfile
 from typing import List
 from urllib.parse import urlparse
+import time
 
 import aiohttp
 
@@ -274,12 +275,149 @@ async def batch_shodan(ctx: ScanContext, batch: List[str], add_ip, tm) -> None:
                     ip = r.get("value", "")
                     if ip and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip):
                         full_host = f"{sub}.{ctx.domain}" if sub else ctx.domain
-                        await add_ip(f"{full_host}|{ip}")
+                        add_ip(f"{full_host}|{ip}")
         except Exception: pass
 
 async def batch_cloud_enum(ctx: ScanContext, batch: List[str], tm) -> None:
     cmd = _build_cmd(["cloud_enum", "-k", ctx.domain, "-t", "20", "-qs"], ctx)
     await _run(cmd, ctx, tm, timeout=300)
 
+async def shodan_dorks_intelligence(ctx: ScanContext, tm) -> None:
+    """Register target domain and its subdomains with the global Shodan batcher for optimized dorking."""
+    from core.bugbounty.web.scanner.pipeline import ReconPipeline
+    
+    # Get all subdomains found so far to maximize dork coverage
+    subdomains = tm.get_subdomains(ctx.target_id)
+    domains_to_check = list(set([ctx.domain] + subdomains))
+    
+    if hasattr(ReconPipeline, "_instance") and ReconPipeline._instance:
+        tm.append_log(ctx.target_id, f"[*] Shodan Intelligence: Registering {len(domains_to_check)} domains/subs for batched dorking...")
+        for domain in domains_to_check:
+            await ReconPipeline._instance._shodan_batcher.add_target(domain, ctx.target_id)
+    else:
+        tm.append_log(ctx.target_id, "[!] Shodan Intelligence: ReconPipeline instance not found, running standalone.")
+        await shodan_dorks_intelligence_batched(domains_to_check, {d: ctx.target_id for d in domains_to_check})
+
+async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict[str, str]) -> None:
+    """Optimized Shodan Recon — Queries multiple domains at once with ultra-verbose logging."""
+    import yaml
+    from core.bugbounty.targets import TARGET_MANAGER as tm
+    
+    key = Config.SHODAN_API_KEY
+    # Log to all affected targets
+    def log_all(msg):
+        # Unique target IDs to avoid duplicate logs in mult-domain batches for same target
+        tids = set(domain_map.values())
+        for tid in tids:
+            tm.append_log(tid, msg)
+
+    if not key:
+        log_all("[!] Shodan Intelligence: API Key missing in Config.")
+        return
+
+    db_path = os.path.join("core", "bugbounty", "utils", "shodan_dorks_database.yaml")
+    if not os.path.exists(db_path):
+        log_all(f"[!] Shodan Intelligence: Database YAML not found at {db_path}")
+        return
+
+    try:
+        with open(db_path, 'r') as f:
+            database = yaml.safe_load(f)
+    except Exception as e:
+        log_all(f"[!] Shodan Intelligence: Error loading YAML: {e}")
+        return
+
+    joined_domains = ",".join(domains)
+    log_all(f"\n═══ 📡 SHODAN INTELLIGENCE — Multi-Domain Batch ({len(domains)} targets) ═══")
+    
+    async with aiohttp.ClientSession() as session:
+        for category, dorks in database.items():
+            if not isinstance(dorks, list): continue
+            
+            for item in dorks:
+                dork = item.get("dork")
+                if not dork: continue
+                
+                # OPTIMIZED: hostname:d1,d2,d3...
+                query = f"hostname:{joined_domains} {dork}"
+                log_all(f"  [$] Shodan API Call: {query}")
+                
+                try:
+                    params = {"key": key, "query": query}
+                    async with session.get("https://api.shodan.io/shodan/host/search", params=params, timeout=TIMEOUT) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            matches = data.get("matches", [])
+                            total = data.get("total", 0)
+                            
+                            if total > 0:
+                                log_all(f"      [+] Found {total} matches for dork across batch.")
+                            
+                            for m in matches:
+                                ip = m.get("ip_str")
+                                port = m.get("port")
+                                hostnames = m.get("hostnames", []) or []
+                                
+                                # Match back to target
+                                target_id = None
+                                matched_domain = None
+                                
+                                for h in hostnames:
+                                    h_lower = h.lower()
+                                    for d in domains:
+                                        if d in h_lower:
+                                            matched_domain = d
+                                            target_id = domain_map[d]
+                                            break
+                                    if target_id: break
+                                
+                                if not target_id:
+                                    # Attempt reverse domain matching
+                                    for d in domains:
+                                        if any(d in hn.lower() for hn in hostnames):
+                                            target_id = domain_map[d]
+                                            matched_domain = d
+                                            break
+
+                                if target_id:
+                                    intel_item = {
+                                        "category": category,
+                                        "dork": dork,
+                                        "ip": ip,
+                                        "port": port,
+                                        "hostnames": hostnames,
+                                        "severity": item.get("severity", "Info"),
+                                        "description": item.get("description", ""),
+                                        "hint": item.get("hint", ""),
+                                        "tags": item.get("tags", []),
+                                        "action": item.get("action", "").format(host=hostnames[0] if hostnames else ip, ip=ip),
+                                        "timestamp": time.time()
+                                    }
+                                    tm.append_log(target_id, f"      [✔] Match Mapped to {matched_domain}: {ip}:{port}")
+                                    tm.add_shodan_intel(target_id, intel_item)
+                                    
+                                    if "nuclei" in intel_item["action"] or item.get("severity", "").lower() in ["high", "critical"]:
+                                        tm.add_finding(target_id, item.get("severity", "medium").lower(), 
+                                                     f"Shodan: {item.get('description')}", 
+                                                     f"Target: {hostnames[0] if hostnames else ip}:{port}\nHint: {item.get('hint')}\nAction: {intel_item['action']}")
+                        
+                        elif resp.status == 403:
+                            body = await resp.text()
+                            log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
+                            log_all("      [!] Hint: This filter (hostname:) might require a paid Shodan subscription or the query is too complex.")
+                            return
+                        elif resp.status == 401:
+                            log_all("      [!] Shodan API Error 401 (Unauthorized): Invalid API Key.")
+                            return
+                        elif resp.status == 429:
+                            log_all("      [!] Shodan API Error 429 (Rate Limit): Backing off...")
+                            await asyncio.sleep(10.0)
+                        else:
+                            body = await resp.text()
+                            log_all(f"      [!] Shodan API Error {resp.status}: {body}")
+                except Exception as e:
+                    log_all(f"      [!] Request Exception: {e}")
+                    continue
+
 # ── Registry ──────────────────────────────────────────────────────────────────
-ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract"]
+ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract", "shodan_dorks"]

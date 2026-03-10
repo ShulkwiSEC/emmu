@@ -1,7 +1,3 @@
-# =============================================================================
-# SHODAN RECON INTELLIGENCE DATABASE
-# =============================================================================
-
 info_disclosure:
   - dork: 'http.title:"Index of /" http.html:".pem"'
     severity: "High"

@@ -198,21 +198,23 @@ class AgentFactory:
             )
 
         # 4. Gemini (Experimental)
-        if Config.GEMINI_API_KEY:
-            model = (
-                Config.GEMINI_MODEL
-                if Config.GEMINI_MODEL and Config.GEMINI_MODEL.startswith("gemini/")
-                else f"gemini/{Config.GEMINI_MODEL or 'gemini-pro'}"
-            )
-            agents.append(
-                cls.create_agent(
-                    "gemini-agent",
-                    model,
-                    Config.GEMINI_API_KEY,
-                    Config.GEMINI_BASE_URL,
-                    instructions,
-                    mcp_servers,
-                )
-            )
+        # keep it commented cuz its have problem (its just keep looping and not return any response)
+ 
+        # if Config.GEMINI_API_KEY:
+        #     model = (
+        #         Config.GEMINI_MODEL
+        #         if Config.GEMINI_MODEL and Config.GEMINI_MODEL.startswith("gemini/")
+        #         else f"gemini/{Config.GEMINI_MODEL or 'gemini-pro'}"
+        #     )
+        #     agents.append(
+        #         cls.create_agent(
+        #             "gemini-agent",
+        #             model,
+        #             Config.GEMINI_API_KEY,
+        #             Config.GEMINI_BASE_URL,
+        #             instructions,
+        #             mcp_servers,
+        #         )
+        #     )
 
         return agents

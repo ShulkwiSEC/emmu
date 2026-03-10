@@ -48,6 +48,44 @@ class _ScanState:
         return True
 
 
+# ── Shodan Batcher ────────────────────────────────────────────────────────────
+
+class ShodanGlobalBatcher:
+    """Aggregates domains from all active scans to run Shodan dorks efficiently."""
+    def __init__(self, pipeline: ReconPipeline):
+        self.pipeline = pipeline
+        self.pending_domains: Dict[str, str] = {} # domain -> target_id
+        self._lock = asyncio.Lock()
+        self._running = False
+
+    async def add_target(self, domain: str, target_id: str):
+        async with self._lock:
+            self.pending_domains[domain] = target_id
+            if not self._running:
+                self._running = True
+                asyncio.create_task(self._process_loop())
+
+    async def _process_loop(self):
+        """Wait a bit for more targets, then fire batch queries."""
+        await asyncio.sleep(5.0) # Collection window
+        
+        async with self._lock:
+            batch = dict(self.pending_domains)
+            self.pending_domains = {}
+            self._running = False
+
+        if not batch: return
+        
+        # Split domains into comma-separated strings (Shodan limit is usually ~1000 chars)
+        # We'll do batches of 10 domains for safety and performance
+        domain_list = list(batch.keys())
+        for i in range(0, len(domain_list), 10):
+            sub_batch = domain_list[i:i+10]
+            # Call the optimized dorker
+            from core.bugbounty.web.scanner.steps import active as active_steps
+            # We'll use a dummy context but with the comma-joined domain
+            await active_steps.shodan_dorks_intelligence_batched(sub_batch, batch)
+
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
 
@@ -67,7 +105,8 @@ class ReconPipeline:
         self._active: Dict[str, asyncio.Future] = {}
         self._lock = threading.Lock()
         self._enrich_sem = asyncio.Semaphore(15) # Concurrent instant probes
-        self._process_sem = asyncio.Semaphore(20) # Global subprocess limit (20 tools at once)
+        self._process_sem = asyncio.Semaphore(20) # Global subprocess limit
+        self._shodan_batcher = ShodanGlobalBatcher(self)
         
         # Start Pipeline loop
         t = threading.Thread(
@@ -121,12 +160,19 @@ class ReconPipeline:
             await asyncio.sleep(2.0)
 
     async def _instant_enrich(self, ctx: ScanContext, subdomain: str, tm) -> None:
-        """Background task to immediately scrape and test a new subdomain."""
         async with self._enrich_sem:
             try:
                 # 1. Scrape Title & Live Status
-                await active_steps.batch_httpx_probe(ctx, [subdomain], lambda u, s: None, lambda t: tm.add_technology(ctx.target_id, t), tm)
+                async def _noop_ep(u, s): pass
                 
+                await active_steps.batch_httpx_probe(
+                    ctx, 
+                    [subdomain], 
+                    _noop_ep, 
+                    lambda t: tm.add_technology(ctx.target_id, t), 
+                    tm
+                )
+    
                 # 2. Instant LFI Probe
                 await deep_steps.step_lfi_probe(ctx, [f"http://{subdomain}"], tm)
             except Exception as e:
@@ -350,6 +396,11 @@ class ReconPipeline:
             await active_steps.batch_cloud_enum(ctx, [], tm)
             on_step_done("cloud_enum", "Active Discovery")
 
+        if ctx.is_enabled("shodan_dorks"):
+            tm.update_target_phase(ctx.target_id, "Active Discovery", "shodan_dorks")
+            await active_steps.shodan_dorks_intelligence(ctx, tm)
+            on_step_done("shodan_dorks", "Active Discovery")
+
         while not sentinel_seen:
             try:
                 item = await asyncio.wait_for(state.sub_queue.get(), timeout=5.0)
@@ -483,6 +534,8 @@ class ReconPipeline:
                     await active_steps.batch_js_discovery(ctx, subdomains, tm)
                 elif step_name == "param_extract":
                     await active_steps.batch_param_extract(ctx, subdomains, tm)
+                elif step_name == "shodan_dorks":
+                    await active_steps.shodan_dorks_intelligence(ctx, tm)
                 elif step_name == "lfi_probe":
                     await deep_steps.step_lfi_probe(ctx, subdomains, tm)
 

@@ -685,6 +685,7 @@
       <button onclick="switchTab('secrets')"        id="tab-btn-secrets"        class="nav-link"><span class="nav-icon">🔑</span> Secrets         <span class="nav-badge pink" id="nb-secrets">{{ target.secrets|length }}</span></button>
       <button onclick="switchTab('js_assets')"      id="tab-btn-js_assets"      class="nav-link"><span class="nav-icon">📦</span> JS Assets</button>
       <button onclick="switchTab('js_scan')"        id="tab-btn-js_scan"        class="nav-link"><span class="nav-icon">🧪</span> JS Analysis</button>
+      <button onclick="switchTab('shodan_intel')"   id="tab-btn-shodan_intel"   class="nav-link"><span class="nav-icon">📡</span> Shodan Intel   <span class="nav-badge" id="nb-shodan">{{ target.shodan_intel|length }}</span></button>
       <button onclick="switchTab('api_mapping')"    id="tab-btn-api_mapping"    class="nav-link"><span class="nav-icon">🗺️</span> API Mapper</button>
       <button onclick="switchTab('hunter_insights')"id="tab-btn-hunter_insights"class="nav-link"><span class="nav-icon">🧠</span> Hunter Insights</button>
       <button onclick="switchTab('logs')"           id="tab-btn-logs"           class="nav-link"><span class="nav-icon">📟</span> Logs</button>
@@ -909,6 +910,20 @@
       <div id="pager-js_scan" class="pagination"></div>
     </div>
 
+    <!-- Shodan Intel -->
+    <div id="tab-shodan_intel" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <span style="font-size:0.95rem;">📡</span>
+        <input type="text" placeholder="Filter shodan results..." class="search-input filter-input" data-pane="shodan_intel" oninput="updatePaneView('shodan_intel')">
+        <select class="sort-select" data-pane="shodan_intel" onchange="updatePaneView('shodan_intel')">
+          <option value="severity">Severity</option>
+          <option value="newest">Newest</option>
+        </select>
+      </div>
+      <div id="list-shodan_intel" style="margin-top:0.75rem;"></div>
+      <div id="pager-shodan_intel" class="pagination"></div>
+    </div>
+
     <!-- API Mapper -->
     <div id="tab-api_mapping" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
@@ -971,8 +986,8 @@
   let paneState  = {};
   const PAGE_SIZE = 15;
 
-  const ALL_TABS = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','api_mapping','hunter_insights','logs'];
-  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','api_mapping','hunter_insights'];
+  const ALL_TABS = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights','logs'];
+  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights'];
 
   // ── Tab switching ──────────────────────────────────────
   function switchTab(name) {
@@ -1022,6 +1037,7 @@
       window.all_js_findings  = t.js_findings  || [];
       window.all_api_routes   = t.api_routes   || {};
       window.all_hunter_logs  = t.hunter_logs  || [];
+      window.all_shodan_intel = t.shodan_intel || [];
       window.subdomain_info   = {{ subdomain_info | tojson }};
       window.live_subdomains  = {{ live_subdomains | list | tojson }};
 
@@ -1079,6 +1095,7 @@
     else if (paneId === 'secrets')    items = window.all_secrets     || [];
     else if (paneId === 'js_assets')  items = window.all_js_assets   || [];
     else if (paneId === 'js_scan')    items = window.all_js_findings || [];
+    else if (paneId === 'shodan_intel') items = window.all_shodan_intel || [];
     else if (paneId === 'api_mapping') {
       Object.entries(window.all_api_routes || {}).forEach(([src,routes]) => {
         routes.forEach(r => items.push({ source: src, route: r, value: r }));
@@ -1265,6 +1282,29 @@
           <span class="insight-time">${time}</span>
         </div>
         <div class="insight-msg">${item.message || ''}</div>
+      </div>`;
+    }
+
+    // Shodan Intel
+    if (paneId === 'shodan_intel') {
+      const sev = (item.severity || 'info').toLowerCase();
+      const sevCl = (sev==='critical'||sev==='high') ? 'sev-high-badge' : (sev==='medium' ? 'sev-medium-badge' : 'sev-info-badge');
+      return `<div class="finding-card sev-${sev}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
+          <div style="font-family:'Space Mono',monospace; font-size:0.8rem; font-weight:800; color:white;">📡 ${item.ip}:${item.port}</div>
+          <span class="sev-badge ${sevCl}">${sev.toUpperCase()}</span>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-secondary); margin-bottom:0.5rem;">
+          <strong style="color:var(--primary-color);">Dork:</strong> <code>${item.dork}</code>
+        </div>
+        <div style="font-size:0.78rem; color:white; font-weight:600;">${item.description}</div>
+        <div class="finding-desc">
+          <div style="margin-bottom:0.4rem;"><strong style="color:var(--warning-color);">Hint:</strong> ${item.hint}</div>
+          <div><strong style="color:var(--success-color);">Suggested Action:</strong> <code>${item.action || 'Manual Review'}</code></div>
+        </div>
+        <div style="margin-top:0.5rem; display:flex; gap:0.4rem; flex-wrap:wrap;">
+          ${(item.tags || []).map(t => `<span class="tech-tag">${t}</span>`).join('')}
+        </div>
       </div>`;
     }
 

@@ -19,6 +19,7 @@
 {% set total_subs = targets|map(attribute='subdomains')|map('length')|sum %}
 {% set total_secrets = targets|map(attribute='secrets')|map('length')|sum %}
 {% set total_js_findings = targets|map(attribute='js_findings')|map('length')|sum %}
+{% set total_shodan = targets|map(attribute='shodan_intel')|map('length')|sum %}
 {% set total_params = targets|map(attribute='parameters')|map('length')|sum %}
 {% set total_eps = targets|map(attribute='endpoints')|map('length')|sum %}
 {% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
@@ -73,6 +74,11 @@
         <div id="stat-total-js" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ total_js_findings }}</div>
         <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
             JS Finds</div>
+    </div>
+    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
+        <div id="stat-total-shodan" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#a78bfa;">{{ total_shodan }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
+            Shodan</div>
     </div>
 </div>
 
@@ -182,6 +188,13 @@
                 <div
                     style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
                     js findings</div>
+            </div>
+            
+            <div style="text-align:center;">
+                <div class="count-shodan" style="font-size:1.1rem; font-weight:700; color:#a78bfa;">{{ t.shodan_intel|length }}</div>
+                <div
+                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
+                    shodan</div>
             </div>
             
             <div style="text-align:center;">
