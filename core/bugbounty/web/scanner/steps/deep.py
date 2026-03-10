@@ -49,46 +49,57 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 600) -> str:
     """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
+    from core.bugbounty.web.scanner.pipeline import ReconPipeline
+    
     # Force pause check before starting
     while tm.is_paused(ctx.target_id):
         await asyncio.sleep(2.0)
+
+    # Use global subprocess semaphore if available to prevent system exhaustion
+    sem_cm = ReconPipeline._instance._process_sem if hasattr(ReconPipeline, "_instance") else None
 
     if tm:
         cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
         tm.append_log(ctx.target_id, f"[$] {cmd_str}")
 
-    env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-    if sys.platform != "win32":
-        env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+    async def _execute():
+        env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+        if sys.platform != "win32":
+            env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
 
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=env,
-            cwd=ctx.workspace
-        )
         try:
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            output = stdout.decode()
-            return "\n".join(ToolOutputSanitizer.clean(l) for l in output.splitlines() if ToolOutputSanitizer.clean(l))
-        except asyncio.CancelledError:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=env,
+                cwd=ctx.workspace
+            )
             try:
-                proc.kill()
-                await proc.wait()
-            except: pass
-            raise
-        except asyncio.TimeoutError:
-            try:
-                proc.kill()
-                await proc.wait()
-            except: pass
-            if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+                return stdout.decode(errors="ignore")
+            except asyncio.CancelledError:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except: pass
+                raise
+            except asyncio.TimeoutError:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except: pass
+                if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
+                return ""
+        except Exception as e:
+            if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
             return ""
-    except Exception as e:
-        if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
-        return ""
+
+    if sem_cm:
+        async with sem_cm:
+            return await _execute()
+    else:
+        return await _execute()
 
 async def _run_ai_task(specialist_key: str, task: str, context_data: Any = None) -> str:
     """Helper to run a task via Emmu Orchestrator."""

@@ -24,8 +24,8 @@ from core.bugbounty.web.scanner.steps import passive as passive_steps
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 10
-STEP_TIMEOUT = 200
+BATCH_SIZE = 25
+STEP_TIMEOUT = 300
 _WORKSPACE_BASE = os.path.join(os.getcwd(), "workspace", "targets")
 
 
@@ -52,6 +52,8 @@ class _ScanState:
 
 
 class ReconPipeline:
+    _instance: ReconPipeline | None = None
+
     PHASES = [
         ("Passive Recon", passive_steps.ALL_STEPS),
         ("Active Discovery", active_steps.ALL_STEPS),
@@ -59,11 +61,13 @@ class ReconPipeline:
     ]
 
     def __init__(self):
+        ReconPipeline._instance = self
         os.makedirs(_WORKSPACE_BASE, exist_ok=True)
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
         self._lock = threading.Lock()
         self._enrich_sem = asyncio.Semaphore(15) # Concurrent instant probes
+        self._process_sem = asyncio.Semaphore(20) # Global subprocess limit (20 tools at once)
         
         # Start Pipeline loop
         t = threading.Thread(
@@ -286,46 +290,54 @@ class ReconPipeline:
             if not b: return
             tm.update_target_phase(ctx.target_id, "Active Discovery", f"batch #{batches_processed+1}")
             
-            # We'll collect endpoints found in THIS batch to run discovery on them immediately
             this_batch_endpoints: List[str] = []
+            ep_lock = asyncio.Lock()
             
             async def add_ep_batch(value: str, source: str):
-                this_batch_endpoints.append(value)
-                await add_ep(value, source) # Standard logic (UI + Queue)
+                async with ep_lock:
+                    this_batch_endpoints.append(value)
+                await add_ep(value, source)
 
-            # 1. URL Discovery Tools (Sequential for clear status/order)
-            for name in ["katana_spider", "gospider", "httpx_probe"]:
-                await self._check_paused(ctx.target_id)
-                if ctx.is_enabled(name):
-                    if tm.is_step_skipped(ctx.target_id, name):
-                        tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
-                        continue
-                    tm.update_target_phase(ctx.target_id, "Active Discovery", name)
-                    if name == "katana_spider": await active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm)
-                    elif name == "gospider": await active_steps.batch_gospider(ctx, b, add_ep_batch, tm)
-                    elif name == "httpx_probe": await active_steps.batch_httpx_probe(ctx, b, add_ep_batch, lambda t: tm.add_technology(ctx.target_id, t), tm)
-
-            # 2. Port Discovery
+            # ── TIER 1: Fast Track (High Speed, High Value) ──────────────────
+            # These tools run and block progress to next tool ONLY for this batch
+            # but they are chosen because they are extremely fast.
+            fast_tasks = []
+            if ctx.is_enabled("httpx_probe"):
+                fast_tasks.append(active_steps.batch_httpx_probe(ctx, b, add_ep_batch, lambda t: tm.add_technology(ctx.target_id, t), tm))
             if ctx.is_enabled("naabu_ports"):
-                if not tm.is_step_skipped(ctx.target_id, "naabu_ports"):
-                    tm.update_target_phase(ctx.target_id, "Active Discovery", "naabu_ports")
-                    await active_steps.batch_naabu_ports(ctx, b, lambda p: tm.add_port(ctx.target_id, p), tm)
-                else:
-                    tm.append_log(ctx.target_id, "    [⏩] naabu_ports skipped by user")
+                fast_tasks.append(active_steps.batch_naabu_ports(ctx, b, lambda p: tm.add_port(ctx.target_id, p), tm))
+            
+            if fast_tasks:
+                await asyncio.gather(*fast_tasks)
 
-            # 3. URL Recon Tools
-            if this_batch_endpoints:
-                tm.append_log(ctx.target_id, f"    [→] Batch #{batches_processed+1} Summary: {len(this_batch_endpoints)} unique URLs collected")
-                for name in ["js_discovery", "param_extract"]:
-                    if ctx.is_enabled(name):
-                        if tm.is_step_skipped(ctx.target_id, name):
-                            tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
-                            continue
-                        tm.update_target_phase(ctx.target_id, "Active Discovery", name)
-                        if name == "js_discovery": await active_steps.batch_js_discovery(ctx, this_batch_endpoints, tm)
-                        elif name == "param_extract": await active_steps.batch_param_extract(ctx, this_batch_endpoints, tm)
-            else:
-                tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints. Check target liveness.")
+            # ── TIER 2: Deep Discovery (Slow Tools) ──────────────────────────
+            # Crawlers like Katana and Gospider are moved to background tasks
+            # so the pipeline can keep moving to the next batch immediately.
+            async def _run_heavy_tools(batch_endpoints):
+                heavy_tasks = []
+                if ctx.is_enabled("katana_spider"):
+                    heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
+                if ctx.is_enabled("gospider"):
+                    heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
+                
+                if heavy_tasks:
+                    await asyncio.gather(*heavy_tasks)
+                
+                # Run Recon on whatever T1 + T2 found
+                recon_tasks = []
+                if batch_endpoints:
+                    if ctx.is_enabled("js_discovery"):
+                        recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
+                    if ctx.is_enabled("param_extract"):
+                        recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
+                    if recon_tasks:
+                        await asyncio.gather(*recon_tasks)
+
+            # Fire and forget slow tools for this batch
+            asyncio.create_task(_run_heavy_tools(this_batch_endpoints))
+
+            if not this_batch_endpoints:
+                tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints yet. Heavy tools still crawling...")
 
         # Global steps (once)
         if ctx.is_enabled("shodan"):
@@ -379,18 +391,24 @@ class ReconPipeline:
             if not b: return
             tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", f"batch #{batches_processed+1}")
 
-            # Dynamically execute all registered steps in Phase 3
+            # Dynamically execute all registered steps in Phase 3 in parallel
+            tasks = []
             for name, func in deep_steps.STEP_REGISTRY.items():
-                await self._check_paused(ctx.target_id)
-                if ctx.is_enabled(name):
-                    if tm.is_step_skipped(ctx.target_id, name):
-                        tm.append_log(ctx.target_id, f"    [⏩] {name} skipped by user")
-                        continue
-                    tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", name)
-                    try:
-                        await func(ctx, b, tm)
-                    except Exception as e:
-                        tm.append_log(ctx.target_id, f"[!] Deep step '{name}' failed: {e}")
+                async def _run_deep(n=name, f=func):
+                    await self._check_paused(ctx.target_id)
+                    if ctx.is_enabled(n):
+                        if tm.is_step_skipped(ctx.target_id, n):
+                            tm.append_log(ctx.target_id, f"    [⏩] {n} skipped by user")
+                            return
+                        try:
+                            await f(ctx, b, tm)
+                        except Exception as e:
+                            tm.append_log(ctx.target_id, f"[!] Deep step '{n}' failed: {e}")
+                
+                tasks.append(_run_deep())
+
+            if tasks:
+                await asyncio.gather(*tasks)
 
         while sentinel_count < 2:
             try:

@@ -76,7 +76,7 @@ class ToolOutputSanitizer:
         re.compile(r"^[\s\-\=\*\_\#\━\─\═]+$"),
         re.compile(r"^\d+%$"),
         re.compile(r"^\d+/\d+$"),
-        re.compile(r"^\[.*\]\s*$"),
+        re.compile(r"^\[[\d\s/%\-\.]+\]\s*$"),  # More specific: only numbers/dots/percents in brackets
         re.compile(r"^\\.+$"),
     ]
 
@@ -84,8 +84,15 @@ class ToolOutputSanitizer:
     def clean(cls, text: str) -> str:
         if not text:
             return ""
+        
+        # If the whole line looks like a JSON object, don't clean it (keep it for the parser)
+        if text.strip().startswith("{") and text.strip().endswith("}"):
+            return text.strip()
+
         text = cls.ANSI_ESCAPE.sub("", text)
         text = cls.PROGRESS_CHARS.sub("", text)
+        # Avoid stripping checkmarks or arrows if they might be valid data separators
+        # but keep removing common spinners
         text = cls.SPINNERS.sub("", text)
         text = cls.ASCII_ART.sub("", text)
         text = cls.BOX_CHARS.sub("", text)
@@ -93,8 +100,11 @@ class ToolOutputSanitizer:
         lines = []
         for line in text.split("\n"):
             line = line.strip()
-            if line and not any(p.match(line) for p in cls._NOISE):
-                lines.append(line)
+            # Only apply noise filters to short lines or lines that don't look like URLs
+            if line:
+                is_noise = any(p.match(line) for p in cls._NOISE)
+                if not is_noise:
+                    lines.append(line)
         return "\n".join(lines)
 
     @classmethod

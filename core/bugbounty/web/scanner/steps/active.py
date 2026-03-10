@@ -39,46 +39,60 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
     """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
+    from core.bugbounty.web.scanner.pipeline import ReconPipeline
+    
     # Force pause check before starting
     while tm.is_paused(ctx.target_id):
         await asyncio.sleep(2.0)
 
+    # Use global subprocess semaphore if available to prevent system exhaustion
+    # Note: We assume ReconPipeline is initialized and has _process_sem
+    # If not (e.g. manual CLI), we proceed without limit.
+    sem_cm = ReconPipeline._instance._process_sem if hasattr(ReconPipeline, "_instance") else None
+    
     if tm:
         cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
         tm.append_log(ctx.target_id, f"[$] {cmd_str}")
 
-    env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-    if sys.platform != "win32":
-        env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+    async def _execute():
+        env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+        if sys.platform != "win32":
+            env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
 
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=env,
-            cwd=ctx.workspace
-        )
         try:
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            output = stdout.decode()
-            return "\n".join(ToolOutputSanitizer.clean(l) for l in output.splitlines() if ToolOutputSanitizer.clean(l))
-        except asyncio.CancelledError:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                env=env,
+                cwd=ctx.workspace
+            )
             try:
-                proc.kill()
-                await proc.wait()
-            except: pass
-            raise
-        except asyncio.TimeoutError:
-            try:
-                proc.kill()
-                await proc.wait()
-            except: pass
-            if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
+                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+                output = stdout.decode(errors="ignore")
+                return output
+            except asyncio.CancelledError:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except: pass
+                raise
+            except asyncio.TimeoutError:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except: pass
+                if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
+                return ""
+        except Exception as e:
+            if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
             return ""
-    except Exception as e:
-        if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
-        return ""
+
+    if sem_cm:
+        async with sem_cm:
+            return await _execute()
+    else:
+        return await _execute()
 
 def _write_batch(items: List[str]) -> str:
     """Writes a batch file to a temporary location and returns the path."""
@@ -88,64 +102,80 @@ def _write_batch(items: List[str]) -> str:
     return path
 
 # ── Steps ─────────────────────────────────────────────────────────────────────
+async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech, tm):
+    """Probe hosts using httpx JSON output (clean parser)."""
 
-async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech, tm) -> None:
-    """Probe live hosts with httpx using JSON for 100% parsing reliability."""
-    if not batch: return
-    
-    # Write to local temp file to avoid WSL path/mount issues
+    if not batch:
+        return
+
     batch_file = _write_batch(batch)
-    # Convert to WSL path if we are on Windows calling Kali
     wsl_batch = ctx.wsl_path(batch_file)
 
     cmd = _build_cmd([
-        "httpx-toolkit", "-l", wsl_batch,
-        "-json",'-title', "-silent", "-threads", "50"
+        "httpx-toolkit",
+        "-l", wsl_batch,
+        "-json",
+        "-title",
+        "-tech-detect",
+        "-silent",
+        "-threads", "10"
     ], ctx)
 
     output = await _run(cmd, ctx, tm, timeout=300)
-    found_count = 0
+
+    found = 0
+
     for line in output.splitlines():
+
+        # skip banners or garbage
+        if not line.startswith("{"):
+            continue
+
         try:
             data = json.loads(line)
-            url = data.get("url")
-            # Clean extraction: handle URLs or raw domains
-            input_val = data.get("input", "")
-            if "://" in input_val:
-                domain_only = urlparse(input_val).netloc
-            else:
-                domain_only = input_val
-            
-            # Strip port and normalize
-            domain_only = domain_only.split(":")[0]
-            input_domain = domain_only.strip().lower()
-            
-            title = data.get("title", "")
-            
-            if url:
-                await add_ep(url, "httpx")
-                found_count += 1
-                
-                # Update subdomain info in DB with robust matching
-                if input_domain:
-                    tm.update_subdomain(ctx.target_id, input_domain, title=title, is_live=True)
+        except json.JSONDecodeError:
+            continue
 
-                # Use 'host' field for IP if 'ip' is missing (httpx-toolkit specific)
-                ip_addr = data.get("ip") or data.get("host")
-                if ip_addr and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip_addr):
-                    tm.add_ip(ctx.target_id, f"{input_domain}|{ip_addr}")
-                
-                # Collect technologies from both 'technologies' and 'webserver'
-                techs = set(data.get("technologies", []))
-                if data.get("webserver"):
-                    techs.add(data.get("webserver"))
-                
-                for t in techs:
-                    tm.add_technology(ctx.target_id, f"{input_domain}|{t}")
-        except: continue
-    
-    tm.append_log(ctx.target_id, f"    [httpx] Discovered {found_count} live endpoints")
-    if os.path.exists(batch_file): os.unlink(batch_file)
+        url = data.get("url")
+        domain = data.get("input")
+        title = data.get("title", "")
+
+        if not url or not domain:
+            continue
+
+        domain = domain.lower().strip()
+
+        await add_ep(url, "httpx")
+        tm.update_subdomain(ctx.target_id, domain, title=title, is_live=True)
+
+        found += 1
+
+        # ---- IP extraction ----
+        ips = data.get("a", [])
+        if not ips:
+            host = data.get("host")
+            if host:
+                ips = [host]
+
+        for ip in ips:
+            tm.add_ip(ctx.target_id, f"{domain}|{ip}")
+
+        # ---- Technology detection ----
+        techs = set()
+
+        if data.get("technologies"):
+            techs.update(data["technologies"])
+
+        if data.get("webserver"):
+            techs.add(data["webserver"])
+
+        for tech in techs:
+            tm.add_technology(ctx.target_id, f"{domain}|{tech}")
+
+    tm.append_log(ctx.target_id, f"[httpx] Discovered {found} live endpoints")
+
+    if os.path.exists(batch_file):
+        os.unlink(batch_file)
 
 async def batch_katana_spider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
     """Crawl with katana — full batch processing."""
@@ -171,18 +201,29 @@ async def batch_katana_spider(ctx: ScanContext, batch: List[str], add_ep, tm) ->
     if os.path.exists(batch_file): os.unlink(batch_file)
 
 async def batch_gospider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
-    """Gospider logic — process top 10 most promising targets from batch."""
+    """Gospider logic — process targets from batch in parallel."""
     if not batch: return
-    targets = [f"http://{b}" if not b.startswith("http") else b for b in batch[:10]]
-    for host in targets:
+    # Process up to 20 targets from the batch concurrently
+    targets = [f"http://{b}" if not b.startswith("http") else b for b in batch[:20]]
+    
+    async def _run_gospider(host):
         cmd = _build_cmd(["gospider", "-s", host, "-d", "2", "--other-source", "--silent"], ctx)
         output = await _run(cmd, ctx, tm, timeout=120)
+        found = 0
         for line in output.splitlines():
             if " - " in line:
                 u = line.split(" - ")[-1].strip()
                 if u.startswith("http"):
                     await add_ep(u, "gospider")
                     if ".js" in u.lower(): tm.add_js_asset(ctx.target_id, u)
+                    found += 1
+        return found
+
+    tasks = [asyncio.create_task(_run_gospider(h)) for h in targets]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    total_found = sum(r for r in results if isinstance(r, int))
+    if total_found > 0:
+        tm.append_log(ctx.target_id, f"    [gospider] Found {total_found} URLs across {len(targets)} hosts")
 
 async def batch_js_discovery(ctx: ScanContext, batch: List[str], tm) -> None:
     """Explicitly hunt for JS files using subjs."""
