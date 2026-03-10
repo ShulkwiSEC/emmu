@@ -31,34 +31,36 @@ def _build_cmd(parts: List[str], ctx: MobileScanContext) -> List[str]:
     return ["kali", "run", cmd_str]
 
 async def _run(cmd: List[str], ctx: MobileScanContext, timeout: int = 600) -> str:
-    """Execute command and return output using a thread-safe approach"""
-    def _sync_run():
+    """Execute command using async subprocess for forceful cancellation and pause support."""
+    from core.bugbounty.targets import TARGET_MANAGER as tm
+    # Force pause check before starting
+    while tm.is_paused(ctx.target_id):
+        await asyncio.sleep(2.0)
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            cwd=ctx.workspace
+        )
         try:
-            cmd_parts = [str(p) for p in cmd]
-            if sys.platform == "win32":
-                final_cmd = cmd_parts
-                use_shell = False
-            else:
-                final_cmd = " ".join(shlex.quote(p) for p in cmd_parts)
-                use_shell = True
-
-            result = subprocess.run(
-                final_cmd,
-                shell=use_shell,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                cwd=ctx.workspace,
-                text=True,
-                timeout=timeout,
-                errors="ignore"
-            )
-            return result.stdout
-        except subprocess.TimeoutExpired:
-            return "❌ Subprocess timed out after " + str(timeout) + "s"
-        except Exception as e:
-            return "❌ Subprocess error: " + f"{type(e).__name__}: {str(e)}"
-
-    return await asyncio.wait_for(asyncio.to_thread(_sync_run), timeout=timeout + 5)
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            return stdout.decode(errors="ignore")
+        except asyncio.CancelledError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            raise
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            return f"❌ Subprocess timed out after {timeout}s"
+    except Exception as e:
+        return f"❌ Subprocess error: {type(e).__name__}: {str(e)}"
 
 # ── Steps ─────────────────────────────────────────────────────────────────────
 

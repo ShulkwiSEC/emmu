@@ -3,7 +3,9 @@ import asyncio
 import logging
 import json
 import re
+import time
 from typing import Dict, List, Any
+from urllib.parse import urlparse
 from core.core.cortex import CORTEX, Event, EventType
 from core.bugbounty.targets import TARGET_MANAGER as tm
 
@@ -13,6 +15,20 @@ class Hunter:
     """Base class for autonomous vulnerability hunters using Orchestrator."""
     def __init__(self, name: str):
         self.name = name
+
+    def is_in_scope(self, target_id: str, url: str) -> bool:
+        """Verifies if a URL belongs to the target domain."""
+        try:
+            from core.bugbounty.targets import TARGET_MANAGER as tm
+            target = tm.get_target(target_id)
+            if not target: return False
+            
+            domain = target.get("domain")
+            host = urlparse(url).netloc
+            # Check if domain or any subdomains are part of the host
+            return domain in host
+        except:
+            return False
 
     async def run_ai_analysis(self, specialist_key: str, prompt: str, context: Any = None):
         try:
@@ -40,6 +56,14 @@ class BOLA_Hunter(Hunter):
         url = event.data.get("url")
         target_id = event.target_id
         
+        # 1. Scope Check
+        if not self.is_in_scope(target_id, url):
+            return
+
+        # 2. Filter out non-API files (fonts, css, images)
+        if any(ext in url.lower() for ext in [".woff", ".woff2", ".ttf", ".eot", ".css", ".png", ".jpg", ".jpeg", ".svg", ".gif"]):
+            return
+
         # Only check if it looks like it has an ID or parameter
         if not any(x in url for x in ["/id/", "/v1/", "/v2/", "/user/", "/api/", "{", ":"]):
             return
@@ -76,9 +100,11 @@ class Secret_Hunter(Hunter):
 
     async def on_new_secret(self, event: Event):
         secret = event.data.get("secret")
+        url = event.data.get("url")
         target_id = event.target_id
         
-        tm.add_hunter_log(target_id, self.name, f"Analyzing potential secret leak from {event.data.get('url')}")
+        if not self.is_in_scope(target_id, url):
+            return
         
         prompt = (
             f"Determine if this is a high-value real secret or a false positive: {secret}\n"
@@ -104,6 +130,9 @@ class JS_Logic_Hunter(Hunter):
         if event.data.get("type") != "js": return
         url = event.data.get("url")
         target_id = event.target_id
+        
+        if not self.is_in_scope(target_id, url):
+            return
 
         tm.add_hunter_log(target_id, self.name, f"Deep-diving into JS logic: {url.split('/')[-1]}")
         
@@ -130,6 +159,9 @@ class Parameter_Hunter(Hunter):
         if event.data.get("type") != "parameterized": return
         url = event.data.get("url")
         target_id = event.target_id
+
+        if not self.is_in_scope(target_id, url):
+            return
 
         # Focus on high-value parameters
         DANGEROUS_PARAMS = ["url", "redirect", "file", "path", "cmd", "exec", "id", "admin", "debug", "token"]

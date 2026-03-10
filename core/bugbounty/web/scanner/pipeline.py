@@ -24,8 +24,8 @@ from core.bugbounty.web.scanner.steps import passive as passive_steps
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 300
-STEP_TIMEOUT = 300
+BATCH_SIZE = 10
+STEP_TIMEOUT = 200
 _WORKSPACE_BASE = os.path.join(os.getcwd(), "workspace", "targets")
 
 
@@ -63,6 +63,7 @@ class ReconPipeline:
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
         self._lock = threading.Lock()
+        self._enrich_sem = asyncio.Semaphore(15) # Concurrent instant probes
         
         # Start Pipeline loop
         t = threading.Thread(
@@ -114,6 +115,18 @@ class ReconPipeline:
         from core.bugbounty.targets import TARGET_MANAGER as tm
         while tm.is_paused(target_id):
             await asyncio.sleep(2.0)
+
+    async def _instant_enrich(self, ctx: ScanContext, subdomain: str, tm) -> None:
+        """Background task to immediately scrape and test a new subdomain."""
+        async with self._enrich_sem:
+            try:
+                # 1. Scrape Title & Live Status
+                await active_steps.batch_httpx_probe(ctx, [subdomain], lambda u, s: None, lambda t: tm.add_technology(ctx.target_id, t), tm)
+                
+                # 2. Instant LFI Probe
+                await deep_steps.step_lfi_probe(ctx, [f"http://{subdomain}"], tm)
+            except Exception as e:
+                logger.error(f"Error in instant enrichment for {subdomain}: {e}")
 
     # ── Core runner ───────────────────────────────────────────────────────────
 
@@ -190,6 +203,8 @@ class ReconPipeline:
             item = PipelineItem("subdomain", value.lower().strip(), source)
             if await state.add(item):
                 tm.add_subdomain(ctx.target_id, value)
+                # Instant background enrichment
+                asyncio.create_task(self._instant_enrich(ctx, value, tm))
                 # Notify Cortex
                 await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "subdomain"}, source=source))
                 await state.sub_queue.put(item)

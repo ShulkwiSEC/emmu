@@ -241,6 +241,28 @@ def add_target_finding(
     if severity not in ["Critical", "High", "Medium", "Low", "Info"]:
         return "Error: Severity must be Critical, High, Medium, Low, or Info."
 
+    # --- SCOPE CHECK ---
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    
+    target_domain = target.get("domain")
+    
+    # Try to find a URL in the finding to check scope
+    import re
+    from urllib.parse import urlparse
+    urls = re.findall(r'https?://[^\s<>"]+|www\.[^\s<>"]+', f"{name} {description}")
+    
+    for url in urls:
+        try:
+            if not url.startswith("http"): url = "http://" + url
+            host = urlparse(url).netloc
+            if target_domain not in host:
+                logger.warning(f"🚫 BLOCKED out-of-scope finding for {host} on target {target_domain}")
+                return f"Error: The URL {host} is outside the target scope ({target_domain}). Finding not recorded."
+        except: continue
+    # --- END SCOPE CHECK ---
+
     TARGET_MANAGER.add_finding(target_id, severity, name, description)
     logger.info(f"🐛 Agent added manual finding to {target_id}: {name}")
     return f"Successfully added {severity} finding '{name}' to target dashboard."

@@ -56,6 +56,60 @@ async def _get_text(session: aiohttp.ClientSession, url: str, tm=None, target_id
         return ""
 
 
+# ── Shared helpers ────────────────────────────────────────────────────────────
+
+def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
+    if sys.platform != "win32":
+        return parts
+    _GO_PATHS = Config.GO_BIN_PATH
+    prefix = f"export PATH=$PATH:{_GO_PATHS}; "
+    cmd_str = prefix + " ".join(shlex.quote(str(p)) for p in parts)
+    return ["kali", "run", cmd_str]
+
+async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
+    """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
+    # Force pause check before starting
+    while tm.is_paused(ctx.target_id):
+        await asyncio.sleep(2.0)
+
+    if tm:
+        cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
+        tm.append_log(ctx.target_id, f"[$] {cmd_str}")
+
+    _GO_PATHS = Config.GO_BIN_PATH
+    env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
+    if sys.platform != "win32":
+        env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=env,
+            cwd=ctx.workspace
+        )
+        try:
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            output = stdout.decode()
+            return "\n".join(ToolOutputSanitizer.clean(l) for l in output.splitlines() if ToolOutputSanitizer.clean(l))
+        except asyncio.CancelledError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            raise
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+                await proc.wait()
+            except: pass
+            if tm: tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
+            return ""
+    except Exception as e:
+        if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
+        return ""
+
 # ── Steps ─────────────────────────────────────────────────────────────────────
 
 
@@ -63,69 +117,25 @@ async def step_subfinder(
     ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm
 ) -> None:
     """Run subfinder via subprocess, stream subdomains immediately."""
-    import asyncio
     import os
     import shlex
-    import subprocess
     import sys
 
     subs_file = ctx.path("subdomains_subfinder.txt")
     wsl_out = ctx.wsl_path(subs_file)
 
     cmd_parts = ["subfinder", "-d", ctx.domain, "-all", "-silent", "-o", wsl_out]
-    _GO_PATHS = Config.GO_BIN_PATH
+    cmd = _build_cmd(cmd_parts, ctx)
 
-    if sys.platform == "win32":
-        path_prefix = f"export PATH=$PATH:{_GO_PATHS}; "
-        cmd_str = path_prefix + " ".join(shlex.quote(c) for c in cmd_parts)
-        cmd = ["kali", "run", cmd_str]
-    else:
-        cmd = cmd_parts
-
-    if tm:
-        display_cmd = " ".join(shlex.quote(c) for c in cmd)
-        tm.append_log(ctx.target_id, f"[$] {display_cmd}")
-
-    # Capture the running loop here (in the coroutine context) before entering the thread
-    loop = asyncio.get_running_loop()
-
-    env = {
-        **os.environ,
-        "TERM": "dumb",
-        "NO_COLOR": "1",
-        "PATH": os.environ.get("PATH", "") + ":" + _GO_PATHS,
-    }
-
-    def _run():
-        try:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                env=env,
-            )
-            lines = []
-            for line in proc.stdout:
-                lines.append(line) # Capture raw for logging
-                sub = ToolOutputSanitizer.parse_subdomain(line)
-                if sub:
-                    asyncio.run_coroutine_threadsafe(add_sub(sub, "subfinder"), loop)
-            proc.wait()
-            
-            # Log output
-            full_out = "".join(lines)
-            if tm and full_out.strip():
-                # Clean it up slightly for the log but keep content
-                tm.append_log(ctx.target_id, ToolOutputSanitizer.clean(full_out))
-
-        except Exception as e:
-            logger.error(f"subfinder error: {e}")
-            if tm:
-                tm.append_log(ctx.target_id, f"[!] subfinder error: {e}")
-
-    await asyncio.to_thread(_run)
+    # We use our async _run helper
+    output = await _run(cmd, ctx, tm, timeout=400)
+    
+    # Process output for streaming add_sub (although _run waits for full output, 
+    # we can process the clean lines now)
+    for line in output.splitlines():
+        sub = ToolOutputSanitizer.parse_subdomain(line)
+        if sub:
+            await add_sub(sub, "subfinder")
 
     # Always ensure domain itself is seeded
     await add_sub(ctx.domain, "seed")

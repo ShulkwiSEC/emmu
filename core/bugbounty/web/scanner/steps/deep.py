@@ -214,15 +214,29 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
         ".ssh/id_rsa", ".aws/credentials", "server.js.bak", "db.sql"
     ]
     sem = asyncio.Semaphore(10)
+    NOT_FOUND_SIGS = ["404", "not found", "page not found", "cannot find", "doesn't exist"]
+    
     async def _fuzz(host):
+        # Scope check: only fuzz if it belongs to the target domain
+        if ctx.domain not in host:
+            return
+
         async with sem:
             target = f"https://{host}"
             for path in SENSITIVE_PATHS:
                 try:
                     async with aiohttp.ClientSession() as s:
                         async with s.get(f"{target}/{path}", timeout=5, allow_redirects=False) as r:
-                            if r.status == 200 and int(r.headers.get("Content-Length", 0)) > 20:
-                                tm.add_finding(ctx.target_id, "high", "Critical File Exposed", f"Sensitive file: {target}/{path}")
+                            if r.status == 200:
+                                length = int(r.headers.get("Content-Length", 0))
+                                if length > 100: # Increase threshold to avoid tiny stubs
+                                    content = await r.text(errors="replace")
+                                    content_lower = content.lower()
+                                    
+                                    # Heuristic: Check for 404 signatures in the body (custom 404s that return 200)
+                                    is_fake = any(sig in content_lower for sig in NOT_FOUND_SIGS)
+                                    if not is_fake:
+                                        tm.add_finding(ctx.target_id, "high", "Critical File Exposed", f"Sensitive file: {target}/{path}")
                 except: pass
     await asyncio.gather(*[_fuzz(h) for h in hosts])
 

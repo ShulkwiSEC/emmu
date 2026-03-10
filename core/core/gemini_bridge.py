@@ -185,7 +185,8 @@ class GeminiBridge:
                 "bash", "-c", full_cmd,
                 env=env,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                stderr=asyncio.subprocess.PIPE,
+                timeout=100,
             )
 
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=None)
@@ -219,7 +220,7 @@ class GeminiBridge:
 
         except asyncio.TimeoutError:
 
-            log_gemini("TIMEOUT: Gemini execution exceeded 120s.")
+            log_gemini("TIMEOUT: Gemini execution exceeded 100s.")
             return False, "Timeout"
 
         except Exception:

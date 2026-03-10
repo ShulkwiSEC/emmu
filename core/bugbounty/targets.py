@@ -437,6 +437,7 @@ class TargetManager:
     def add_subdomain(self, target_id: str, subdomain: str, title: str = None, is_live: bool = False, is_lfi: bool = False, source: str = None):
         session = SessionLocal()
         try:
+            subdomain = subdomain.strip().lower()
             exists = (
                 session.query(Subdomain)
                 .filter(Subdomain.target_id == target_id, Subdomain.domain == subdomain)
@@ -474,7 +475,18 @@ class TargetManager:
     def update_subdomain(self, target_id: str, subdomain: str, **kwargs):
         session = SessionLocal()
         try:
+            subdomain = subdomain.strip().lower()
+            # Try exact match first
             s = session.query(Subdomain).filter(Subdomain.target_id == target_id, Subdomain.domain == subdomain).first()
+            
+            if not s:
+                # Fuzzy match: try stripping 'www.' or matching by suffix
+                clean_sub = subdomain.replace("www.", "")
+                s = session.query(Subdomain).filter(
+                    Subdomain.target_id == target_id, 
+                    (Subdomain.domain == clean_sub) | (Subdomain.domain == f"www.{clean_sub}")
+                ).first()
+
             if s:
                 if 'title' in kwargs: s.title = kwargs['title']
                 if 'is_live' in kwargs: s.is_live = 1 if kwargs['is_live'] else 0
@@ -697,7 +709,7 @@ class TargetManager:
                     if t:
                         t.version += 1
                         v = dict(t.v or {})
-                        v["status"] = v.get("status", 0) + 1
+                        v["techs"] = v.get("techs", 0) + 1
                         t.v = v
                     session.commit()
         finally:

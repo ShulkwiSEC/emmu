@@ -673,35 +673,42 @@ def target_detail(target_id):
     subdomain_info = {}
     for sub in subdomains:
         sub_str = sub if isinstance(sub, str) else sub.get("domain", "")
+        # Clean sub_str for matching
+        match_sub = sub_str.split(":")[0] if ":" in sub_str else sub_str
+        match_sub = match_sub.strip().lower()
+        
         subdomain_info[sub_str] = {"techs": [], "ips": [], "ports": []}
 
-        # 1. Map Tech (stored as "host|tech" or just "tech")
+        # 1. Map Tech
         for t_entry in target.get("technologies") or []:
             if "|" in t_entry:
                 host, val = t_entry.split("|", 1)
-                if host == sub_str:
+                host_clean = host.split(":")[0] if ":" in host else host
+                if host_clean.strip().lower() == match_sub:
                     subdomain_info[sub_str]["techs"].append(val)
             else:
-                # Fallback: if the technology string contains the subdomain name,
-                # or if it's a general tech and this is the root domain
-                if sub_str in t_entry or (sub_str == target.get("domain")):
+                if match_sub in t_entry or (match_sub == target.get("domain")):
                     subdomain_info[sub_str]["techs"].append(t_entry)
 
-        # 2. Map IPs (stored as "host|ip" or just "ip")
+        # 2. Map IPs
         for ip_entry in target.get("ips") or []:
             if "|" in ip_entry:
                 host, val = ip_entry.split("|", 1)
-                if host == sub_str:
+                host_clean = host.split(":")[0] if ":" in host else host
+                if host_clean.strip().lower() == match_sub:
                     subdomain_info[sub_str]["ips"].append(val)
-            elif sub_str == target.get("domain"):  # root domain gets generic IPs
+            elif match_sub == target.get("domain"):
                 subdomain_info[sub_str]["ips"].append(ip_entry)
 
-        # 3. Map Ports (stored as "host:port")
+        # 3. Map Ports
         for p_entry in target.get("ports") or []:
             if ":" in p_entry:
-                host, port = p_entry.rsplit(":", 1)
-                if host == sub_str:
-                    subdomain_info[sub_str]["ports"].append(port)
+                try:
+                    host, port = p_entry.rsplit(":", 1)
+                    host_clean = host.split(":")[0] if ":" in host else host
+                    if host_clean.strip().lower() == match_sub:
+                        subdomain_info[sub_str]["ports"].append(port)
+                except: pass
 
     # Sanitize CATEGORIES for template (remove non-serializable lambdas)
     safe_categories = {}

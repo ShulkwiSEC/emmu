@@ -16,6 +16,9 @@ last_chat_id.txt
 gha-creds-*.json
 
 
+# emmu web bug bounty target
+resume.cfg
+
 # Python
 __pycache__/
 *.py[cod]

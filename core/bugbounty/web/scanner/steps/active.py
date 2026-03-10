@@ -13,12 +13,12 @@ import shlex
 import subprocess
 import sys
 import json
+import tempfile
 from typing import List
 from urllib.parse import urlparse
 
 import aiohttp
 
-from core.core.config import Config
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
 
@@ -80,20 +80,26 @@ async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
         if tm: tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
         return ""
 
-def _write_batch(path: str, items: List[str]) -> None:
-    with open(path, "w") as f:
+def _write_batch(items: List[str]) -> str:
+    """Writes a batch file to a temporary location and returns the path."""
+    fd, path = tempfile.mkstemp(suffix=".txt", prefix="emmu_")
+    with os.fdopen(fd, 'w') as f:
         f.write("\n".join(items) + "\n")
+    return path
 
 # ── Steps ─────────────────────────────────────────────────────────────────────
 
 async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech, tm) -> None:
     """Probe live hosts with httpx using JSON for 100% parsing reliability."""
     if not batch: return
-    batch_file = ctx.path(f"httpx_in_{os.getpid()}.txt")
-    _write_batch(batch_file, batch)
+    
+    # Write to local temp file to avoid WSL path/mount issues
+    batch_file = _write_batch(batch)
+    # Convert to WSL path if we are on Windows calling Kali
+    wsl_batch = ctx.wsl_path(batch_file)
 
     cmd = _build_cmd([
-        "httpx-toolkit", "-l", ctx.wsl_path(batch_file),
+        "httpx-toolkit", "-l", wsl_batch,
         "-json",'-title', "-silent", "-threads", "50"
     ], ctx)
 
@@ -103,20 +109,38 @@ async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech
         try:
             data = json.loads(line)
             url = data.get("url")
-            input_domain = data.get("input")
+            # Clean extraction: handle URLs or raw domains
+            input_val = data.get("input", "")
+            if "://" in input_val:
+                domain_only = urlparse(input_val).netloc
+            else:
+                domain_only = input_val
+            
+            # Strip port and normalize
+            domain_only = domain_only.split(":")[0]
+            input_domain = domain_only.strip().lower()
+            
             title = data.get("title", "")
             
             if url:
                 await add_ep(url, "httpx")
                 found_count += 1
                 
-                # Update subdomain info in DB
+                # Update subdomain info in DB with robust matching
                 if input_domain:
                     tm.update_subdomain(ctx.target_id, input_domain, title=title, is_live=True)
 
-                if data.get("host"):
-                    tm.add_ip(ctx.target_id, f"{input_domain}|{data.get('host')}")
-                for t in data.get("tech", []):
+                # Use 'host' field for IP if 'ip' is missing (httpx-toolkit specific)
+                ip_addr = data.get("ip") or data.get("host")
+                if ip_addr and re.match(r"^\d+\.\d+\.\d+\.\d+$", ip_addr):
+                    tm.add_ip(ctx.target_id, f"{input_domain}|{ip_addr}")
+                
+                # Collect technologies from both 'technologies' and 'webserver'
+                techs = set(data.get("technologies", []))
+                if data.get("webserver"):
+                    techs.add(data.get("webserver"))
+                
+                for t in techs:
                     tm.add_technology(ctx.target_id, f"{input_domain}|{t}")
         except: continue
     
@@ -126,13 +150,11 @@ async def batch_httpx_probe(ctx: ScanContext, batch: List[str], add_ep, add_tech
 async def batch_katana_spider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
     """Crawl with katana — full batch processing."""
     if not batch: return
-    batch_file = ctx.path(f"katana_in_{os.getpid()}.txt")
-    # Seed with protocols
-    urls = [f"http://{b}" if not b.startswith("http") else b for b in batch]
-    _write_batch(batch_file, urls)
+    batch_file = _write_batch(batch)
+    wsl_batch = ctx.wsl_path(batch_file)
 
     cmd = _build_cmd([
-        "katana", "-list", ctx.wsl_path(batch_file),
+        "katana", "-list", wsl_batch,
         "-d", "2", "-jc", "-jsl", "-kf", "all", "-silent"
     ], ctx)
 
@@ -151,7 +173,6 @@ async def batch_katana_spider(ctx: ScanContext, batch: List[str], add_ep, tm) ->
 async def batch_gospider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None:
     """Gospider logic — process top 10 most promising targets from batch."""
     if not batch: return
-    # Gospider is slower, so we select targets
     targets = [f"http://{b}" if not b.startswith("http") else b for b in batch[:10]]
     for host in targets:
         cmd = _build_cmd(["gospider", "-s", host, "-d", "2", "--other-source", "--silent"], ctx)
@@ -166,10 +187,10 @@ async def batch_gospider(ctx: ScanContext, batch: List[str], add_ep, tm) -> None
 async def batch_js_discovery(ctx: ScanContext, batch: List[str], tm) -> None:
     """Explicitly hunt for JS files using subjs."""
     if not batch: return
-    urls_file = ctx.path(f"js_hunt_in_{os.getpid()}.txt")
-    _write_batch(urls_file, batch)
+    urls_file = _write_batch(batch)
+    wsl_batch = ctx.wsl_path(urls_file)
 
-    cmd = _build_cmd(["subjs", "-i", ctx.wsl_path(urls_file)], ctx)
+    cmd = _build_cmd(["subjs", "-i", wsl_batch], ctx)
     output = await _run(cmd, ctx, tm, timeout=120)
     found_count = 0
     for line in output.splitlines():
@@ -191,13 +212,12 @@ async def batch_param_extract(ctx: ScanContext, batch: List[str], tm) -> None:
 
 async def batch_naabu_ports(ctx: ScanContext, batch: List[str], add_port, tm) -> None:
     if not batch: return
-    batch_file = ctx.path(f"naabu_in_{os.getpid()}.txt")
-    _write_batch(batch_file, batch)
-    cmd = _build_cmd(["naabu", "-l", ctx.wsl_path(batch_file), "-top-ports", "100", "-silent"], ctx)
+    batch_file = _write_batch(batch)
+    wsl_batch = ctx.wsl_path(batch_file)
+    cmd = _build_cmd(["naabu", "-l", wsl_batch, "-top-ports", "100", "-silent"], ctx)
     output = await _run(cmd, ctx, tm, timeout=300)
     for line in output.splitlines():
         if ":" in line:
-            # naabu output is usually host:port
             tm.add_port(ctx.target_id, line.strip())
     if os.path.exists(batch_file): os.unlink(batch_file)
 
@@ -206,7 +226,6 @@ async def batch_shodan(ctx: ScanContext, batch: List[str], add_ip, tm) -> None:
     if not key: return
     async with aiohttp.ClientSession() as s:
         try:
-            # Check domain info
             async with s.get(f"https://api.shodan.io/dns/domain/{ctx.domain}", params={"key": key}, timeout=TIMEOUT) as resp:
                 data = await resp.json(content_type=None)
                 for r in data.get("data", []):
