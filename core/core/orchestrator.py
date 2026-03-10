@@ -7,15 +7,32 @@ from cai.sdk.agents.items import ItemHelpers
 
 from core.core.manager import EMMU_MANAGER
 from core.core.router import SpecialistRouter
+from core.core.gemini_bridge import GeminiBridge
 
 logger = logging.getLogger("emmu-orchestrator")
 
 
 async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[bool, str, Optional[str]]:
     """
-    Runs a prompt through the agent orchestrator, handling routing and fallback (Sequential).
+    Runs a prompt through the agent orchestrator, using Gemini Bridge as primary and existing agents as fallback.
     """
     # Determine specialist routing
+    specialist_key = SpecialistRouter.find_best_specialist_key(original_text)
+    
+    # 1. Primary: Gemini CLI Bridge
+    logger.info(f"🧠 Routing to Gemini Bridge (Specialist: {specialist_key or 'None'})")
+    try:
+        success, result = await GeminiBridge.run(prompt, specialist_key)
+        if success and result:
+            return True, result, f"Gemini-{specialist_key or 'EMMU'}"
+        else:
+            logger.warning(f"⚠️ Gemini Bridge returned failure or empty: {result}")
+    except Exception as e:
+        logger.error(f"❌ Gemini Bridge Exception in Orchestrator: {e}")
+
+    # 2. Fallback: Original Agent Orchestrator
+    logger.warning("🔄 FALLBACK: Activating original specialist agents...")
+    
     specialist = await SpecialistRouter.route_query(original_text, EMMU_MANAGER.mcp_servers)
     execution_list = (
         [specialist] + EMMU_MANAGER.agents if specialist else EMMU_MANAGER.agents
@@ -31,24 +48,13 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
             logger.error(f"❌ {agent.name} failed: {e}")
             continue
 
-    return False, "⚠️ No agents responded.", None
+    return False, "⚠️ All agents (including Gemini) failed to respond.", None
 
 
 async def run_swarm(tasks: Dict[str, str]) -> Dict[str, str]:
     """
-    Runs multiple different tasks in PARALLEL using the best available specialists.
-    Input: {"task_id": "prompt", ...}
-    Output: {"task_id": "result", ...}
+    Runs multiple different tasks in PARALLEL using Gemini Bridge.
     """
-    logger.info(f"🚀 Launching AI Swarm for {len(tasks)} parallel tasks...")
-    
-    async def _execute_single(tid, p):
-        success, result, provider = await run_prompt_with_fallback(p, p)
-        return tid, result if success else f"Error: {result}"
-
-    # Dispatch all tasks concurrently
-    jobs = [asyncio.create_task(_execute_single(tid, p)) for tid, p in tasks.items()]
-    results = await asyncio.gather(*jobs)
-    
-    return {tid: res for tid, res in results}
+    logger.info(f"🚀 Launching Gemini Swarm for {len(tasks)} parallel tasks...")
+    return await GeminiBridge.run_swarm(tasks)
 

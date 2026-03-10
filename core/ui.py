@@ -1401,6 +1401,7 @@ def api_log_streams():
 
     streams = [
         {"id": "emmu", "name": "EMMU BRIDGE (Main)"},
+        {"id": "gemini", "name": "GEMINI CLI (Orchestrator)"},
         {"id": "cai", "name": "CAI SDK (Internal)"},
         {"id": "thoughts", "name": "THOUGHT CHAIN (Agents)"},
         {"id": "notifications", "name": "NOTIFICATION HISTORY"},
@@ -1428,6 +1429,7 @@ def api_logs():
     logs_dir = Config.LOGS_DIR
     log_files = {
         "emmu": os.path.join(logs_dir, "emmu.log"),
+        "gemini": os.path.join(logs_dir, "gemini.log"),
         "cai": os.path.join(logs_dir, "cai.log"),
         "thoughts": os.path.join(logs_dir, "thoughts.log"),
         "notifications": os.path.join(logs_dir, "notifications.log"),
@@ -1584,7 +1586,7 @@ def upload_file():
         return jsonify(ok=False, error="Empty filename."), 400
 
     # Save to WORKSPACE_DIR/attachments/
-    attachments_dir = os.path.join(Config.WORKSPACE_DIR, "attachments")
+    attachments_dir = os.path.join('workspace', "attachments/web_chamber")
     os.makedirs(attachments_dir, exist_ok=True)
 
     safe_name  = _safe_filename(f.filename)
