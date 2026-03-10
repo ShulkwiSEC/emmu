@@ -9,20 +9,22 @@ add_ep(value, source)  — queues an endpoint/URL
 """
 
 from __future__ import annotations
-
 import logging
-from typing import Awaitable, Callable
-
+from typing import Awaitable, Callable, List
 import aiohttp
-
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
+import os
+import shlex
+import sys
+import asyncio
 
 logger = logging.getLogger(__name__)
 
 AddFn = Callable[[str, str], Awaitable[None]]
 
 TIMEOUT = aiohttp.ClientTimeout(total=60)
+
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

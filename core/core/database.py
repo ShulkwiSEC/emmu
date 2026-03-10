@@ -131,6 +131,7 @@ class SecurityData(Base):
     ports = Column(JSON, default=list)
     js_findings = Column(JSON, default=list)
     hunter_logs = Column(JSON, default=list)
+    shodan_intel = Column(JSON, default=list)
     mobile_findings = Column(JSON, default=dict) # { "category_id": [items...] }
 
     target = relationship("Target", back_populates="security_data")

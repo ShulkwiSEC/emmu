@@ -110,6 +110,7 @@
     backdrop-filter: blur(16px);
     max-width: 100%;
     overflow-x: auto;
+    overflow-y: auto !important;
     white-space: nowrap;
   }
 
@@ -830,7 +831,7 @@
           <option value="lfi">LFI Vulnerability</option>
         </select>
       </div>
-      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+      <div class="glass-card" style="margin-top:0.75rem; overflow-y:auto;">
         <table class="infra-table" id="list-infrastructure">
           <thead>
             <tr>
@@ -858,7 +859,7 @@
           <option value="newest">Newest</option>
         </select>
       </div>
-      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+      <div class="glass-card" style="margin-top:0.75rem; overflow-y:auto;">
         <div id="list-endpoints"></div>
       </div>
       <div id="pager-endpoints" class="pagination"></div>
@@ -870,7 +871,7 @@
         <span style="font-size:0.95rem;">📋</span>
         <input type="text" placeholder="Filter parameters..." class="search-input filter-input" data-pane="parameters" oninput="updatePaneView('parameters')">
       </div>
-      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+      <div class="glass-card" style="margin-top:0.75rem; overflow-y:auto;">
         <div id="list-parameters"></div>
       </div>
       <div id="pager-parameters" class="pagination"></div>
@@ -892,7 +893,7 @@
         <span style="font-size:0.95rem;">📦</span>
         <input type="text" placeholder="Search JS libraries..." class="search-input filter-input" data-pane="js_assets" oninput="updatePaneView('js_assets')">
       </div>
-      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+      <div class="glass-card" style="margin-top:0.75rem; overflow-y:auto;">
         <div id="list-js_assets"></div>
       </div>
       <div id="pager-js_assets" class="pagination"></div>
@@ -922,7 +923,7 @@
       <div id="api-viz-container" style="margin-top:0.75rem;">
         <div id="api-mermaid-viz" class="mermaid" style="display:flex; justify-content:center;"></div>
       </div>
-      <div class="glass-card" style="margin-top:0.75rem; overflow:hidden;">
+      <div class="glass-card" style="margin-top:0.75rem; overflow-y:auto;">
         <div id="list-api_mapping"></div>
       </div>
       <div id="pager-api_mapping" class="pagination"></div>
