@@ -14,7 +14,7 @@ import subprocess
 import sys
 import json
 import tempfile
-from typing import List
+from typing import List, Dict
 from urllib.parse import urlparse
 import time
 
@@ -299,12 +299,11 @@ async def shodan_dorks_intelligence(ctx: ScanContext, tm) -> None:
         await shodan_dorks_intelligence_batched(domains_to_check, {d: ctx.target_id for d in domains_to_check})
 
 async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict[str, str]) -> None:
-    """Optimized Shodan Recon — Queries multiple domains at once with ultra-verbose logging."""
+    """Optimized Shodan Recon — Queries large domain batches (up to 100) with ultra-verbose error logging."""
     import yaml
     from core.bugbounty.targets import TARGET_MANAGER as tm
     
-    key = Config.SHODAN_API_KEY
-    # Log to all affected targets
+    key = Config.SHODAN_API_KEY.strip()
     def log_all(msg):
         # Unique target IDs to avoid duplicate logs in mult-domain batches for same target
         tids = set(domain_map.values())
@@ -315,7 +314,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         log_all("[!] Shodan Intelligence: API Key missing in Config.")
         return
 
-    db_path = os.path.join("core", "bugbounty", "utils", "shodan_dorks_database.yaml")
+    db_path = os.path.join("core", "bugbounty", "utils", "dataset", "shodan_dorks_database.yaml")
     if not os.path.exists(db_path):
         log_all(f"[!] Shodan Intelligence: Database YAML not found at {db_path}")
         return
@@ -328,7 +327,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         return
 
     joined_domains = ",".join(domains)
-    log_all(f"\n═══ 📡 SHODAN INTELLIGENCE — Multi-Domain Batch ({len(domains)} targets) ═══")
+    log_all(f"\n═══ 📡 SHODAN BATCH — Querying {len(domains)} targets concurrently ═══")
     
     async with aiohttp.ClientSession() as session:
         for category, dorks in database.items():
@@ -338,9 +337,11 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                 dork = item.get("dork")
                 if not dork: continue
                 
-                # OPTIMIZED: hostname:d1,d2,d3...
-                query = f"hostname:{joined_domains} {dork}"
-                log_all(f"  [$] Shodan API Call: {query}")
+                # OPTIMIZED QUERY: hostname:d1,d2,d3...
+                # ssl: is better then hostname: for cert-related dorks, but we can test both if needed. For now we use ssl: to maximize results.
+                query = f"ssl:{joined_domains} {dork}"
+                # Log truncated query for readability if very long
+                log_all(f"  [$] Shodan API: {query[:120]}..." if len(query) > 120 else f"  [$] Shodan API: {query}")
                 
                 try:
                     params = {"key": key, "query": query}
@@ -351,7 +352,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                             total = data.get("total", 0)
                             
                             if total > 0:
-                                log_all(f"      [+] Found {total} matches for dork across batch.")
+                                log_all(f"      [+] Found {total} matches for dork in this batch.")
                             
                             for m in matches:
                                 ip = m.get("ip_str")
@@ -404,7 +405,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                         elif resp.status == 403:
                             body = await resp.text()
                             log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
-                            log_all("      [!] Hint: This filter (hostname:) might require a paid Shodan subscription or the query is too complex.")
+                            log_all("      [!] Hint: hostname: filter with many values might require a paid Shodan tier.")
                             return
                         elif resp.status == 401:
                             log_all("      [!] Shodan API Error 401 (Unauthorized): Invalid API Key.")

@@ -18,10 +18,16 @@ from typing import List, Dict, Callable, Any, Optional
 from urllib.parse import urlparse
 
 import aiohttp
+import yaml
+import re
+from pathlib import Path
 
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
 from core.core.cortex import CORTEX, Event, EventType
+from core.bugbounty.utils.dataset.api_mapping_patterns import API_MAPPER_PATTERN
+from core.bugbounty.utils.dataset.lfi_dataset import LFI_PATTERNS
+
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,21 @@ def register_step(name: str):
 # ── Shared Helpers ────────────────────────────────────────────────────────────
 
 _GO_PATHS = Config.GO_BIN_PATH
+
+def detect_lfi(response: str):
+    findings = []
+
+    for category, patterns in LFI_PATTERNS["extract"].items():
+        for pattern in patterns:
+            if re.search(pattern, response, re.I):
+                findings.append(category)
+
+    if not findings:
+        return None, 0
+
+    # highest confidence match
+    best = max(findings, key=lambda f: LFI_PATTERNS["confidence"].get(f, 0))
+    return best, LFI_PATTERNS["confidence"].get(best, 0.8)
 
 def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     if sys.platform != "win32":
@@ -277,7 +298,7 @@ async def step_js_analysis(ctx: ScanContext, batch: List[str], tm) -> None:
                                 for m in set(matches):
                                     match_str = m if isinstance(m, str) else m[0]
                                     if len(match_str.strip("'\" ")) > 12:
-                                        tm.add_secret(ctx.target_id, f"[{name.upper()}] in {url}: {match_str[:20]}...")
+                                        tm.add_secret(ctx.target_id, f"[{name.upper()}] in {url}: {match_str}")
                                         await CORTEX.publish(Event(EventType.NEW_SECRET, ctx.target_id, {"secret": match_str, "type": name, "url": url}))
                                         found_any = True
                             
@@ -285,7 +306,7 @@ async def step_js_analysis(ctx: ScanContext, batch: List[str], tm) -> None:
                             words = re.findall(r"['\"]([a-zA-Z0-9\/\+\=]{20,})['\"]", content)
                             for w in set(words):
                                 if _calculate_entropy(w) > 4.5:
-                                    tm.add_secret(ctx.target_id, f"[HIGH ENTROPY] in {url}: {w[:20]}...")
+                                    tm.add_secret(ctx.target_id, f"[HIGH ENTROPY] in {url}: {w}")
                                     await CORTEX.publish(Event(EventType.NEW_SECRET, ctx.target_id, {"secret": w, "type": "entropy", "url": url}))
                                     found_any = True
 
@@ -300,33 +321,40 @@ async def step_js_analysis(ctx: ScanContext, batch: List[str], tm) -> None:
             except: pass
     await asyncio.gather(*[_analyze(u) for u in interesting[:30]])
 
+
 @register_step("lfi_probe")
 async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Probes subdomains for LFI vulnerabilities."""
-    # Extract unique hosts from batch
+    """Advanced LFI probing using dataset-driven payloads."""
     hosts = list(set(urlparse(u).netloc for u in batch if u.startswith("http")))
-    if not hosts: return
-
-    LFI_PAYLOADS = [
-        "/../../../../etc/passwd",
-        "/../../../../../../../../etc/passwd",
-        "/..%2f..%2f..%2f..%2fetc/passwd"
-    ]
-    
-    sem = asyncio.Semaphore(15)
+    if not hosts:
+        return
+    # flatten payloads
+    payloads = []
+    for group in LFI_PATTERNS["payloads"].values():
+        payloads.extend(group)
+    sem = asyncio.Semaphore(20)
     async def _check(host):
         async with sem:
-            for payload in LFI_PAYLOADS:
-                # We use curl via kali run to match the user's request for --path-as-is
+            for payload in payloads:
                 target_url = f"http://{host}{payload}"
-                cmd = _build_cmd(["curl", "-k", "--path-as-is", target_url, "-L", "-s"], ctx)
+                cmd = _build_cmd(
+                    ["curl", "-k", "--path-as-is", "-L", "-s", target_url],
+                    ctx
+                )
                 output = await _run(cmd, ctx, tm, timeout=30)
-                
-                if "root:x:0:0:root" in output:
-                    tm.add_finding(ctx.target_id, "critical", "Local File Inclusion (LFI)", f"LFI vulnerability confirmed on {host} via {payload}")
-                    tm.update_subdomain(ctx.target_id, host, is_lfi=True)
-                    break # Stop if one payload works
-    
+                if not output:
+                    continue
+                finding, confidence = detect_lfi(output)
+                if finding:
+                    tm.add_finding(
+                        ctx.target_id,
+                        "critical",
+                        "Local File Inclusion (LFI)",
+                        f"LFI confirmed on {host} using payload {payload} ({finding})"
+                    )
+                    tm.update_subdomain(ctx.target_id,host,is_lfi=True)
+                    tm.append_log(ctx.target_id,f"[lfi] confirmed {host} via {payload}")
+                    return  # stop scanning this host
     await asyncio.gather(*[_check(h) for h in hosts])
 
 @register_step("ai_vulnerability_probe")
@@ -368,118 +396,136 @@ async def step_injection_probe(ctx: ScanContext, batch: List[str], tm) -> None:
             
     if os.path.exists(urls_file): os.unlink(urls_file)
 
+# ----------------------------
+# Extraction functions
+# ----------------------------
+def extract_base_urls(content: str) -> set[str]:
+    bases = set()
+    for regex in API_MAPPER_PATTERN["base_url_patterns"]:
+        for m in re.finditer(regex, content, re.I):
+            bases.add(m.group("base"))
+    return bases
+
+
+def extract_endpoints(content: str) -> list[tuple[str, float]]:
+    results = []
+    for group in API_MAPPER_PATTERN["endpoint_patterns"].values():
+        conf = group["confidence"]
+        for regex in group["regex"]:
+            for m in re.finditer(regex, content, re.I):
+                path = m.groupdict().get("path")
+                if path and len(path) > 1:
+                    results.append((path, conf))
+    return results
+
+
+def extract_framework_routes(content: str) -> list[tuple[str, float]]:
+    routes = []
+    for group in API_MAPPER_PATTERN["framework_specific"].values():
+        for regex in group:
+            for m in re.finditer(regex, content, re.I):
+                path = m.groupdict().get("path")
+                if path:
+                    routes.append((path, 0.9))
+    return routes
+
+
+def extract_parameters(route: str) -> set[str]:
+    params = set()
+    for p in API_MAPPER_PATTERN["parameter_patterns"]:
+        for m in re.finditer(p, route):
+            params.add(m.group("param"))
+    return params
+
+
+def normalize_route(route: str, bases: set[str]) -> set[str]:
+    routes = set()
+    if route.startswith("http"):
+        routes.add(route)
+        return routes
+    
+    # Always include the relative route
+    routes.add(route)
+    
+    # Combine with base URLs found in the code
+    for base in bases:
+        clean_base = base.rstrip("/")
+        clean_route = route.lstrip("/")
+        routes.add(f"{clean_base}/{clean_route}")
+    return routes
+
+
+def is_noise(route: str) -> bool:
+    # Check extensions
+    if any(route.lower().split("?")[0].endswith(ext) for ext in API_MAPPER_PATTERN["ignore_extensions"]):
+        return True
+    # Check for binary/garbage
+    if any(char in route for char in ['\x00', '\x01', '\x02']):
+        return True
+    return False
+
+
+# ----------------------------
+# Main async scanning step
+# ----------------------------
 @register_step("api_mapper")
-async def step_api_mapper(ctx: ScanContext, batch: List[str], tm) -> None:
-    """
-    Semantic API Mapper: Uses AI to reconstruct API endpoints from code logic 
-    (Hotspot Analysis) rather than relying on regex or static tools.
-    """
+async def step_api_mapper(ctx: ScanContext, batch, tm):
     js_urls = [u for u in batch if ".js" in u.lower() and u.startswith("http")]
-    if not js_urls: return
-    
-    tm.append_log(ctx.target_id, f"    [api] Semantic mapping running on {len(js_urls)} JS assets...")
-    
-    # 0. Quick Doc Check (Keep this, it's high value)
-    doc_files = [u for u in batch if any(d in u.lower() for d in ["swagger", "openapi", "api-docs", "graphql", "wsdl"])]
-    for doc in doc_files[:5]:
-        try:
-            async with aiohttp.ClientSession() as s:
-                async with s.get(doc, timeout=10) as r:
-                    if r.status == 200:
+    if not js_urls:
+        return
+
+    tm.append_log(ctx.target_id, f"[api] Mapping API routes from {len(js_urls)} JS assets...")
+    sem = asyncio.Semaphore(15)
+
+    async with aiohttp.ClientSession() as session:
+
+        async def analyze(url: str):
+            async with sem:
+                try:
+                    async with session.get(url, timeout=25) as r:
+                        if r.status != 200:
+                            return
                         content = await r.text(errors="replace")
-                        # Basic heuristics to confirm it's a doc before asking AI
-                        if any(k in content.lower() for k in ["swagger", "openapi", "paths:", "routes"]):
-                            tm.append_log(ctx.target_id, f"    [api] Analyzing documentation: {doc}")
-                            doc_report = await _run_ai_task("api_security", 
-                                f"Extract valid API routes from this documentation file. Return one route per line.",
-                                context_data={"doc_content": content[:8000]})
-                            for line in doc_report.splitlines():
-                                if line.strip().startswith(("/", "http")):
-                                    route = line.strip()
-                                    tm.add_api_route(ctx.target_id, "Documentation", route)
-                                    await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": route, "source": "documentation"}))
-        except: pass
+                except Exception:
+                    return
 
-    # 1. Semantic Hotspot Analysis
-    # We look for *intent* (network calls), not *patterns* (urls).
-    HOTSPOT_KEYWORDS = [
-        "axios", "fetch(", "XMLHttpRequest", "$.ajax", "http.", 
-        "api/", "v1/", "v2/", "v3/", "graphql",
-        ".get(", ".post(", ".put(", ".delete(", 
-        "route", "endpoint", "baseUrl", "rootUrl"
-    ]
-    
-    sem = asyncio.Semaphore(10)
-    async def _analyze_semantics(url):
-        async with sem:
-            try:
-                async with aiohttp.ClientSession() as s:
-                    async with s.get(url, timeout=20) as r:
-                        if r.status != 200: return
-                        content = await r.text(errors="replace")
+                bases = extract_base_urls(content)
+                endpoints = extract_endpoints(content)
+                endpoints.extend(extract_framework_routes(content))
+
+                discovered_count = 0
+                for route, confidence in endpoints:
+                    if is_noise(route):
+                        continue
+                    
+                    normalized = normalize_route(route, bases)
+                    for r in normalized:
+                        # Register in DB
+                        source_label = url.split('/')[-1] or url
+                        tm.add_api_route(ctx.target_id, source_label, r)
                         
-                        # Find Hotspots
-                        hotspots = []
-                        lower_content = content.lower()
-                        for keyword in HOTSPOT_KEYWORDS:
-                            # Simple string search is faster/safer than regex for this phase
-                            start = 0
-                            while True:
-                                idx = lower_content.find(keyword, start)
-                                if idx == -1: break
-                                
-                                # Extract context window (+/- 150 chars)
-                                snippet_start = max(0, idx - 150)
-                                snippet_end = min(len(content), idx + 150)
-                                snippet = content[snippet_start:snippet_end]
-                                
-                                # Clean up whitespace for token efficiency
-                                snippet = " ".join(snippet.split())
-                                hotspots.append(snippet)
-                                
-                                start = idx + len(keyword)
-                                if len(hotspots) > 20: break # Cap per keyword
-                            if len(hotspots) > 50: break # Cap per file
-
-                        if not hotspots: return
-
-                        # Deduplicate hotspots
-                        unique_hotspots = list(set(hotspots))[:40] # Analyze top 40 unique contexts
-
-                        tm.append_log(ctx.target_id, f"    [ai] Reconstructing APIs from {len(unique_hotspots)} logic snippets in {url.split('/')[-1]}")
-                        
-                        ai_prompt = (
-                            "You are a Reverse Engineering Expert. I will provide code snippets from a JavaScript file.\n"
-                            "Your goal is to RECONSTRUCT the API endpoints being called.\n"
-                            "1. Look for string concatenation (e.g. `baseUrl + '/users'`) and infer the full path (e.g. `/api/users`).\n"
-                            "2. Look for object properties (e.g. `endpoints: { login: '/auth/login' }`).\n"
-                            "3. Look for direct calls (e.g. `axios.get('/api/data')`).\n"
-                            "Return ONLY the discovered routes, one per line. If you are unsure of a variable, use {{placeholder}}."
+                        # Publish to Cortex for further hunting
+                        await CORTEX.publish(
+                            Event(
+                                EventType.NEW_ENDPOINT,
+                                ctx.target_id,
+                                {"url": r, "source": f"api_mapper:{source_label}", "confidence": confidence}
+                            )
                         )
-
-                        api_report = await _run_ai_task("js_analyzer", ai_prompt, context_data={"snippets": unique_hotspots})
                         
-                        for line in api_report.splitlines():
-                            clean = line.strip()
-                            # AI sanity check filters
-                            if (clean.startswith("/") or clean.startswith("http")) and len(clean) > 2 and " " not in clean:
-                                tm.add_api_route(ctx.target_id, "AI_Reconstruction", clean)
-                                await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": clean, "source": "ai_reconstruction"}))
-                                
-                                # Also harvest parameters if visible
-                                if "{" in clean or ":" in clean:
-                                     # e.g. /users/{id} -> extract 'id'
-                                     params = re.findall(r"[\{\:]([a-zA-Z0-9_]+)[\}]?", clean)
-                                     for p in params: tm.add_parameter(ctx.target_id, p)
+                        # Extract and save parameters
+                        for p in extract_parameters(r):
+                            tm.add_parameter(ctx.target_id, p)
+                        
+                        discovered_count += 1
 
-            except Exception as e:
-                pass
+                if discovered_count > 0:
+                    tm.append_log(
+                        ctx.target_id,
+                        f"    [api] {url.split('/')[-1]} -> Found {discovered_count} endpoints/routes"
+                    )
 
-    # Prioritize main app files (heuristically)
-    main_files = [u for u in js_urls if any(x in u.lower() for x in ["main", "app", "index", "bundle", "common"])]
-    if not main_files: main_files = js_urls[:10]
-    
-    await asyncio.gather(*[_analyze_semantics(u) for u in main_files[:15]])
+        await asyncio.gather(*(analyze(u) for u in js_urls))
 
 @register_step("smart_fuzz")
 async def step_smart_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:

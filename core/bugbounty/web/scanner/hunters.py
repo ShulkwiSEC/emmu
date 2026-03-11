@@ -17,16 +17,21 @@ class Hunter:
         self.name = name
 
     def is_in_scope(self, target_id: str, url: str) -> bool:
-        """Verifies if a URL belongs to the target domain."""
+        """Verifies if a URL belongs to the target domain or its subdomains."""
         try:
             from core.bugbounty.targets import TARGET_MANAGER as tm
             target = tm.get_target(target_id)
             if not target: return False
             
-            domain = target.get("domain")
-            host = urlparse(url).netloc
-            # Check if domain or any subdomains are part of the host
-            return domain in host
+            domain = target.get("domain", "").lower()
+            if not domain: return False
+
+            parsed = urlparse(url)
+            host = parsed.netloc.lower() or parsed.path.lower() # Handle raw domains without protocol
+            if ":" in host: host = host.split(":")[0]
+
+            # Strict check: host must be domain or end with .domain
+            return host == domain or host.endswith(f".{domain}")
         except:
             return False
 

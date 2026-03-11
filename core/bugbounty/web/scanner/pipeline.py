@@ -66,8 +66,8 @@ class ShodanGlobalBatcher:
                 asyncio.create_task(self._process_loop())
 
     async def _process_loop(self):
-        """Wait a bit for more targets, then fire batch queries."""
-        await asyncio.sleep(5.0) # Collection window
+        """Wait for more targets, then fire large batch queries."""
+        await asyncio.sleep(10.0) # Collection window for mass discoveries
         
         async with self._lock:
             batch = dict(self.pending_domains)
@@ -76,15 +76,29 @@ class ShodanGlobalBatcher:
 
         if not batch: return
         
-        # Split domains into comma-separated strings (Shodan limit is usually ~1000 chars)
-        # We'll do batches of 10 domains for safety and performance
+        # Optimized Mass Batching: 
+        # Shodan hostname filter usually allows many hostnames, but query length is limited.
+        # We target ~100 domains or ~800 characters per query for safety.
         domain_list = list(batch.keys())
-        for i in range(0, len(domain_list), 10):
-            sub_batch = domain_list[i:i+10]
-            # Call the optimized dorker
+        current_batch = []
+        current_len = 0
+        
+        for domain in domain_list:
+            # Estimate length with comma
+            added_len = len(domain) + 1
+            if len(current_batch) >= 100 or (current_len + added_len > 800):
+                if current_batch:
+                    from core.bugbounty.web.scanner.steps import active as active_steps
+                    await active_steps.shodan_dorks_intelligence_batched(current_batch, batch)
+                current_batch = [domain]
+                current_len = len(domain)
+            else:
+                current_batch.append(domain)
+                current_len += added_len
+        
+        if current_batch:
             from core.bugbounty.web.scanner.steps import active as active_steps
-            # We'll use a dummy context but with the comma-joined domain
-            await active_steps.shodan_dorks_intelligence_batched(sub_batch, batch)
+            await active_steps.shodan_dorks_intelligence_batched(current_batch, batch)
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
@@ -94,8 +108,9 @@ class ReconPipeline:
 
     PHASES = [
         ("Passive Recon", passive_steps.ALL_STEPS),
-        ("Active Discovery", active_steps.ALL_STEPS),
-        ("Endpoint Recon & Analysis", deep_steps.ALL_STEPS + ["lfi_probe"]),
+        ("Active Discovery", [s for s in active_steps.ALL_STEPS if s != "shodan_dorks"]),
+        ("Endpoint Recon & Analysis", [s for s in deep_steps.ALL_STEPS if s not in ["ai_vulnerability_probe", "smart_fuzz"]] + ["lfi_probe"]),
+        ("AI & Autonomous Agents", ["cortex_hunting", "ai_vulnerability_probe", "smart_fuzz", "shodan_dorks"]),
     ]
 
     def __init__(self):
@@ -197,8 +212,10 @@ class ReconPipeline:
         state = _ScanState()
 
         # ── Count total enabled steps for progress calculation ────────────────
+        # We exclude cortex_hunting from the count because it's a persistent listener, not a completion step
         total_steps = sum(
-            1 for _, steps in self.PHASES for s in steps if ctx.is_enabled(s)
+            1 for _, steps in self.PHASES for s in steps 
+            if ctx.is_enabled(s) and s != "cortex_hunting"
         )
         done_steps: list = [0]  # mutable container
 
@@ -248,30 +265,52 @@ class ReconPipeline:
         tm.update_target_phase(ctx.target_id, "Passive Recon", "starting")
 
         from core.core.cortex import CORTEX, Event, EventType
+        from urllib.parse import urlparse
+
+        def is_in_scope(val: str) -> bool:
+            """Check if a subdomain or URL belongs to the target domain."""
+            try:
+                # Handle raw domains or URLs
+                host = val.lower().strip()
+                if "://" in host:
+                    host = urlparse(host).netloc
+                if ":" in host: host = host.split(":")[0]
+                
+                return host == ctx.domain.lower() or host.endswith(f".{ctx.domain.lower()}")
+            except:
+                return False
 
         async def add_sub(value: str, source: str):
+            if not is_in_scope(value):
+                return # Silently drop out-of-scope discoveries
+
             item = PipelineItem("subdomain", value.lower().strip(), source)
             if await state.add(item):
                 tm.add_subdomain(ctx.target_id, value)
                 # Instant background enrichment
                 asyncio.create_task(self._instant_enrich(ctx, value, tm))
-                # Notify Cortex
-                await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "subdomain"}, source=source))
+                # Notify Cortex if enabled
+                if ctx.is_enabled("cortex_hunting"):
+                    await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "subdomain"}, source=source))
                 await state.sub_queue.put(item)
                 with open(ctx.path("subdomains_all.txt"), "a") as f:
                     f.write(value.lower() + "\n")
 
         async def add_ep(value: str, source: str):
+            if not is_in_scope(value):
+                return # Silently drop out-of-scope discoveries
+
             item = PipelineItem("endpoint", value, source)
             if await state.add(item):
                 tm.add_endpoint(ctx.target_id, value)
-                # Notify Cortex based on asset type
-                if ".js" in value.lower():
-                    await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "js"}, source=source))
-                elif "?" in value or "=" in value:
-                    await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "parameterized"}, source=source))
-                else:
-                    await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "path"}, source=source))
+                # Notify Cortex based on asset type if enabled
+                if ctx.is_enabled("cortex_hunting"):
+                    if ".js" in value.lower():
+                        await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "js"}, source=source))
+                    elif "?" in value or "=" in value:
+                        await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "parameterized"}, source=source))
+                    else:
+                        await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "path"}, source=source))
                 
                 await state.ep_queue.put(item)
                 with open(ctx.path("endpoints_all.txt"), "a") as f:
@@ -536,6 +575,9 @@ class ReconPipeline:
                     await active_steps.batch_param_extract(ctx, subdomains, tm)
                 elif step_name == "shodan_dorks":
                     await active_steps.shodan_dorks_intelligence(ctx, tm)
+                elif step_name == "cortex_hunting":
+                    tm.append_log(target_id, "[!] Cortex Hunting is a persistent listener and cannot be run as a standalone one-time step.")
+                    return
                 elif step_name == "lfi_probe":
                     await deep_steps.step_lfi_probe(ctx, subdomains, tm)
 

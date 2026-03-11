@@ -88,15 +88,20 @@ def record_writeup(title: str, subtitle: str, content: str, image_url: str) -> s
 @function_tool
 def init_mission_workspace(mission_name: str) -> str:
     """
-    Initialize a structured workspace for a new mission, program, or research target.
-    This creates a dedicated folder under the main workspace with subdirectories for recon, exploits, and evidence.
+    Initialize or retrieve a structured workspace for a mission, program, or research target.
+    If the workspace already exists, it simply returns the path without starting from zero.
 
     Args:
         mission_name: A descriptive name for the mission (e.g., 'Intigriti-Public-Program').
     """
+    # Sanitize just like the manager does to check existence
+    sanitized = mission_name.lower().replace(" ", "-").replace("/", "-")
     path = WORKSPACE_MANAGER.get_mission_path(mission_name)
-    logger.info(f"📁 Agent initialized mission workspace: {mission_name}")
-    return f"Mission workspace initialized at: {path}. Use this directory for all tactical files."
+    
+    # We can't easily check if it was 'just created' vs 'already existed' 
+    # without modifying manager, but we can clarify the return message.
+    logger.info(f"📁 Agent accessed mission workspace: {mission_name}")
+    return f"Mission workspace ready at: {path}. Findings and data from previous sessions are preserved. Use this directory for all tactical files."
 
 
 # --- Bug Bounty Agent Tools ---
@@ -150,6 +155,15 @@ def start_target_scan(domain: str) -> str:
     Args:
         domain: The target domain (e.g., example.com).
     """
+    # Normalize domain: strip protocol, whitespace, and trailing slashes
+    domain = domain.lower().strip()
+    if "://" in domain:
+        from urllib.parse import urlparse
+        domain = urlparse(domain).netloc
+    domain = domain.rstrip('/')
+    if not domain:
+        return "Error: Invalid domain provided."
+
     # Prevent duplicates
     existing = TARGET_MANAGER.get_target_by_domain(domain, target_type="web")
     if existing:

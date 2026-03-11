@@ -1,0 +1,232 @@
+# ----------------------------
+# SHODAN PATTERNS DICTIONARY
+# ----------------------------
+
+# This dictionary defines categories of security findings we can detect using Shodan dorks.
+# Each category (e.g., info_disclosure, exposed_services, domain_takeover, default_credentials) contains:
+#   - dork: Shodan search query string
+#           Examples: 'port:2375 product:"docker"', 'http.title:"Index of /"'
+#           Rule: make it specific enough to find potential targets, avoid too broad searches.
+#   - severity: risk level for detected target (Low, Medium, High, Critical)
+#           Rule: assign accurately based on potential impact.
+#   - description: brief explanation of what the finding means.
+#   - hint: guidance on what to do if the dork returns results.
+#   - tags: list of relevant keywords for filtering or reporting.
+#   - action: command to further test/exploit the finding (curl, nuclei, hydra, docker, etc.)
+#           Rule: should be executable automatically or with minor modification.
+#           Use {host} or {ip} placeholders which will be replaced with Shodan results.
+#           Use raw strings r'' to avoid escape issues with paths or special characters.
+
+# NEW PATTERN RULES / BEST PRACTICES
+# 1. Use precise dorks to reduce false positives.
+# 2. Include only actionable results in 'action' field.
+# 3. Tags help categorize automated findings for reporting and filtering.
+# 4. Keep severity accurate — e.g., exposing Docker API is Critical, Swagger UI is Low/Medium.
+# 5. Always test new dorks manually before adding them to the dictionary.
+# 6. Add new categories for emerging services or vulnerabilities (e.g., "exploitable_servers", "outdated_services").
+# 7. Use r'' raw strings for dorks containing special characters.
+# 8. Avoid overlapping dorks unless they provide distinct information (e.g., separate WordPress config from general PHP leaks).
+# 9. Keep actions lightweight if they will run at scale (avoid long-running or destructive commands).
+
+info_disclosure:
+  - dork: 'http.title:"Index of /" http.html:".pem"'
+    severity: "High"
+    description: "Publicly accessible private keys or certificates."
+    hint: "Download the .pem file and check for RSA private keys."
+    tags: ["crypto", "leak"]
+    action: "curl -skL {host}/ | grep -E '\\.pem|BEGIN RSA PRIVATE KEY' || true"
+
+  - dork: 'http.html:"* The wp-config.php creation script uses this file"'
+    severity: "Critical"
+    description: "Exposed WordPress configuration setup file."
+    hint: "Extract DB_USER and DB_PASSWORD from the sample or leaked config."
+    tags: ["wordpress", "db", "cms"]
+    action: "curl -skL {host}/wp-config.php | grep -E 'DB_(USER|PASSWORD|NAME)' || true"
+
+  - dork: 'http.title:"Swagger UI"'
+    severity: "Low"
+    description: "Public API documentation via Swagger."
+    hint: "Analyze endpoints for unauthenticated API calls or IDOR."
+    tags: ["api", "recon"]
+    action: "curl -skL {host}/swagger-ui.html | grep -E 'api|endpoint|path' || true"
+
+  - dork: '"X-Debug-Token-Link" port:443'
+    severity: "Medium"
+    description: "Symfony Profiler / PHP Debugging enabled."
+    hint: "Access debug token link to view environment variables."
+    tags: ["php", "debug"]
+    action: "curl -skI {host} | grep -i 'X-Debug-Token-Link' || true"
+
+  - dork: 'http.favicon.hash:116323821'
+    severity: "Medium"
+    description: "Confluence instance detected via favicon hash."
+    hint: "Check for known RCEs like CVE-2023-22515."
+    tags: ["atlassian", "confluence"]
+    action: "curl -skI {host} | grep -i 'X-Confluence' || true"
+
+
+exposed_services:
+  - dork: 'port:2375 product:"docker"'
+    severity: "Critical"
+    description: "Exposed Docker Remote API."
+    hint: "Attempt to list containers via Docker API."
+    tags: ["docker", "rce", "cloud"]
+    action: "curl -s http://{ip}:2375/containers/json || true"
+
+  - dork: 'Jenkins Unrestricted Dashboard'
+    severity: "Critical"
+    description: "Unauthenticated Jenkins dashboard."
+    hint: "Check if script console is exposed."
+    tags: ["jenkins", "ci-cd"]
+    action: "curl -skL {host}/script | head -n 20 || true"
+
+  - dork: '"MongoDB Server Information { \"metrics\":\"'
+    severity: "High"
+    description: "Potential unauthenticated MongoDB access."
+    hint: "Check if MongoDB responds without authentication."
+    tags: ["database", "nosql"]
+    action: "echo '{\"listDatabases\":1}' | nc -w3 {ip} 27017 || true"
+
+  - dork: 'ssl%3A%22fortinet%22 title%3A%22SSL+VPN+Service%22'
+    severity: "High"
+    description: "Fortinet SSL VPN portal."
+    hint: "Check for path traversal CVE-2018-13379."
+    tags: ["vpn", "fortinet", "gateway"]
+    action: "curl -sk {host}/remote/login | grep -i 'fortinet' || true"
+
+
+domain_takeover:
+  - dork: 'http.html:"There isn''t a GitHub Pages site here."'
+    severity: "High"
+    description: "Potential GitHub Pages subdomain takeover."
+    hint: "Verify if the CNAME record is dangling."
+    tags: ["dns", "takeover"]
+    action: "curl -skL {host} | grep -i 'github pages site here' || true"
+
+  - dork: 'http.html:"The specified bucket does not exist"'
+    severity: "High"
+    description: "AWS S3 bucket takeover candidate."
+    hint: "Check if bucket exists without authentication."
+    tags: ["aws", "s3", "cloud"]
+    action: "curl -skL https://{host} | grep -i 'bucket does not exist' || true"
+
+
+default_credentials:
+  - dork: '"admin/1234"'
+    severity: "Critical"
+    description: "Default credentials pattern detected."
+    hint: "Attempt login with admin:1234."
+    tags: ["auth", "default-pw"]
+    action: "curl -skL {host}/admin | grep -i 'login' || true"
+
+  - dork: 'ftpd Anonymous user logged in'
+    severity: "Medium"
+    description: "Anonymous FTP access enabled."
+    hint: "FTP allows anonymous login."
+    tags: ["ftp", "auth"]
+    action: "echo QUIT | nc -w3 {ip} 21 || true"
+
+outdated_software:
+  - dork: 'product:"Apache httpd" version:"2.4.49"'
+    severity: "Critical"
+    description: "Apache 2.4.49 vulnerable to Path Traversal (CVE-2021-41773)."
+    hint: "Test path traversal to read /etc/passwd."
+    tags: ["apache", "cve", "rce"]
+    action: "curl -sk {host}/cgi-bin/.%2e/%2e%2e/%2e%2e/etc/passwd | head -n 5 || true"
+
+  - dork: 'product:"OpenSSL" version:"1.0.1"'
+    severity: "Critical"
+    description: "OpenSSL 1.0.1 vulnerable to Heartbleed."
+    hint: "Test TLS heartbeat memory leak."
+    tags: ["openssl", "heartbleed", "crypto"]
+    action: "echo | openssl s_client -connect {ip}:443 2>/dev/null | grep -i 'openssl' || true"
+
+  - dork: 'product:"nginx" version:"1.3."'
+    severity: "Medium"
+    description: "Outdated nginx version detected."
+    hint: "Check for known vulnerabilities affecting old nginx releases."
+    tags: ["nginx", "outdated"]
+    action: "curl -skI {host} | grep -i 'server:' || true"
+
+
+exploitable_services:
+  - dork: 'port:9200 product:"ElasticSearch"'
+    severity: "Critical"
+    description: "Open Elasticsearch instance."
+    hint: "Unauthenticated access may allow data exfiltration."
+    tags: ["elastic", "database", "cloud"]
+    action: "curl -s http://{ip}:9200/_cat/indices?v || true"
+
+  - dork: 'port:6379 product:"Redis key-value store"'
+    severity: "Critical"
+    description: "Redis instance exposed to the internet."
+    hint: "Unauthenticated Redis can lead to RCE."
+    tags: ["redis", "rce", "database"]
+    action: "echo INFO | nc -w3 {ip} 6379 || true"
+
+  - dork: 'port:11211 product:"Memcached"'
+    severity: "High"
+    description: "Exposed Memcached server."
+    hint: "Memcached may leak cached application data."
+    tags: ["memcached", "cache"]
+    action: "echo stats | nc -w3 {ip} 11211 || true"
+
+  - dork: 'port:5601 product:"Kibana"'
+    severity: "High"
+    description: "Kibana dashboard exposed."
+    hint: "Check for anonymous dashboard access."
+    tags: ["kibana", "elastic"]
+    action: "curl -sk http://{ip}:5601/api/status || true"
+
+
+admin_panels:
+  - dork: 'http.title:"phpMyAdmin"'
+    severity: "High"
+    description: "phpMyAdmin login panel exposed."
+    hint: "Check for weak credentials or auth bypass."
+    tags: ["phpmyadmin", "database"]
+    action: "curl -skL {host} | grep -i 'phpmyadmin' || true"
+
+  - dork: 'http.title:"Grafana"'
+    severity: "High"
+    description: "Grafana dashboard exposed."
+    hint: "Test for anonymous access."
+    tags: ["grafana", "dashboard"]
+    action: "curl -sk http://{ip}:3000/api/health || true"
+
+  - dork: 'http.title:"Kibana"'
+    severity: "High"
+    description: "Kibana management dashboard."
+    hint: "Check for open data dashboards."
+    tags: ["kibana", "dashboard"]
+    action: "curl -sk http://{ip}:5601/api/status || true"
+
+  - dork: 'http.title:"RabbitMQ Management"'
+    severity: "High"
+    description: "RabbitMQ management interface exposed."
+    hint: "Check if default credentials (guest:guest) work."
+    tags: ["rabbitmq", "message-broker"]
+    action: "curl -sk http://{ip}:15672/api/overview || true"
+
+
+cloud_exposures:
+  - dork: '"storage.googleapis.com" "Index of"'
+    severity: "High"
+    description: "Public Google Cloud Storage bucket listing."
+    hint: "Check if bucket allows public file downloads."
+    tags: ["gcp", "cloud", "storage"]
+    action: "curl -skL {host} | grep -E 'storage.googleapis.com' || true"
+
+  - dork: '"Azure Blob Storage" "Container"'
+    severity: "High"
+    description: "Public Azure blob container."
+    hint: "Check for sensitive files in container."
+    tags: ["azure", "cloud"]
+    action: "curl -skL {host} | grep -i 'blob.core.windows.net' || true"
+
+  - dork: 'http.title:"MinIO Browser"'
+    severity: "Critical"
+    description: "MinIO object storage console exposed."
+    hint: "Test for default credentials or anonymous access."
+    tags: ["minio", "s3", "object-storage"]
+    action: "curl -sk http://{ip}:9000/minio/health/live || true"
