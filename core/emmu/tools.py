@@ -13,6 +13,7 @@ from core.bugbounty.mobile.patterns import CATEGORIES
 from core.bugbounty.targets import TARGET_MANAGER
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.core.workspace import WORKSPACE_MANAGER
+from core.core.missions import MISSION_MANAGER
 from core.emmu.achievements import ACHIEVEMENT_MANAGER
 from core.emmu.writeups import WRITEUP_MANAGER
 from core.emmu.knowledge.skills import search_skills
@@ -425,3 +426,106 @@ def get_intigriti_program_scope(program_id: str, version_id: str) -> str:
     except Exception as e:
         logger.error(f"[INTIGRITI] Error fetching scope: {e}")
         return f"Error: {str(e)}"
+
+# --- EMMU Target Intelligence & Enrichment Tools ---
+
+@function_tool
+def add_target_subdomain(target_id: str, subdomain: str, is_live: bool = False, source: str = "ai_agent") -> str:
+    """
+    Push a newly discovered subdomain directly into EMMU's tracking database for a specific target.
+    This enriches the knowledge base without needing to run a full scanner.
+    
+    Args:
+        target_id: The unique ID of the target.
+        subdomain: The discovered subdomain string (e.g. 'dev.example.com').
+        is_live: True if you have confirmed the subdomain resolves and hosts a service.
+        source: Where you found it (e.g., 'crtsh', 'manual_recon').
+    """
+    logger.info(f"Agent adding subdomain {subdomain} to target {target_id}")
+    TARGET_MANAGER.add_subdomain(target_id, subdomain, is_live=is_live, source=source)
+    return f"Subdomain {subdomain} successfully added to target {target_id}."
+
+@function_tool
+def add_target_endpoint(target_id: str, endpoint: str) -> str:
+    """
+    Log a newly discovered API endpoint, hidden path, or juicy route to the target's intelligence graph.
+    
+    Args:
+        target_id: The unique ID of the target.
+        endpoint: The full path or URL of the endpoint (e.g., '/api/v2/users/internal').
+    """
+    logger.info(f"Agent adding endpoint {endpoint} to target {target_id}")
+    TARGET_MANAGER.add_endpoint(target_id, endpoint)
+    return f"Endpoint {endpoint} successfully logged to target {target_id}."
+
+@function_tool
+def add_target_secret(target_id: str, secret: str) -> str:
+    """
+    Safely log a discovered secret, API key, hardcoded credential, or sensitive token to the target's database.
+    
+    Args:
+        target_id: The unique ID of the target.
+        secret: A redacted or full string describing the secret and where it was found.
+    """
+    logger.info(f"Agent logged a secret to target {target_id}")
+    TARGET_MANAGER.add_secret(target_id, secret)
+    return f"Secret successfully logged to target {target_id} intelligence."
+
+@function_tool
+def update_target_status(target_id: str, phase: str, step: str, progress: int = 0) -> str:
+    """
+    Update the global scanning phase and UI status for a target. 
+    Use this when you are doing manual/agentic workflows to keep the EMMU dashboard synchronized.
+    
+    Args:
+        target_id: The unique ID of the target.
+        phase: Current phase (e.g., 'Passive Recon', 'Deep Analysis', 'Manual Exploit').
+        step: Specific step description (e.g., 'Fuzzing APIs', 'Testing SQLi').
+        progress: Integer 0-100 indicating percentage completion.
+    """
+    TARGET_MANAGER.update_target_phase(target_id, phase, step, progress)
+    return f"Target {target_id} status updated: Phase={phase}, Step={step}, Progress={progress}%"
+
+
+# --- Background Missions / Tasks Tools ---
+
+@function_tool
+def schedule_background_mission(prompt: str, delay_minutes: int, interval_hours: int = 0) -> str:
+    """
+    Schedule a new background mission for the AI agent to pick up asynchronously.
+    This creates an autonomous "fire-and-forget" task queue inside EMMU's Mission Manager.
+    
+    Args:
+        prompt: A highly detailed, actionable prompt describing exactly what the agent should do.
+        delay_minutes: How many minutes from now the mission should execute (0 = immediate).
+        interval_hours: If > 0, the mission will loop and run repeatedly every X hours. 0 = One-time mission.
+    """
+    import time
+    execute_at = time.time() + (delay_minutes * 60)
+    interval_seconds = interval_hours * 3600
+    
+    mission = MISSION_MANAGER.add_mission(
+        prompt=prompt,
+        scheduled_at=execute_at,
+        interval_seconds=interval_seconds,
+        is_enabled=True
+    )
+    logger.info(f"Agent scheduled new mission: {mission.get('id')}")
+    return f"Mission successfully scheduled! ID: {mission.get('id')}. It will execute in {delay_minutes} minutes."
+
+@function_tool
+def get_active_missions() -> str:
+    """
+    Retrieve all pending, running, or failed background missions currently in the EMMU Task Queue.
+    Helps the agent see what automations are already configured.
+    """
+    missions = MISSION_MANAGER.get_all_missions()
+    if not missions:
+        return "No active missions scheduled."
+    
+    summary = "EMMU Mission Queue:\n"
+    for m in missions:
+        if m.get('is_enabled'):
+            summary += f"- [{m.get('status')}] ID: {m.get('id')} | Interval: {m.get('interval_str')} | Next Run: {m.get('scheduled_at_str')} | Prompt: {m.get('prompt')[:60]}...\n"
+    return summary
+
