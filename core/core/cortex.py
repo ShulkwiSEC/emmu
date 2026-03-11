@@ -31,8 +31,9 @@ class EmmuCortex:
         self._subscribers: Dict[EventType, List[Callable]] = {
             t: [] for t in EventType
         }
-        self._queue = asyncio.Queue()
+        self._queue: asyncio.Queue | None = None
         self._running = False
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def subscribe(self, event_type: EventType, callback: Callable):
         """Register a hunter/agent to listen for specific events."""
@@ -40,12 +41,23 @@ class EmmuCortex:
         logger.info(f"[Cortex] Subscriber added for {event_type.name}")
 
     async def publish(self, event: Event):
-        """Push an event to the bus."""
+        """Push an event to the bus. Async version for same-loop calls."""
+        if self._queue is None:
+            self._queue = asyncio.Queue()
         await self._queue.put(event)
         logger.debug(f"[Cortex] Event queued: {event.type.name} from {event.source}")
 
+    def publish_threadsafe(self, event: Event):
+        """Push an event to the bus from a different thread."""
+        if self._loop and self._queue:
+            self._loop.call_soon_threadsafe(self._queue.put_nowait, event)
+
     async def start(self):
         """Start the event processing loop."""
+        self._loop = asyncio.get_running_loop()
+        if self._queue is None:
+            self._queue = asyncio.Queue()
+            
         self._running = True
         logger.info("[Cortex] Cortex is ACTIVE. Hunting started.")
         while self._running:

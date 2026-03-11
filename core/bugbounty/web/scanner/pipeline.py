@@ -54,51 +54,73 @@ class ShodanGlobalBatcher:
     """Aggregates domains from all active scans to run Shodan dorks efficiently."""
     def __init__(self, pipeline: ReconPipeline):
         self.pipeline = pipeline
-        self.pending_domains: Dict[str, str] = {} # domain -> target_id
-        self._lock = asyncio.Lock()
+        self.pending_roots: Dict[str, str] = {}      # domain -> target_id
+        self.pending_subdomains: Dict[str, str] = {} # domain -> target_id
+        self._lock: asyncio.Lock | None = None
         self._running = False
 
-    async def add_target(self, domain: str, target_id: str):
-        async with self._lock:
-            self.pending_domains[domain] = target_id
-            if not self._running:
-                self._running = True
-                asyncio.create_task(self._process_loop())
+    async def _get_lock(self) -> asyncio.Lock:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
+
+    async def add_root(self, domain: str, target_id: str):
+        """Register a root domain for broad cert-based intelligence."""
+        lock = await self._get_lock()
+        async with lock:
+            self.pending_roots[domain] = target_id
+            await self._ensure_loop()
+
+    async def add_subdomain(self, domain: str, target_id: str):
+        """Register subdomains for specific host-based intelligence."""
+        lock = await self._get_lock()
+        async with lock:
+            self.pending_subdomains[domain] = target_id
+            await self._ensure_loop()
+
+    async def _ensure_loop(self):
+        if not self._running:
+            self._running = True
+            asyncio.create_task(self._process_loop())
 
     async def _process_loop(self):
         """Wait for more targets, then fire large batch queries."""
-        await asyncio.sleep(10.0) # Collection window for mass discoveries
+        await asyncio.sleep(15.0) # Collection window
         
-        async with self._lock:
-            batch = dict(self.pending_domains)
-            self.pending_domains = {}
+        lock = await self._get_lock()
+        async with lock:
+            roots = dict(self.pending_roots)
+            subs = dict(self.pending_subdomains)
+            self.pending_roots = {}
+            self.pending_subdomains = {}
             self._running = False
 
-        if not batch: return
+        if not roots and not subs: return
         
-        # Optimized Mass Batching: 
-        # Shodan hostname filter usually allows many hostnames, but query length is limited.
-        # We target ~100 domains or ~800 characters per query for safety.
-        domain_list = list(batch.keys())
+        from core.bugbounty.web.scanner.steps import active as active_steps
+        
+        # 1. Process Roots (Single domain queries for ssl: filter)
+        for root_domain, target_id in roots.items():
+            await active_steps.shodan_dorks_intelligence_batched([root_domain], {root_domain: target_id}, is_root_only=True)
+
+        # 2. Process Subdomains (Batched 100 domains for hostname: filter)
+        sub_list = list(subs.keys())
         current_batch = []
         current_len = 0
         
-        for domain in domain_list:
-            # Estimate length with comma
-            added_len = len(domain) + 1
+        for s in sub_list:
+            added_len = len(s) + 1
             if len(current_batch) >= 100 or (current_len + added_len > 800):
                 if current_batch:
-                    from core.bugbounty.web.scanner.steps import active as active_steps
-                    await active_steps.shodan_dorks_intelligence_batched(current_batch, batch)
-                current_batch = [domain]
-                current_len = len(domain)
+                    await active_steps.shodan_dorks_intelligence_batched(current_batch, subs, is_root_only=False)
+                current_batch = [s]
+                current_len = len(s)
             else:
-                current_batch.append(domain)
+                current_batch.append(s)
                 current_len += added_len
         
         if current_batch:
-            from core.bugbounty.web.scanner.steps import active as active_steps
-            await active_steps.shodan_dorks_intelligence_batched(current_batch, batch)
+            await active_steps.shodan_dorks_intelligence_batched(current_batch, subs, is_root_only=False)
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
@@ -119,8 +141,12 @@ class ReconPipeline:
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
         self._lock = threading.Lock()
-        self._enrich_sem = asyncio.Semaphore(15) # Concurrent instant probes
-        self._process_sem = asyncio.Semaphore(20) # Global subprocess limit
+        
+        # Async primitives MUST be initialized inside the loop. 
+        # We'll use None and lazy-init them in the loop context.
+        self._enrich_sem: asyncio.Semaphore | None = None
+        self._process_sem: asyncio.Semaphore | None = None
+        
         self._shodan_batcher = ShodanGlobalBatcher(self)
         
         # Start Pipeline loop
@@ -134,6 +160,15 @@ class ReconPipeline:
         from core.bugbounty.web.scanner.hunters import initialize_hunters
         initialize_hunters()
         asyncio.run_coroutine_threadsafe(CORTEX.start(), self._loop)
+
+    # ── Internal ──────────────────────────────────────────────────────────────
+
+    def _ensure_primitives(self):
+        """Ensures semaphores are created in the loop thread."""
+        if self._enrich_sem is None:
+            self._enrich_sem = asyncio.Semaphore(15)
+        if self._process_sem is None:
+            self._process_sem = asyncio.Semaphore(20)
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -175,6 +210,7 @@ class ReconPipeline:
             await asyncio.sleep(2.0)
 
     async def _instant_enrich(self, ctx: ScanContext, subdomain: str, tm) -> None:
+        self._ensure_primitives()
         async with self._enrich_sem:
             try:
                 # 1. Scrape Title & Live Status
@@ -196,6 +232,7 @@ class ReconPipeline:
     # ── Core runner ───────────────────────────────────────────────────────────
 
     async def _run(self, target_id: str, domain: str) -> None:
+        self._ensure_primitives()
         from core.bugbounty.targets import TARGET_MANAGER as tm
 
         target = tm.get_target(target_id)

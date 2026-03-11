@@ -1324,27 +1324,65 @@
 
   async function renderApiMermaid() {
     const vizEl = document.getElementById('api-mermaid-viz');
-    if (!window.all_api_routes || !Object.keys(window.all_api_routes).length) {
+    const routesMap = window.all_api_routes || {};
+    const sources = Object.keys(routesMap);
+    
+    if (!sources.length) {
       vizEl.innerHTML = '<div style="padding:2rem;opacity:0.4;font-family:\'Space Mono\',monospace;font-size:0.75rem;">No API routes mapped yet.</div>';
       return;
     }
+
+    // Helper to make labels ultra-safe for Mermaid
+    const safe = (str) => {
+        if (!str) return '—';
+        return str.toString()
+            .replace(/[^a-zA-Z0-9\s\/\-_.]/g, "") // Keep only alphanumeric, space, and simple path chars
+            .replace(/\s+/g, " ")
+            .trim();
+    };
+
     let def = 'graph LR\n    Start((API ROOT)):::rootStyle\n';
-    Object.keys(window.all_api_routes).forEach((src, si) => {
+    let totalNodes = 0;
+    const MAX_NODES = 50; // Performance safety cap
+
+    for (let si = 0; si < sources.length; si++) {
+      if (totalNodes >= MAX_NODES) break;
+      
+      const src = sources[si];
       const sId = `S${si}`;
-      def += `    Start --> ${sId}[${src.split('/').pop() || src}]:::sourceStyle\n`;
-      window.all_api_routes[src].forEach((route, ri) => {
+      const srcLabel = safe(src.split('/').pop() || src);
+      def += `    Start --> ${sId}["${srcLabel}"]:::sourceStyle\n`;
+      
+      const routes = routesMap[src] || [];
+      for (let ri = 0; ri < routes.length; ri++) {
+        if (totalNodes >= MAX_NODES) break;
+        
         const rId = `${sId}R${ri}`;
-        const method = route.includes(' ') ? route.split(' ')[0] : 'GET';
-        const path   = route.includes(' ') ? route.split(' ').slice(1).join(' ') : route;
-        def += `    ${sId} --> ${rId}{{"${method} ${path}"}}:::routeStyle\n`;
-      });
-    });
-    def += '\n    classDef rootStyle fill:#3b82f6,stroke:#fff,stroke-width:2px,color:#fff\n    classDef sourceStyle fill:#1f2937,stroke:#3b82f6,stroke-width:1px,color:#60a5fa\n    classDef routeStyle fill:#000,stroke:#10b981,stroke-width:1px,color:#10b981\n';
+        const routeLabel = safe(routes[ri]);
+        if (!routeLabel) continue;
+        
+        def += `    ${sId} --> ${rId}["${routeLabel}"]:::routeStyle\n`;
+        totalNodes++;
+      }
+    }
+
+    if (totalNodes >= MAX_NODES) {
+        def += `\n    Note[Note: Showing first ${MAX_NODES} of ${Object.values(routesMap).flat().length} routes]:::noteStyle\n`;
+    }
+
+    def += '\n    classDef rootStyle fill:#3b82f6,stroke:#fff,stroke-width:2px,color:#fff\n';
+    def += '    classDef sourceStyle fill:#1f2937,stroke:#3b82f6,stroke-width:1px,color:#60a5fa\n';
+    def += '    classDef routeStyle fill:#000,stroke:#10b981,stroke-width:1px,color:#10b981\n';
+    def += '    classDef noteStyle fill:rgba(245,158,11,0.1),stroke:#f59e0b,color:#f59e0b,font-size:10px\n';
+
     try {
       vizEl.removeAttribute('data-processed');
       vizEl.innerHTML = def;
       await mermaid.run({ nodes: [vizEl] });
-    } catch (e) { vizEl.innerHTML = '<div style="color:#ef4444;font-family:\'Space Mono\',monospace;font-size:0.75rem;">Visualization error</div>'; }
+    } catch (e) { 
+      console.error("Mermaid Error:", e);
+      vizEl.innerHTML = '<div style="color:#ef4444;padding:2rem;font-family:\'Space Mono\',monospace;font-size:0.75rem;">Visualization error: Dataset too large or complex for graph.</div>'; 
+    }
   }
 
   // ── Actions ────────────────────────────────────────────

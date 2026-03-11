@@ -286,19 +286,26 @@ async def shodan_dorks_intelligence(ctx: ScanContext, tm) -> None:
     """Register target domain and its subdomains with the global Shodan batcher for optimized dorking."""
     from core.bugbounty.web.scanner.pipeline import ReconPipeline
     
-    # Get all subdomains found so far to maximize dork coverage
+    # Get all subdomains found so far
     subdomains = tm.get_subdomains(ctx.target_id)
-    domains_to_check = list(set([ctx.domain] + subdomains))
+    
+    # We always include the main domain
+    all_found = list(set([ctx.domain] + subdomains))
     
     if hasattr(ReconPipeline, "_instance") and ReconPipeline._instance:
-        tm.append_log(ctx.target_id, f"[*] Shodan Intelligence: Registering {len(domains_to_check)} domains/subs for batched dorking...")
-        for domain in domains_to_check:
-            await ReconPipeline._instance._shodan_batcher.add_target(domain, ctx.target_id)
+        tm.append_log(ctx.target_id, f"[*] Shodan Intelligence: Registering {len(all_found)} domains for optimized dorking...")
+        # Register main domain as a 'root' for cert-based ssl: dorking
+        await ReconPipeline._instance._shodan_batcher.add_root(ctx.domain, ctx.target_id)
+        # Register all domains for batched hostname: dorking
+        for d in all_found:
+            await ReconPipeline._instance._shodan_batcher.add_subdomain(d, ctx.target_id)
     else:
-        tm.append_log(ctx.target_id, "[!] Shodan Intelligence: ReconPipeline instance not found, running standalone.")
-        await shodan_dorks_intelligence_batched(domains_to_check, {d: ctx.target_id for d in domains_to_check})
+        tm.append_log(ctx.target_id, "[!] Shodan Intelligence: Running standalone.")
+        # Standalone still uses the optimized batched function
+        await shodan_dorks_intelligence_batched(all_found, {d: ctx.target_id for d in all_found}, is_root_only=True)
+        await shodan_dorks_intelligence_batched(all_found, {d: ctx.target_id for d in all_found}, is_root_only=False)
 
-async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict[str, str]) -> None:
+async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict[str, str], is_root_only: bool = False) -> None:
     """Optimized Shodan Recon — Queries large domain batches (up to 100) with ultra-verbose error logging."""
     import yaml
     from core.bugbounty.targets import TARGET_MANAGER as tm
@@ -327,7 +334,8 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         return
 
     joined_domains = ",".join(domains)
-    log_all(f"\n═══ 📡 SHODAN BATCH — Querying {len(domains)} targets concurrently ═══")
+    mode_label = "ROOT (ssl:)" if is_root_only else "SUBS (hostname:)"
+    log_all(f"\n═══ 📡 SHODAN {mode_label} — {len(domains)} targets ═══")
     
     async with aiohttp.ClientSession() as session:
         for category, dorks in database.items():
@@ -337,10 +345,15 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                 dork = item.get("dork")
                 if not dork: continue
                 
-                # OPTIMIZED QUERY: hostname:d1,d2,d3...
-                # ssl: is better then hostname: for cert-related dorks, but we can test both if needed. For now we use ssl: to maximize results.
-                query = f"ssl:{joined_domains} {dork}"
-                # Log truncated query for readability if very long
+                # CHOOSE FILTER BASED ON MODE
+                if is_root_only:
+                    # ssl: is broad, often one root domain is enough to find all subs on that cert
+                    query = f"ssl:{joined_domains} {dork}"
+                else:
+                    # hostname: is specific for catching leaks on un-indexed or secondary hosts
+                    query = f"hostname:{joined_domains} {dork}"
+
+                # Log truncated query for readability
                 log_all(f"  [$] Shodan API: {query[:120]}..." if len(query) > 120 else f"  [$] Shodan API: {query}")
                 
                 try:
@@ -405,7 +418,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                         elif resp.status == 403:
                             body = await resp.text()
                             log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
-                            log_all("      [!] Hint: hostname: filter with many values might require a paid Shodan tier.")
+                            log_all("      [!] Hint: Queries with multiple filter values might require a paid Shodan tier.")
                             return
                         elif resp.status == 401:
                             log_all("      [!] Shodan API Error 401 (Unauthorized): Invalid API Key.")
