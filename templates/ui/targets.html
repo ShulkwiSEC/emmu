@@ -84,7 +84,7 @@
 
 <!-- Filter Tools -->
 <div class="card"
-    style="margin-bottom: 2rem; padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
+    style="overflow-x: auto; margin-bottom: 2rem; padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
     <div
         style="display: flex; gap: 0.8rem; align-items: center; padding-right: 1.5rem; border-right: 1px solid rgba(255,255,255,0.05);">
         <input type="checkbox" id="select-all-targets" onchange="toggleSelectAll(this)"
@@ -100,7 +100,7 @@
             style="padding-left: 2.5rem; margin-bottom: 0; background: rgba(0,0,0,0.2); border-color: rgba(255,255,255,0.05); font-size: 0.85rem;">
     </div>
 
-    <div style="display: flex; gap: 0.5rem;" id="filter-group">
+    <div style="overflow-x: auto; display: flex; gap: 0.5rem;" id="filter-group">
         <button class="btn btn-outline filter-btn active" onclick="setStatusFilter('all', this)"
             style="padding: 0.4rem 0.8rem; font-size: 0.72rem;">ALL</button>
         <button class="btn btn-outline filter-btn" onclick="setStatusFilter('Scanning', this)"
@@ -145,7 +145,7 @@
         </div>
 
         <!-- Progress section -->
-        <div class="progress-section"
+        <div class="progress-section" style="overflow-x: auto;"
             style="margin-bottom:0.75rem; {% if t.status != 'Scanning' or t.paused %}display:none;{% endif %}">
             <div
                 style="background:rgba(255,255,255,0.05); height:3px; border-radius:1px; overflow:hidden; margin-bottom:4px;">
@@ -158,7 +158,7 @@
         </div>
 
         <div
-            style="display:flex; gap:1.2rem; margin-bottom:1rem; padding:0.5rem 0; border-top:1px solid rgba(255,255,255,0.03); border-bottom:1px solid rgba(255,255,255,0.03);">
+            style="overflow-x: auto;display:flex; gap:1.2rem; margin-bottom:1rem; padding:0.5rem 0; border-top:1px solid rgba(255,255,255,0.03); border-bottom:1px solid rgba(255,255,255,0.03);">
             <div style="text-align:center;">
                 <div class="count-subdomains" style="font-size:1.1rem; font-weight:700;">{{ t.subdomains|length }}</div>
                 <div
@@ -232,7 +232,7 @@
 
 <!-- Bulk Action Bar -->
 <div id="bulk-bar" class="card"
-    style="position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(200%); z-index: 1000; width: min(500px, 92vw); padding: 0.8rem 1.2rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15,15,15,0.95); backdrop-filter: blur(16px); border: 1px solid var(--primary-color); box-shadow: 0 20px 50px rgba(0,0,0,0.6); transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
+    style=" overflow-x: auto;position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(200%); z-index: 1000; width: min(500px, 92vw); padding: 0.8rem 1.2rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15,15,15,0.95); backdrop-filter: blur(16px); border: 1px solid var(--primary-color); box-shadow: 0 20px 50px rgba(0,0,0,0.6); transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
     <div style="display: flex; align-items: center; gap: 0.8rem;">
         <div id="selected-count"
             style="background: var(--primary-color); color: white; padding: 0.2rem 0.6rem; border-radius: 4px; font-weight: 800; font-size: 0.8rem;">

@@ -313,20 +313,29 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         log_all("[!] Shodan Intelligence: API Key missing. Skipping.")
         return
 
-    db_path = os.path.join("core", "bugbounty", "utils", "dataset", "shodan_dorks_database.yaml")
+    # Bug 1 Fix: Use __file__-relative path so the YAML is always found regardless of CWD.
+    _HERE = os.path.dirname(os.path.abspath(__file__))
+    db_path = os.path.normpath(os.path.join(_HERE, "..", "..", "utils", "dataset", "shodan_dorks_database.yaml"))
     if not os.path.exists(db_path):
-        log_all(f"[!] Shodan Intelligence: Database YAML not found at {db_path}")
-        return
+        # Fallback: try cwd-relative path (legacy)
+        db_path_legacy = os.path.join(os.getcwd(), "core", "bugbounty", "utils", "dataset", "shodan_dorks_database.yaml")
+        if os.path.exists(db_path_legacy):
+            db_path = db_path_legacy
+        else:
+            log_all(f"[!] Shodan Intelligence: Database YAML not found at {db_path} (also tried {db_path_legacy})")
+            return
 
     try:
-        with open(db_path, 'r') as f:
+        with open(db_path, 'r', encoding='utf-8') as f:
             database = yaml.safe_load(f)
     except Exception as e:
         log_all(f"[!] Shodan Intelligence: Error loading YAML: {e}")
         return
 
-    mode_label = "ROOT (ssl:)" if is_root_only else "SUBS (hostname:)"
-    filter_key = "ssl" if is_root_only else "hostname"
+    # Bug 4 Fix: Use precise ssl.cert.subject.cn for root domains (not the broad ssl: field);
+    # broad ssl: returns results for any cert mentioning the string, including unrelated targets.
+    mode_label = "ROOT (ssl.cert.subject.cn:)" if is_root_only else "SUBS (hostname:)"
+    filter_key = "ssl.cert.subject.cn" if is_root_only else "hostname"
     
     domain_query_part = " OR ".join([f'{filter_key}:"{d}"' for d in domains])
     if len(domains) > 1:
@@ -354,26 +363,38 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                     params = {"key": key, "query": query}
                     async with session.get("https://api.shodan.io/shodan/host/search", params=params, timeout=TIMEOUT) as resp:
                         if resp.status == 200:
-                            data = await resp.json()
+                            data = await resp.json(content_type=None)
+                            # Bug 3 Fix: Check for API-level error embedded in a 200 response (common with free-tier keys)
+                            if "error" in data:
+                                log_all(f"      [!] Shodan API returned error in body (check API plan/credits): {data['error']}")
+                                return 0
                             matches = data.get("matches", [])
                             count = data.get("total", 0)
                             if count > 0:
                                 log_all(f"      [+] Found {count} matches for: {dork}")
                                 total_found += count
+                                # Bug 5 Fix: Track which domain drove this query for fallback attribution.
+                                # When hostnames/cert data don't match (e.g. non-SSL dorks), attribute
+                                # the result to the first domain in the batch that drove this query.
+                                fallback_domain = list(domain_map.keys())[0] if domain_map else None
+                                fallback_target_id = domain_map.get(fallback_domain) if fallback_domain else None
                                 for m in matches:
                                     ip = m.get("ip_str")
                                     port = m.get("port")
                                     hostnames = m.get("hostnames", []) or []
+                                    domains_field = m.get("domains", []) or []
                                     target_id = None
                                     matched_domain = None
-                                    for h in hostnames:
+                                    # 1. Match via hostnames
+                                    for h in (hostnames + domains_field):
                                         h_l = h.lower()
                                         for d in domain_map.keys():
-                                            if d in h_l:
+                                            if h_l == d or h_l.endswith(f".{d}"):
                                                 matched_domain = d
                                                 target_id = domain_map[d]
                                                 break
                                         if target_id: break
+                                    # 2. Match via SSL cert data
                                     if not target_id:
                                         cert_data = str(m.get("ssl", {}).get("cert", {})).lower()
                                         for d in domain_map.keys():
@@ -381,7 +402,15 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                                                 matched_domain = d
                                                 target_id = domain_map[d]
                                                 break
+                                    # 3. Bug 5 Fix: Fall back to the query domain for non-SSL dorks
+                                    #    (the entire query was already scoped to domain_map, so any
+                                    #     result is by definition related to one of those targets)
+                                    if not target_id and fallback_target_id:
+                                        matched_domain = fallback_domain
+                                        target_id = fallback_target_id
+                                        log_all(f"      [~] Fallback attribution to {matched_domain}: {ip}:{port}")
                                     if target_id:
+                                        host_display = hostnames[0] if hostnames else ip
                                         intel_item = {
                                             "category": category,
                                             "dork": dork,
@@ -392,7 +421,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                                             "description": dork_item.get("description", ""),
                                             "hint": dork_item.get("hint", ""),
                                             "tags": dork_item.get("tags", []),
-                                            "action": dork_item.get("action", "").format(host=hostnames[0] if hostnames else ip, ip=ip),
+                                            "action": dork_item.get("action", "").format(host=host_display, ip=ip),
                                             "timestamp": time.time()
                                         }
                                         tm.append_log(target_id, f"      [✔] Match Mapped to {matched_domain}: {ip}:{port}")
@@ -400,14 +429,21 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                                         if "nuclei" in intel_item["action"] or dork_item.get("severity", "").lower() in ["high", "critical"]:
                                             tm.add_finding(target_id, dork_item.get("severity", "medium").lower(), 
                                                          f"Shodan: {dork_item.get('description')}", 
-                                                         f"Target: {hostnames[0] if hostnames else ip}:{port}\nHint: {dork_item.get('hint')}\nAction: {intel_item['action']}")
+                                                         f"Target: {host_display}:{port}\nHint: {dork_item.get('hint')}\nAction: {intel_item['action']}")
                                 return count
                             else:
-                                log_all(f"      [-] No matches: {dork}")
+                                # Bug 3 Fix: Log the raw body at debug level to help diagnose
+                                # silent filter rejections from free/basic tier keys.
+                                raw_body = str(data)
+                                log_all(f"      [-] No matches for: {dork} | Response keys: {list(data.keys())}")
                                 return 0
+                        elif resp.status == 400:
+                            body = await resp.text()
+                            log_all(f"      [!] Shodan API Error 400 (Bad Request - check plan/filter support): {body[:200]}")
+                            return 0
                         elif resp.status == 403:
                             body = await resp.text()
-                            log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
+                            log_all(f"      [!] Shodan API Error 403 (Forbidden - API key may lack search permissions): {body[:200]}")
                             return 0
                         elif resp.status == 429:
                             log_all("      [!] Shodan API Error 429 (Rate Limit). Backing off...")
@@ -415,7 +451,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                             return 0
                         else:
                             body = await resp.text()
-                            log_all(f"      [!] Shodan API Error {resp.status}: {body}")
+                            log_all(f"      [!] Shodan API Error {resp.status}: {body[:200]}")
                             return 0
             except Exception as e:
                 log_all(f"      [!] Shodan Request Exception: {e}")

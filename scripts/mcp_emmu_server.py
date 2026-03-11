@@ -24,7 +24,13 @@ def get_tools():
         return None
 
 # Create MCP server
-mcp = FastMCP("EMMU-Core")
+mcp = FastMCP(
+    "emmu-core",
+    description="MCP server for EMMU cybersecurity assistant. Provides tools for skill search, notifications, achievement tracking, mission management, and Bug Bounty target handling.",
+    version="1.0.0",
+    transport="tcp",
+    port=5222
+)
 
 # Register EMMU tools to MCP
 @mcp.tool()
@@ -104,4 +110,9 @@ def add_finding(target_id: str, severity: str, name: str, description: str) -> s
     return t.add_target_finding(target_id, severity, name, description) if t else "Error: Tools not loaded"
 
 if __name__ == "__main__":
-    mcp.run()
+    logger.info("Starting EMMU MCP server...")
+    try:
+        asyncio.run(mcp.run())
+    except Exception as e:
+        logger.error(f"Error starting MCP server: {e}")
+        print(f"Error starting MCP server: {e}", file=sys.stderr)

@@ -562,7 +562,9 @@ class ReconPipeline:
                     pass # Clean exit on cancel
 
             # Track and run slow tools
-            self._track_task(ctx.target_id, _run_heavy_tools(list(this_batch_endpoints)))
+            # Bug 2 Fix: _track_task requires 3 args (target_id, step_name, coro).
+            # Previously called with only 2, silently crashing the entire heavy tool chain.
+            self._track_task(ctx.target_id, "heavy_tools", _run_heavy_tools(list(this_batch_endpoints)))
 
             if not this_batch_endpoints:
                 tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints yet.")
