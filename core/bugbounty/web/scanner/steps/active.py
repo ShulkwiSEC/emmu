@@ -335,22 +335,33 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
 
     joined_domains = ",".join(domains)
     mode_label = "ROOT (ssl:)" if is_root_only else "SUBS (hostname:)"
+    filter_key = "ssl" if is_root_only else "hostname"
+    
+    # ── Optimized Query Construction ──────────────────
+    # Shodan doesn't support comma separation for all filters. 
+    # We must use: (filter:"d1" OR filter:"d2") dork
+    domain_query_part = " OR ".join([f'{filter_key}:"{d}"' for d in domains])
+    if len(domains) > 1:
+        domain_query_part = f"({domain_query_part})"
+
     log_all(f"\n═══ 📡 SHODAN {mode_label} STARTED — {len(domains)} domains ═══")
     
     # ── Parallel Query Execution ──────────────────────
-    # We use a semaphore to limit concurrent Shodan API calls to avoid heavy rate limits
-    query_sem = asyncio.Semaphore(10)
+    query_sem = asyncio.Semaphore(5)
+    total_found = 0
     
     async def run_dork(dork_item, category):
+        nonlocal total_found
         dork = dork_item.get("dork")
         if not dork: return 0
         
-        if is_root_only: query = f"ssl:{joined_domains} {dork}"
-        else: query = f"hostname:{joined_domains} {dork}"
+        query = f"{domain_query_part} {dork}"
+        if len(query) > 950:
+            log_all(f"  [!] Query too long ({len(query)} chars). Consider smaller batches.")
+            return 0
         
         async with query_sem:
             try:
-                # Log intent
                 log_all(f"  [$] Shodan API Call: {query[:100]}...")
                 
                 async with aiohttp.ClientSession() as session:
@@ -363,6 +374,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                             
                             if total > 0:
                                 log_all(f"      [+] Found {total} matches for dork: {dork}")
+                                total_found += total
                                 for m in matches:
                                     ip = m.get("ip_str")
                                     port = m.get("port")

@@ -57,7 +57,7 @@ class ShodanGlobalBatcher:
         self.pending_roots: Dict[str, str] = {}      # domain -> target_id
         self.pending_subdomains: Dict[str, str] = {} # domain -> target_id
         self._lock: asyncio.Lock | None = None
-        self._running = False
+        self._running_task: asyncio.Task | None = None
 
     async def _get_lock(self) -> asyncio.Lock:
         if self._lock is None:
@@ -69,23 +69,21 @@ class ShodanGlobalBatcher:
         lock = await self._get_lock()
         async with lock:
             self.pending_roots[domain] = target_id
-            await self._ensure_loop()
+            self._ensure_loop()
 
     async def add_subdomain(self, domain: str, target_id: str):
         """Register subdomains for specific host-based intelligence."""
         lock = await self._get_lock()
         async with lock:
             self.pending_subdomains[domain] = target_id
-            await self._ensure_loop()
+            self._ensure_loop()
 
-    async def _ensure_loop(self):
-        if not self._running:
-            self._running = True
-            asyncio.create_task(self._process_loop())
+    def _ensure_loop(self):
+        if self._running_task is None or self._running_task.done():
+            self._running_task = asyncio.create_task(self._process_loop())
 
     async def _process_loop(self):
         """Wait for more targets, then fire large batch queries."""
-        logger.info("📡 Shodan Batcher: Collection window opened (15s)...")
         await asyncio.sleep(15.0) # Collection window
         
         lock = await self._get_lock()
@@ -94,41 +92,47 @@ class ShodanGlobalBatcher:
             subs = dict(self.pending_subdomains)
             self.pending_roots = {}
             self.pending_subdomains = {}
-            self._running = False
 
-        if not roots and not subs: 
-            logger.info("📡 Shodan Batcher: No domains collected. Loop ending.")
-            return
+        if not roots and not subs: return
         
         from core.bugbounty.targets import TARGET_MANAGER as tm
-        all_tids = set(list(roots.values()) + list(subs.values()))
-        for tid in all_tids:
-            tm.append_log(tid, f"📡 Shodan Batcher: Waking up. Processing {len(roots)} roots and {len(subs)} subdomains across all targets...")
-
         from core.bugbounty.web.scanner.steps import active as active_steps
         
-        # 1. Process Roots (Single domain queries for ssl: filter)
-        for root_domain, target_id in roots.items():
-            await active_steps.shodan_dorks_intelligence_batched([root_domain], {root_domain: target_id}, is_root_only=True)
+        all_tids = set(list(roots.values()) + list(subs.values()))
+        for tid in all_tids:
+            tm.append_log(tid, f"📡 Shodan Batcher: Cycle started. Processing {len(roots)} roots and {len(subs)} subdomains...")
 
-        # 2. Process Subdomains (Batched 100 domains for hostname: filter)
+        # 1. Process Roots (Single domain queries for ssl: filter)
+        for root_domain, tid in roots.items():
+            self.pipeline._track_task(tid, "shodan_dorks", 
+                active_steps.shodan_dorks_intelligence_batched([root_domain], {root_domain: tid}, is_root_only=True))
+
+        # 2. Process Subdomains (Batched 50 domains for hostname: filter)
         sub_list = list(subs.keys())
-        current_batch = []
-        current_len = 0
+        for i in range(0, len(sub_list), 50):
+            sub_batch = sub_list[i:i+50]
+            batch_map = {d: subs[d] for d in sub_batch}
+            
+            # Since this batch affects multiple targets, track it for ALL of them
+            coro = active_steps.shodan_dorks_intelligence_batched(sub_batch, batch_map, is_root_only=False)
+            task = self.pipeline._loop.create_task(coro)
+            
+            affected_tids = set(batch_map.values())
+            with self.pipeline._lock:
+                for tid in affected_tids:
+                    if tid not in self.pipeline._background_tasks: self.pipeline._background_tasks[tid] = {}
+                    if "shodan_dorks" not in self.pipeline._background_tasks[tid]: self.pipeline._background_tasks[tid]["shodan_dorks"] = set()
+                    self.pipeline._background_tasks[tid]["shodan_dorks"].add(task)
+            
+            def _cleanup(t, tids=affected_tids):
+                with self.pipeline._lock:
+                    for tid in tids:
+                        if tid in self.pipeline._background_tasks and "shodan_dorks" in self.pipeline._background_tasks[tid]:
+                            self.pipeline._background_tasks[tid]["shodan_dorks"].discard(t)
+            task.add_done_callback(_cleanup)
         
-        for s in sub_list:
-            added_len = len(s) + 1
-            if len(current_batch) >= 100 or (current_len + added_len > 800):
-                if current_batch:
-                    await active_steps.shodan_dorks_intelligence_batched(current_batch, subs, is_root_only=False)
-                current_batch = [s]
-                current_len = len(s)
-            else:
-                current_batch.append(s)
-                current_len += added_len
-        
-        if current_batch:
-            await active_steps.shodan_dorks_intelligence_batched(current_batch, subs, is_root_only=False)
+        for tid in all_tids:
+            tm.append_log(tid, "📡 Shodan Batcher: Cycle tasks dispatched.")
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
