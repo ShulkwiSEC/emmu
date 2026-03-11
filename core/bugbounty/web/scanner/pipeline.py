@@ -140,18 +140,28 @@ class ReconPipeline:
         os.makedirs(_WORKSPACE_BASE, exist_ok=True)
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
+        self._background_tasks: Dict[str, Dict[str, Set[asyncio.Task]]] = {} # target_id -> {step_name -> tasks}
         self._lock = threading.Lock()
         
-        # Async primitives MUST be initialized inside the loop. 
-        # We'll use None and lazy-init them in the loop context.
         self._enrich_sem: asyncio.Semaphore | None = None
         self._process_sem: asyncio.Semaphore | None = None
         
         self._shodan_batcher = ShodanGlobalBatcher(self)
         
-        # Start Pipeline loop
+        # Start Pipeline loop with improved safety
+        def _run_loop():
+            asyncio.set_event_loop(self._loop)
+            try:
+                # Pre-init primitives in the loop thread
+                self._ensure_primitives()
+                self._loop.run_forever()
+            except Exception as e:
+                logger.critical(f"🔥 PIPELINE LOOP FATAL ERROR: {e}")
+            finally:
+                self._loop.close()
+
         t = threading.Thread(
-            target=self._loop.run_forever, daemon=True, name="pipeline-loop"
+            target=_run_loop, daemon=True, name="pipeline-loop"
         )
         t.start()
 
@@ -170,31 +180,108 @@ class ReconPipeline:
         if self._process_sem is None:
             self._process_sem = asyncio.Semaphore(20)
 
+    def _track_task(self, target_id: str, step_name: str, coro):
+        """Creates and tracks a background task for a specific target/step. Loop-safe."""
+        task = self._loop.create_task(coro)
+        
+        with self._lock:
+            if target_id not in self._background_tasks:
+                self._background_tasks[target_id] = {}
+            
+            if step_name not in self._background_tasks[target_id]:
+                self._background_tasks[target_id][step_name] = set()
+                
+            self._background_tasks[target_id][step_name].add(task)
+        
+        def cleanup(t):
+            with self._lock:
+                if target_id in self._background_tasks and step_name in self._background_tasks[target_id]:
+                    self._background_tasks[target_id][step_name].discard(t)
+        
+        task.add_done_callback(cleanup)
+        return task
+
+    def _cancel_target_tasks(self, target_id: str):
+        """Cancels ALL background tasks for a target. Thread-safe."""
+        with self._lock:
+            target_dict = self._background_tasks.pop(target_id, {})
+        
+        count = 0
+        for step_name, tasks in target_dict.items():
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+                    count += 1
+        logger.info(f"🛑 Pipeline: Cancelled {count} background tasks for target {target_id}")
+
+    def _cancel_step_tasks(self, target_id: str, step_name: str):
+        """Cancels background tasks for a specific step on a target. Thread-safe."""
+        with self._lock:
+            if target_id in self._background_tasks:
+                tasks = self._background_tasks[target_id].pop(step_name, set())
+            else:
+                tasks = set()
+        
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if tasks:
+            logger.info(f"⏭ Pipeline: Cancelled {len(tasks)} tasks for step '{step_name}' on target {target_id}")
+
     # ── Public API ────────────────────────────────────────────────────────────
 
     def start_scan(self, target_id: str, domain: str) -> None:
         with self._lock:
-            if target_id in self._active and not self._active[target_id].done():
-                logger.warning(f"⚠️ Pipeline: Scan for {domain} ({target_id}) is already active. Ignoring.")
-                return
+            # Check if actually active and not just idle in dict
+            if target_id in self._active:
+                fut = self._active[target_id]
+                if not fut.done():
+                    logger.warning(f"⚠️ Pipeline: Scan for {domain} ({target_id}) is already active. Ignoring.")
+                    return
+                else:
+                    self._active.pop(target_id)
+
+            logger.info(f"🚀 Pipeline: Initializing scan for {domain} ({target_id})")
+            
+            # FORCE IMMEDIATE UI UPDATE TO PREVENT 'IDLE' HANG
+            try:
+                from core.bugbounty.targets import TARGET_MANAGER as tm
+                tm.update_target_status(target_id, "Scanning")
+                tm.update_target_phase(target_id, "Starting", "Initializing…", progress=0)
+            except: pass
 
             future = asyncio.run_coroutine_threadsafe(
                 self._run(target_id, domain), self._loop
             )
             self._active[target_id] = future
-            logger.info(f"✅ Pipeline: Scan started for {domain} ({target_id})")
+            logger.info(f"✅ Pipeline: Scan thread-safe dispatch successful for {domain}")
 
     def stop_scan(self, target_id: str) -> None:
         with self._lock:
             future = self._active.pop(target_id, None)
+        
         if future:
             future.cancel()
+        
+        # Explicitly kill background tasks
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0), self._loop).add_done_callback(
+            lambda _: self._cancel_target_tasks(target_id)
+        )
+
         try:
             from core.bugbounty.targets import TARGET_MANAGER
-
             TARGET_MANAGER.update_target_status(target_id, "Stopped")
         except Exception:
             pass
+
+    def pause_scan(self, target_id: str) -> None:
+        """Kills background tasks and allows the main loop to hit the pause check."""
+        # Main loop _check_paused will block progress, but we MUST kill 
+        # background crawlers/dorks immediately or they keep running.
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0), self._loop).add_done_callback(
+            lambda _: self._cancel_target_tasks(target_id)
+        )
+        logger.info(f"⏸ Pipeline: Target {target_id} background tasks purged for PAUSE.")
 
     def run_step(self, target_id: str, step_name: str) -> None:
         asyncio.run_coroutine_threadsafe(
@@ -324,8 +411,8 @@ class ReconPipeline:
             item = PipelineItem("subdomain", value.lower().strip(), source)
             if await state.add(item):
                 tm.add_subdomain(ctx.target_id, value)
-                # Instant background enrichment
-                asyncio.create_task(self._instant_enrich(ctx, value, tm))
+                # Instant background enrichment (TRACKED)
+                self._track_task(ctx.target_id, "instant_enrich", self._instant_enrich(ctx, value, tm))
                 # Notify Cortex if enabled
                 if ctx.is_enabled("cortex_hunting"):
                     await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "subdomain"}, source=source))
@@ -421,8 +508,6 @@ class ReconPipeline:
                 await add_ep(value, source)
 
             # ── TIER 1: Fast Track (High Speed, High Value) ──────────────────
-            # These tools run and block progress to next tool ONLY for this batch
-            # but they are chosen because they are extremely fast.
             fast_tasks = []
             if ctx.is_enabled("httpx_probe"):
                 fast_tasks.append(active_steps.batch_httpx_probe(ctx, b, add_ep_batch, lambda t: tm.add_technology(ctx.target_id, t), tm))
@@ -433,33 +518,39 @@ class ReconPipeline:
                 await asyncio.gather(*fast_tasks)
 
             # ── TIER 2: Deep Discovery (Slow Tools) ──────────────────────────
-            # Crawlers like Katana and Gospider are moved to background tasks
-            # so the pipeline can keep moving to the next batch immediately.
             async def _run_heavy_tools(batch_endpoints):
-                heavy_tasks = []
-                if ctx.is_enabled("katana_spider"):
-                    heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
-                if ctx.is_enabled("gospider"):
-                    heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
-                
-                if heavy_tasks:
-                    await asyncio.gather(*heavy_tasks)
-                
-                # Run Recon on whatever T1 + T2 found
-                recon_tasks = []
-                if batch_endpoints:
-                    if ctx.is_enabled("js_discovery"):
-                        recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
-                    if ctx.is_enabled("param_extract"):
-                        recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
-                    if recon_tasks:
-                        await asyncio.gather(*recon_tasks)
+                try:
+                    heavy_tasks = []
+                    # Katana
+                    if ctx.is_enabled("katana_spider") and not tm.is_step_skipped(ctx.target_id, "katana_spider"):
+                        heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
+                    
+                    # Gospider
+                    await self._check_paused(ctx.target_id)
+                    if ctx.is_enabled("gospider") and not tm.is_step_skipped(ctx.target_id, "gospider"):
+                        heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
+                    
+                    if heavy_tasks:
+                        await asyncio.gather(*heavy_tasks)
+                    
+                    # Recon
+                    recon_tasks = []
+                    if batch_endpoints:
+                        await self._check_paused(ctx.target_id)
+                        if ctx.is_enabled("js_discovery") and not tm.is_step_skipped(ctx.target_id, "js_discovery"):
+                            recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
+                        if ctx.is_enabled("param_extract") and not tm.is_step_skipped(ctx.target_id, "param_extract"):
+                            recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
+                        if recon_tasks:
+                            await asyncio.gather(*recon_tasks)
+                except asyncio.CancelledError:
+                    pass # Clean exit on cancel
 
-            # Fire and forget slow tools for this batch
-            asyncio.create_task(_run_heavy_tools(this_batch_endpoints))
+            # Track and run slow tools
+            self._track_task(ctx.target_id, _run_heavy_tools(list(this_batch_endpoints)))
 
             if not this_batch_endpoints:
-                tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints yet. Heavy tools still crawling...")
+                tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints yet.")
 
         # Global steps (once)
         if ctx.is_enabled("shodan"):
@@ -519,7 +610,6 @@ class ReconPipeline:
             tm.update_target_phase(ctx.target_id, "Endpoint Recon & Analysis", f"batch #{batches_processed+1}")
 
             # Dynamically execute all registered steps in Phase 3 in parallel
-            tasks = []
             for name, func in deep_steps.STEP_REGISTRY.items():
                 async def _run_deep(n=name, f=func):
                     await self._check_paused(ctx.target_id)
@@ -529,13 +619,13 @@ class ReconPipeline:
                             return
                         try:
                             await f(ctx, b, tm)
+                        except asyncio.CancelledError:
+                            raise
                         except Exception as e:
                             tm.append_log(ctx.target_id, f"[!] Deep step '{n}' failed: {e}")
                 
-                tasks.append(_run_deep())
-
-            if tasks:
-                await asyncio.gather(*tasks)
+                # TRACK EACH DEEP STEP
+                self._track_task(ctx.target_id, name, _run_deep())
 
         while sentinel_count < 2:
             try:

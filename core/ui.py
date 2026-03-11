@@ -527,6 +527,11 @@ def target_resume(target_id):
 def api_target_pause(target_id):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
+    
+    # 1. Kill background processes in the engine
+    PIPELINE.pause_scan(target_id)
+    
+    # 2. Update DB flag
     TARGET_MANAGER.pause_target(target_id)
     return jsonify({"status": "paused"})
 
@@ -591,6 +596,10 @@ def api_target_skip_step(target_id, step):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
     
+    # 1. Kill any active background task for this specific step
+    PIPELINE._cancel_step_tasks(target_id, step)
+    
+    # 2. Update DB flag
     TARGET_MANAGER.skip_step(target_id, step)
     return jsonify({"status": "skipped", "step": step})
 
