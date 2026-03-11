@@ -85,6 +85,7 @@ class ShodanGlobalBatcher:
 
     async def _process_loop(self):
         """Wait for more targets, then fire large batch queries."""
+        logger.info("📡 Shodan Batcher: Collection window opened (15s)...")
         await asyncio.sleep(15.0) # Collection window
         
         lock = await self._get_lock()
@@ -95,8 +96,15 @@ class ShodanGlobalBatcher:
             self.pending_subdomains = {}
             self._running = False
 
-        if not roots and not subs: return
+        if not roots and not subs: 
+            logger.info("📡 Shodan Batcher: No domains collected. Loop ending.")
+            return
         
+        from core.bugbounty.targets import TARGET_MANAGER as tm
+        all_tids = set(list(roots.values()) + list(subs.values()))
+        for tid in all_tids:
+            tm.append_log(tid, f"📡 Shodan Batcher: Waking up. Processing {len(roots)} roots and {len(subs)} subdomains across all targets...")
+
         from core.bugbounty.web.scanner.steps import active as active_steps
         
         # 1. Process Roots (Single domain queries for ssl: filter)

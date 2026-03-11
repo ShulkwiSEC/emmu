@@ -306,11 +306,11 @@ async def shodan_dorks_intelligence(ctx: ScanContext, tm) -> None:
         await shodan_dorks_intelligence_batched(all_found, {d: ctx.target_id for d in all_found}, is_root_only=False)
 
 async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict[str, str], is_root_only: bool = False) -> None:
-    """Optimized Shodan Recon — Queries large domain batches (up to 100) with ultra-verbose error logging."""
+    """Optimized Shodan Recon — Queries large batches in parallel with ultra-verbose logging."""
     import yaml
     from core.bugbounty.targets import TARGET_MANAGER as tm
     
-    key = Config.SHODAN_API_KEY.strip()
+    key = (Config.SHODAN_API_KEY or "").strip()
     def log_all(msg):
         # Unique target IDs to avoid duplicate logs in mult-domain batches for same target
         tids = set(domain_map.values())
@@ -318,7 +318,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
             tm.append_log(tid, msg)
 
     if not key:
-        log_all("[!] Shodan Intelligence: API Key missing in Config.")
+        log_all("[!] Shodan Intelligence: API Key missing in Config. Skipping.")
         return
 
     db_path = os.path.join("core", "bugbounty", "utils", "dataset", "shodan_dorks_database.yaml")
@@ -335,28 +335,25 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
 
     joined_domains = ",".join(domains)
     mode_label = "ROOT (ssl:)" if is_root_only else "SUBS (hostname:)"
-    log_all(f"\n═══ 📡 SHODAN {mode_label} — {len(domains)} targets ═══")
+    log_all(f"\n═══ 📡 SHODAN {mode_label} STARTED — {len(domains)} domains ═══")
     
-    async with aiohttp.ClientSession() as session:
-        for category, dorks in database.items():
-            if not isinstance(dorks, list): continue
-            
-            for item in dorks:
-                dork = item.get("dork")
-                if not dork: continue
+    # ── Parallel Query Execution ──────────────────────
+    # We use a semaphore to limit concurrent Shodan API calls to avoid heavy rate limits
+    query_sem = asyncio.Semaphore(10)
+    
+    async def run_dork(dork_item, category):
+        dork = dork_item.get("dork")
+        if not dork: return 0
+        
+        if is_root_only: query = f"ssl:{joined_domains} {dork}"
+        else: query = f"hostname:{joined_domains} {dork}"
+        
+        async with query_sem:
+            try:
+                # Log intent
+                log_all(f"  [$] Shodan API Call: {query[:100]}...")
                 
-                # CHOOSE FILTER BASED ON MODE
-                if is_root_only:
-                    # ssl: is broad, often one root domain is enough to find all subs on that cert
-                    query = f"ssl:{joined_domains} {dork}"
-                else:
-                    # hostname: is specific for catching leaks on un-indexed or secondary hosts
-                    query = f"hostname:{joined_domains} {dork}"
-
-                # Log truncated query for readability
-                log_all(f"  [$] Shodan API: {query[:120]}..." if len(query) > 120 else f"  [$] Shodan API: {query}")
-                
-                try:
+                async with aiohttp.ClientSession() as session:
                     params = {"key": key, "query": query}
                     async with session.get("https://api.shodan.io/shodan/host/search", params=params, timeout=TIMEOUT) as resp:
                         if resp.status == 200:
@@ -365,73 +362,83 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                             total = data.get("total", 0)
                             
                             if total > 0:
-                                log_all(f"      [+] Found {total} matches for dork in this batch.")
-                            
-                            for m in matches:
-                                ip = m.get("ip_str")
-                                port = m.get("port")
-                                hostnames = m.get("hostnames", []) or []
-                                
-                                # Match back to target
-                                target_id = None
-                                matched_domain = None
-                                
-                                for h in hostnames:
-                                    h_lower = h.lower()
-                                    for d in domains:
-                                        if d in h_lower:
-                                            matched_domain = d
-                                            target_id = domain_map[d]
-                                            break
-                                    if target_id: break
-                                
-                                if not target_id:
-                                    # Attempt reverse domain matching
-                                    for d in domains:
-                                        if any(d in hn.lower() for hn in hostnames):
-                                            target_id = domain_map[d]
-                                            matched_domain = d
-                                            break
-
-                                if target_id:
-                                    intel_item = {
-                                        "category": category,
-                                        "dork": dork,
-                                        "ip": ip,
-                                        "port": port,
-                                        "hostnames": hostnames,
-                                        "severity": item.get("severity", "Info"),
-                                        "description": item.get("description", ""),
-                                        "hint": item.get("hint", ""),
-                                        "tags": item.get("tags", []),
-                                        "action": item.get("action", "").format(host=hostnames[0] if hostnames else ip, ip=ip),
-                                        "timestamp": time.time()
-                                    }
-                                    tm.append_log(target_id, f"      [✔] Match Mapped to {matched_domain}: {ip}:{port}")
-                                    tm.add_shodan_intel(target_id, intel_item)
+                                log_all(f"      [+] Found {total} matches for dork: {dork}")
+                                for m in matches:
+                                    ip = m.get("ip_str")
+                                    port = m.get("port")
+                                    hostnames = m.get("hostnames", []) or []
                                     
-                                    if "nuclei" in intel_item["action"] or item.get("severity", "").lower() in ["high", "critical"]:
-                                        tm.add_finding(target_id, item.get("severity", "medium").lower(), 
-                                                     f"Shodan: {item.get('description')}", 
-                                                     f"Target: {hostnames[0] if hostnames else ip}:{port}\nHint: {item.get('hint')}\nAction: {intel_item['action']}")
-                        
+                                    # Match back to target
+                                    target_id = None
+                                    matched_domain = None
+                                    for h in hostnames:
+                                        h_lower = h.lower()
+                                        for d in domain_map.keys():
+                                            if d in h_lower:
+                                                matched_domain = d
+                                                target_id = domain_map[d]
+                                                break
+                                        if target_id: break
+                                    
+                                    if not target_id:
+                                        # Fallback search in cert or reverse dns
+                                        for d in domain_map.keys():
+                                            if any(d in hn.lower() for hn in hostnames):
+                                                target_id = domain_map[d]
+                                                matched_domain = d
+                                                break
+
+                                    if target_id:
+                                        intel_item = {
+                                            "category": category,
+                                            "dork": dork,
+                                            "ip": ip,
+                                            "port": port,
+                                            "hostnames": hostnames,
+                                            "severity": dork_item.get("severity", "Info"),
+                                            "description": dork_item.get("description", ""),
+                                            "hint": dork_item.get("hint", ""),
+                                            "tags": dork_item.get("tags", []),
+                                            "action": dork_item.get("action", "").format(host=hostnames[0] if hostnames else ip, ip=ip),
+                                            "timestamp": time.time()
+                                        }
+                                        tm.append_log(target_id, f"      [✔] Match Mapped to {matched_domain}: {ip}:{port}")
+                                        tm.add_shodan_intel(target_id, intel_item)
+                                        
+                                        if "nuclei" in intel_item["action"] or dork_item.get("severity", "").lower() in ["high", "critical"]:
+                                            tm.add_finding(target_id, dork_item.get("severity", "medium").lower(), 
+                                                         f"Shodan: {dork_item.get('description')}", 
+                                                         f"Target: {hostnames[0] if hostnames else ip}:{port}\nHint: {dork_item.get('hint')}\nAction: {intel_item['action']}")
+                                return total
+                            else:
+                                log_all(f"      [-] No matches for: {dork}")
+                                return 0
                         elif resp.status == 403:
                             body = await resp.text()
                             log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
-                            log_all("      [!] Hint: Queries with multiple filter values might require a paid Shodan tier.")
-                            return
-                        elif resp.status == 401:
-                            log_all("      [!] Shodan API Error 401 (Unauthorized): Invalid API Key.")
-                            return
+                            return 0
                         elif resp.status == 429:
-                            log_all("      [!] Shodan API Error 429 (Rate Limit): Backing off...")
-                            await asyncio.sleep(10.0)
+                            log_all("      [!] Shodan API Error 429 (Rate Limit). Backing off.")
+                            await asyncio.sleep(5.0)
+                            return 0
                         else:
-                            body = await resp.text()
-                            log_all(f"      [!] Shodan API Error {resp.status}: {body}")
-                except Exception as e:
-                    log_all(f"      [!] Request Exception: {e}")
-                    continue
+                            log_all(f"      [!] Shodan API Error {resp.status}")
+                            return 0
+            except Exception as e:
+                log_all(f"      [!] Query Exception: {e}")
+                return 0
+
+    # Collect all tasks
+    tasks = []
+    for category, dorks in database.items():
+        if not isinstance(dorks, list): continue
+        for item in dorks:
+            tasks.append(run_dork(item, category))
+    
+    if tasks:
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        total_found = sum(r for r in results if isinstance(r, int))
+        log_all(f"═══ 📡 SHODAN {mode_label} COMPLETE — Found {total_found} matches total ═══\n")
 
 # ── Registry ──────────────────────────────────────────────────────────────────
 ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract", "shodan_dorks"]

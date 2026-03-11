@@ -422,28 +422,61 @@
   .expandable-tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 3px;
-    max-height: 26px;
+    gap: 4px;
+    max-height: 28px;
     overflow: hidden;
-    transition: all 0.2s ease;
-    width: 160px;
-    padding: 2px;
+    transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
+                width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+                background 0.2s ease;
+    width: 180px;
+    padding: 4px 10px;
+    cursor: pointer;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.05);
+    border-radius: 6px;
     position: relative;
+    align-items: center;
   }
   .expandable-tags:hover {
-    max-height: 300px;
-    overflow-y: auto;
-    background: #09090b;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    width: 240px;
-    position: absolute;
-    z-index: 100;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.8);
-    padding: 8px;
-    margin-top: -10px;
+    background: rgba(255,255,255,0.08);
+    border-color: var(--primary-color);
   }
+  .expandable-tags.is-expanded {
+    max-height: 600px;
+    overflow-y: auto;
+    background: #0c0c0e;
+    border: 1px solid var(--primary-color);
+    border-radius: 8px;
+    width: 320px;
+    position: absolute;
+    z-index: 10000;
+    box-shadow: 0 25px 60px rgba(0,0,0,1);
+    padding: 16px;
+    margin-top: -10px;
+    cursor: default;
+    transform: translateY(-2px);
+  }
+  .expandable-tags:not(.is-expanded)::after {
+    content: '...';
+    font-size: 0.8rem;
+    color: var(--primary-color);
+    margin-left: auto;
+    font-weight: 900;
+    letter-spacing: 1px;
+  }
+  .expandable-tags.is-expanded::after {
+    content: '✕';
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-size: 0.6rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    opacity: 0.5;
+  }
+  .expandable-tags.is-expanded::after:hover { opacity: 1; color: var(--danger-color); }
   .expandable-tags::-webkit-scrollbar { width: 3px; }
+  .expandable-tags::-webkit-scrollbar-thumb { background: var(--primary-color); border-radius: 10px; }
 
   .domain-cell {
     font-family: 'Space Mono', monospace;
@@ -1034,6 +1067,28 @@
     if (DATA_TABS.includes(name)) renderPane(name);
   }
 
+  // Global click listener to close expanded tags when clicking outside
+  document.addEventListener('click', (e) => {
+      if (!e.target.closest('.expandable-tags')) {
+          document.querySelectorAll('.expandable-tags.is-expanded').forEach(el => {
+              el.classList.remove('is-expanded');
+          });
+      }
+  });
+
+  function toggleDropdown(el, event) {
+      event.stopPropagation();
+      const isExpanded = el.classList.contains('is-expanded');
+      
+      // Close all others
+      document.querySelectorAll('.expandable-tags.is-expanded').forEach(other => {
+          if (other !== el) other.classList.remove('is-expanded');
+      });
+      
+      // Toggle current
+      el.classList.toggle('is-expanded');
+  }
+
   // ── Poll ───────────────────────────────────────────────
   async function poll() {
     try {
@@ -1065,8 +1120,27 @@
       window.all_api_routes   = t.api_routes   || {};
       window.all_hunter_logs  = t.hunter_logs  || [];
       window.all_shodan_intel = t.shodan_intel || [];
-      window.subdomain_info   = {{ subdomain_info | tojson }};
-      window.live_subdomains  = {{ live_subdomains | list | tojson }};
+      
+      // Dynamically re-calculate subdomain info map from flat lists
+      const infoMap = {};
+      (t.subdomains || []).forEach(s => {
+          const d = s.domain.toLowerCase();
+          infoMap[d] = { techs: [], ips: [] };
+      });
+      (t.technologies || []).forEach(item => {
+          if (item.includes('|')) {
+              const [d, val] = item.toLowerCase().split('|');
+              if (infoMap[d]) infoMap[d].techs.push(val);
+          }
+      });
+      (t.ips || []).forEach(item => {
+          if (item.includes('|')) {
+              const [d, val] = item.toLowerCase().split('|');
+              if (infoMap[d]) infoMap[d].ips.push(val);
+          }
+      });
+      window.subdomain_info = infoMap;
+      window.live_subdomains = (t.subdomains || []).filter(s => s.is_live).map(s => s.domain);
 
       // Stat counts
       const counts = {
@@ -1260,8 +1334,8 @@
         <td><div class="title-scroll">${title}</div></td>
         <td><span class="badge-pip" style="background:${live?'var(--success-color)':'#ef4444'}"></span> <span style="color:${live?'var(--success-color)':'#ef4444'}; font-weight:800;">${live?'ON':'OFF'}</span></td>
         <td><span class="lfi-badge ${lfi?'lfi-vuln':'lfi-safe'}">${lfi?'VULNERABLE':'SAFE'}</span></td>
-        <td style="position:relative;"><div class="expandable-tags">${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
-        <td style="position:relative;"><div class="expandable-tags">${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
+        <td style="position:relative;"><div class="expandable-tags" onclick="toggleDropdown(this, event)">${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
+        <td style="position:relative;"><div class="expandable-tags" onclick="toggleDropdown(this, event)">${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
       </tr>`;
     }
 
