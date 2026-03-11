@@ -419,6 +419,32 @@
   .infra-table tr:last-child td { border-bottom: none; }
   .infra-table tr:hover td { background: rgba(255,255,255,0.02); }
 
+  .expandable-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    max-height: 26px;
+    overflow: hidden;
+    transition: all 0.2s ease;
+    width: 160px;
+    padding: 2px;
+    position: relative;
+  }
+  .expandable-tags:hover {
+    max-height: 300px;
+    overflow-y: auto;
+    background: #09090b;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 240px;
+    position: absolute;
+    z-index: 100;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.8);
+    padding: 8px;
+    margin-top: -10px;
+  }
+  .expandable-tags::-webkit-scrollbar { width: 3px; }
+
   .domain-cell {
     font-family: 'Space Mono', monospace;
     font-size: 0.78rem;
@@ -1108,7 +1134,40 @@
     const q = state.filter;
     let filtered = items.filter(it => {
       const txt = (it.value || it.name || it.route || (typeof it === 'string' ? it : '')).toLowerCase();
-      return txt.includes(q) || (it.description||'').toLowerCase().includes(q) || (it.source||'').toLowerCase().includes(q);
+      const desc = (it.description||'').toLowerCase();
+      const src = (it.source||'').toLowerCase();
+      
+      if (!q.trim()) return true;
+
+      // Advanced Infrastructure Filtering (Inclusion/Exclusion)
+      if (paneId === 'infrastructure') {
+          const sub = it.domain || it.value || '';
+          const info = (window.subdomain_info || {})[sub] || { techs:[], ips:[] };
+          const techs = (info.techs || []).map(t => t.toLowerCase());
+          
+          const searchTerms = q.split(' ').filter(s => s.length > 0);
+          let pass = true;
+          
+          for (let term of searchTerms) {
+              if (term.startsWith('-')) {
+                  const exclude = term.substring(1);
+                  if (exclude && techs.some(t => t.includes(exclude))) {
+                      pass = false;
+                      break;
+                  }
+              } else {
+                  const matchTech = techs.some(t => t.includes(term));
+                  const matchOther = txt.includes(term) || desc.includes(term) || src.includes(term);
+                  if (!matchTech && !matchOther) {
+                      pass = false;
+                      break;
+                  }
+              }
+          }
+          return pass;
+      }
+
+      return txt.includes(q) || desc.includes(q) || src.includes(q);
     });
 
     // Sort
@@ -1194,15 +1253,15 @@
       const live = item.is_live || (window.live_subdomains || []).includes(sub);
       const title = item.title || '—';
       const lfi   = item.is_lfi;
-      const ips  = (info.ips || []).map(ip => `<span class=\"ip-tag\">${ip}</span>`).join('');
-      const techs= (info.techs||[]).slice(0,4).map(t => `<span class=\"tech-tag\">${t}</span>`).join('');
+      const ips  = (info.ips || []).map(ip => `<span class="ip-tag">${ip}</span>`).join('');
+      const techs= (info.techs||[]).map(t => `<span class="tech-tag">${t}</span>`).join('');
       return `<tr>
-        <td><div class=\"domain-cell\"><span class=\"${live?'live-dot':'live-dot dead-dot'}\"></span>${sub}</div></td>
-        <td><div class=\"title-scroll\">${title}</div></td>
-        <td><span class=\"badge-pip\" style=\"background:${live?'var(--success-color)':'#ef4444'}\"></span> <span style=\"color:${live?'var(--success-color)':'#ef4444'}; font-weight:800;\">${live?'ON':'OFF'}</span></td>
-        <td><span class=\"lfi-badge ${lfi?'lfi-vuln':'lfi-safe'}\">${lfi?'VULNERABLE':'SAFE'}</span></td>
-        <td>${ips || '<span style=\"color:var(--text-secondary);font-size:0.65rem;\">—</span>'}</td>
-        <td>${techs || '<span style=\"color:var(--text-secondary);font-size:0.65rem;\">—</span>'}</td>
+        <td><div class="domain-cell"><span class="${live?'live-dot':'live-dot dead-dot'}"></span>${sub}</div></td>
+        <td><div class="title-scroll">${title}</div></td>
+        <td><span class="badge-pip" style="background:${live?'var(--success-color)':'#ef4444'}"></span> <span style="color:${live?'var(--success-color)':'#ef4444'}; font-weight:800;">${live?'ON':'OFF'}</span></td>
+        <td><span class="lfi-badge ${lfi?'lfi-vuln':'lfi-safe'}">${lfi?'VULNERABLE':'SAFE'}</span></td>
+        <td style="position:relative;"><div class="expandable-tags">${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
+        <td style="position:relative;"><div class="expandable-tags">${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
       </tr>`;
     }
 
