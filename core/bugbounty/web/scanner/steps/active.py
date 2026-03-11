@@ -47,8 +47,6 @@ async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
         await asyncio.sleep(2.0)
 
     # Use global subprocess semaphore if available to prevent system exhaustion
-    # Note: We assume ReconPipeline is initialized and has _process_sem
-    # If not (e.g. manual CLI), we proceed without limit.
     sem_cm = ReconPipeline._instance._process_sem if hasattr(ReconPipeline, "_instance") else None
     
     if tm:
@@ -288,20 +286,15 @@ async def shodan_dorks_intelligence(ctx: ScanContext, tm) -> None:
     
     # Get all subdomains found so far
     subdomains = tm.get_subdomains(ctx.target_id)
-    
-    # We always include the main domain
     all_found = list(set([ctx.domain] + subdomains))
     
     if hasattr(ReconPipeline, "_instance") and ReconPipeline._instance:
         tm.append_log(ctx.target_id, f"[*] Shodan Intelligence: Registering {len(all_found)} domains for optimized dorking...")
-        # Register main domain as a 'root' for cert-based ssl: dorking
         await ReconPipeline._instance._shodan_batcher.add_root(ctx.domain, ctx.target_id)
-        # Register all domains for batched hostname: dorking
         for d in all_found:
             await ReconPipeline._instance._shodan_batcher.add_subdomain(d, ctx.target_id)
     else:
         tm.append_log(ctx.target_id, "[!] Shodan Intelligence: Running standalone.")
-        # Standalone still uses the optimized batched function
         await shodan_dorks_intelligence_batched(all_found, {d: ctx.target_id for d in all_found}, is_root_only=True)
         await shodan_dorks_intelligence_batched(all_found, {d: ctx.target_id for d in all_found}, is_root_only=False)
 
@@ -312,13 +305,12 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
     
     key = (Config.SHODAN_API_KEY or "").strip()
     def log_all(msg):
-        # Unique target IDs to avoid duplicate logs in mult-domain batches for same target
         tids = set(domain_map.values())
         for tid in tids:
             tm.append_log(tid, msg)
 
     if not key:
-        log_all("[!] Shodan Intelligence: API Key missing in Config. Skipping.")
+        log_all("[!] Shodan Intelligence: API Key missing. Skipping.")
         return
 
     db_path = os.path.join("core", "bugbounty", "utils", "dataset", "shodan_dorks_database.yaml")
@@ -333,21 +325,16 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         log_all(f"[!] Shodan Intelligence: Error loading YAML: {e}")
         return
 
-    joined_domains = ",".join(domains)
     mode_label = "ROOT (ssl:)" if is_root_only else "SUBS (hostname:)"
     filter_key = "ssl" if is_root_only else "hostname"
     
-    # ── Optimized Query Construction ──────────────────
-    # Shodan doesn't support comma separation for all filters. 
-    # We must use: (filter:"d1" OR filter:"d2") dork
     domain_query_part = " OR ".join([f'{filter_key}:"{d}"' for d in domains])
     if len(domains) > 1:
         domain_query_part = f"({domain_query_part})"
 
     log_all(f"\n═══ 📡 SHODAN {mode_label} STARTED — {len(domains)} domains ═══")
     
-    # ── Parallel Query Execution ──────────────────────
-    query_sem = asyncio.Semaphore(5)
+    query_sem = asyncio.Semaphore(10)
     total_found = 0
     
     async def run_dork(dork_item, category):
@@ -356,50 +343,44 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         if not dork: return 0
         
         query = f"{domain_query_part} {dork}"
-        if len(query) > 950:
-            log_all(f"  [!] Query too long ({len(query)} chars). Consider smaller batches.")
+        if len(query) > 900:
+            log_all(f"  [!] Query too long ({len(query)} chars). Skipping dork: {dork[:30]}...")
             return 0
         
         async with query_sem:
             try:
                 log_all(f"  [$] Shodan API Call: {query[:100]}...")
-                
                 async with aiohttp.ClientSession() as session:
                     params = {"key": key, "query": query}
                     async with session.get("https://api.shodan.io/shodan/host/search", params=params, timeout=TIMEOUT) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             matches = data.get("matches", [])
-                            total = data.get("total", 0)
-                            
-                            if total > 0:
-                                log_all(f"      [+] Found {total} matches for dork: {dork}")
-                                total_found += total
+                            count = data.get("total", 0)
+                            if count > 0:
+                                log_all(f"      [+] Found {count} matches for: {dork}")
+                                total_found += count
                                 for m in matches:
                                     ip = m.get("ip_str")
                                     port = m.get("port")
                                     hostnames = m.get("hostnames", []) or []
-                                    
-                                    # Match back to target
                                     target_id = None
                                     matched_domain = None
                                     for h in hostnames:
-                                        h_lower = h.lower()
+                                        h_l = h.lower()
                                         for d in domain_map.keys():
-                                            if d in h_lower:
+                                            if d in h_l:
                                                 matched_domain = d
                                                 target_id = domain_map[d]
                                                 break
                                         if target_id: break
-                                    
                                     if not target_id:
-                                        # Fallback search in cert or reverse dns
+                                        cert_data = str(m.get("ssl", {}).get("cert", {})).lower()
                                         for d in domain_map.keys():
-                                            if any(d in hn.lower() for hn in hostnames):
-                                                target_id = domain_map[d]
+                                            if d in cert_data:
                                                 matched_domain = d
+                                                target_id = domain_map[d]
                                                 break
-
                                     if target_id:
                                         intel_item = {
                                             "category": category,
@@ -416,41 +397,40 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                                         }
                                         tm.append_log(target_id, f"      [✔] Match Mapped to {matched_domain}: {ip}:{port}")
                                         tm.add_shodan_intel(target_id, intel_item)
-                                        
                                         if "nuclei" in intel_item["action"] or dork_item.get("severity", "").lower() in ["high", "critical"]:
                                             tm.add_finding(target_id, dork_item.get("severity", "medium").lower(), 
                                                          f"Shodan: {dork_item.get('description')}", 
                                                          f"Target: {hostnames[0] if hostnames else ip}:{port}\nHint: {dork_item.get('hint')}\nAction: {intel_item['action']}")
-                                return total
+                                return count
                             else:
-                                log_all(f"      [-] No matches for: {dork}")
+                                log_all(f"      [-] No matches: {dork}")
                                 return 0
                         elif resp.status == 403:
                             body = await resp.text()
                             log_all(f"      [!] Shodan API Error 403 (Forbidden): {body}")
                             return 0
                         elif resp.status == 429:
-                            log_all("      [!] Shodan API Error 429 (Rate Limit). Backing off.")
+                            log_all("      [!] Shodan API Error 429 (Rate Limit). Backing off...")
                             await asyncio.sleep(5.0)
                             return 0
                         else:
-                            log_all(f"      [!] Shodan API Error {resp.status}")
+                            body = await resp.text()
+                            log_all(f"      [!] Shodan API Error {resp.status}: {body}")
                             return 0
             except Exception as e:
-                log_all(f"      [!] Query Exception: {e}")
+                log_all(f"      [!] Shodan Request Exception: {e}")
                 return 0
 
-    # Collect all tasks
     tasks = []
-    for category, dorks in database.items():
-        if not isinstance(dorks, list): continue
-        for item in dorks:
-            tasks.append(run_dork(item, category))
+    for cat, dorks in database.items():
+        if isinstance(dorks, list):
+            for d in dorks: tasks.append(run_dork(d, cat))
     
     if tasks:
         results = await asyncio.gather(*tasks, return_exceptions=True)
-        total_found = sum(r for r in results if isinstance(r, int))
-        log_all(f"═══ 📡 SHODAN {mode_label} COMPLETE — Found {total_found} matches total ═══\n")
+        valid_counts = [r for r in results if isinstance(r, int)]
+        total_found = sum(valid_counts)
+        log_all(f"═══ 📡 SHODAN {mode_label} COMPLETE — Total matches: {total_found} ═══\n")
 
 # ── Registry ──────────────────────────────────────────────────────────────────
 ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract", "shodan_dorks"]

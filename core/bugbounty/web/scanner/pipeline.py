@@ -260,6 +260,7 @@ class ReconPipeline:
                 from core.bugbounty.targets import TARGET_MANAGER as tm
                 tm.update_target_status(target_id, "Scanning")
                 tm.update_target_phase(target_id, "Starting", "Initializing…", progress=0)
+                tm.append_log(target_id, f"🎯 Scan started for {domain}")
             except: pass
 
             future = asyncio.run_coroutine_threadsafe(
@@ -275,7 +276,7 @@ class ReconPipeline:
         if future:
             future.cancel()
         
-        # Explicitly kill background tasks
+        # Explicitly kill ALL background tasks
         asyncio.run_coroutine_threadsafe(asyncio.sleep(0), self._loop).add_done_callback(
             lambda _: self._cancel_target_tasks(target_id)
         )
@@ -287,13 +288,12 @@ class ReconPipeline:
             pass
 
     def pause_scan(self, target_id: str) -> None:
-        """Kills background tasks and allows the main loop to hit the pause check."""
-        # Main loop _check_paused will block progress, but we MUST kill 
-        # background crawlers/dorks immediately or they keep running.
+        """Kills background tasks immediately to freeze the scan state."""
+        # Purge all active subprocess tasks for this target
         asyncio.run_coroutine_threadsafe(asyncio.sleep(0), self._loop).add_done_callback(
             lambda _: self._cancel_target_tasks(target_id)
         )
-        logger.info(f"⏸ Pipeline: Target {target_id} background tasks purged for PAUSE.")
+        logger.info(f"⏸ Pipeline: Target {target_id} tasks purged for PAUSE.")
 
     def run_step(self, target_id: str, step_name: str) -> None:
         asyncio.run_coroutine_threadsafe(
@@ -474,10 +474,13 @@ class ReconPipeline:
                     tm.append_log(ctx.target_id, f"  [✓] {n}")
                 except asyncio.TimeoutError:
                     tm.append_log(ctx.target_id, f"  [⏰] {n} timed out")
+                except asyncio.CancelledError:
+                    raise
                 except Exception as e:
                     tm.append_log(ctx.target_id, f"  [✗] {n} error: {e}")
 
-            tasks.append(asyncio.create_task(_run_step()))
+            # TRACK EVERY PASSIVE STEP
+            tasks.append(self._track_task(ctx.target_id, name, _run_step()))
 
         await asyncio.gather(*tasks, return_exceptions=True)
 
@@ -575,11 +578,6 @@ class ReconPipeline:
             await active_steps.batch_cloud_enum(ctx, [], tm)
             on_step_done("cloud_enum", "Active Discovery")
 
-        if ctx.is_enabled("shodan_dorks"):
-            tm.update_target_phase(ctx.target_id, "Active Discovery", "shodan_dorks")
-            await active_steps.shodan_dorks_intelligence(ctx, tm)
-            on_step_done("shodan_dorks", "Active Discovery")
-
         while not sentinel_seen:
             try:
                 item = await asyncio.wait_for(state.sub_queue.get(), timeout=5.0)
@@ -597,6 +595,13 @@ class ReconPipeline:
                 await flush(batch)
                 batch = []
                 batches_processed += 1
+
+        # ── Shodan Dorks (Run after full subdomain discovery) ──────────────
+        if ctx.is_enabled("shodan_dorks"):
+            tm.update_target_phase(ctx.target_id, "Active Discovery", "shodan_dorks")
+            tm.append_log(ctx.target_id, "[*] Active Discovery: Queuing domains for Intelligent Shodan Dorking...")
+            await active_steps.shodan_dorks_intelligence(ctx, tm)
+            on_step_done("shodan_dorks", "Active Discovery")
 
         # Mark streaming steps done
         for s in ["httpx_probe", "naabu_ports", "katana_spider", "gospider"]:
