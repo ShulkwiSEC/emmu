@@ -20,6 +20,7 @@ import time
 
 import aiohttp
 
+from core.bugbounty.web.scanner.steps.deep import register_step
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
 
@@ -496,5 +497,76 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         total_found = sum(valid_counts)
         log_all(f"═══ 📡 SHODAN {mode_label} COMPLETE — Total matches: {total_found} ═══\n")
 
+async def step_surgical_fuzz(ctx: ScanContext, batch, add_ep, tm):
+    import asyncio, json, tempfile
+    from urllib.parse import urlparse
+    from pathlib import Path
+    WORDLIST = "/usr/share/seclists/Discovery/Web-Content/raft-small-files.txt"
+    hosts = {
+        urlparse(u).netloc
+        for u in batch
+        if u.startswith("http") and ctx.domain in urlparse(u).netloc
+    }
+    if not hosts:
+        return
+    sem = asyncio.Semaphore(5)
+    async def fuzz_host(host):
+        async with sem:
+            target = f"https://{host}/FUZZ"
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
+            output = tmp.name
+            tmp.close()
+
+            cmd = [
+                "ffuf",
+                "-u", target,
+                "-w", WORDLIST,
+                "-mc", "200,204,301,302,307,401,403",
+                "-t", "80",
+                "-timeout", "5",
+                "-of", "json",
+                "-o", output,
+                "-s"
+            ]
+
+            tm.append_log(ctx.target_id, f"[surgical_fuzz] scanning {host}")
+
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL
+                )
+                await proc.wait()
+
+                if not Path(output).exists():
+                    return
+
+                with open(output) as f:
+                    data = json.load(f)
+
+                for r in data.get("results", []):
+
+                    url = r.get("url")
+                    status = r.get("status")
+
+                    if not url:
+                        continue
+
+                    await add_ep(url, "ffuf")
+
+                    tm.append_log(
+                        ctx.target_id,
+                        f"[surgical_fuzz] {status} {url}"
+                    )
+
+            except Exception as e:
+                tm.append_log(ctx.target_id, f"[surgical_fuzz error] {host} -> {e}")
+
+            finally:
+                Path(output).unlink(missing_ok=True)
+
+    await asyncio.gather(*(fuzz_host(h) for h in hosts))
+
 # ── Registry ──────────────────────────────────────────────────────────────────
-ALL_STEPS = ["katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract", "shodan_dorks"]
+ALL_STEPS = ["surgical_fuzz","katana_spider", "gospider", "httpx_probe", "shodan", "naabu_ports", "cloud_enum", "js_discovery", "param_extract", "shodan_dorks"]

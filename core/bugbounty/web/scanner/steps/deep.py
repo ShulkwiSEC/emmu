@@ -214,51 +214,7 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                             for ip in set(ips):
                                 tm.add_finding(ctx.target_id, "info", "Internal IP Disclosure", f"Internal IP {ip} found in {url}")
             except: pass
-    await asyncio.gather(*[_check(u) for u in valid_urls])
-
-@register_step("surgical_fuzz")
-async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Sensitive file fuzzing using ffuf."""
-    import asyncio, json, tempfile
-    from urllib.parse import urlparse
-    from pathlib import Path
-    WORDLIST = "/usr/share/seclists/Discovery/Web-Content/raft-small-files.txt"
-    hosts = { urlparse(u).netloc for u in batch if u.startswith("http") and ctx.domain in urlparse(u).netloc}
-    if not hosts:
-        return
-    sem = asyncio.Semaphore(5)
-    async def fuzz_host(host):
-        async with sem:
-            target = f"https://{host}/FUZZ"
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
-            output = tmp.name
-            tmp.close()
-            cmd = ["ffuf","-u", target,"-w", WORDLIST,"-mc", "200,204,301,302,307,401,403","-t", "80","-timeout", "5","-of", "json","-o", output,"-s"]
-            tm.append_log(ctx.target_id, f"[surgical_fuzz] scanning {host}")
-            try:
-                proc = await asyncio.create_subprocess_exec(*cmd,stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL)
-                await proc.wait()
-                if not Path(output).exists():
-                    tm.append_log(ctx.target_id, f"[surgical_fuzz] no output for {host}")
-                    return
-                with open(output) as f:
-                    data = json.load(f)
-                for r in data.get("results", []):
-                    url = r.get("url")
-                    status = r.get("status")
-                    length = r.get("length", 0)
-                    if not url or length < 100:
-                        continue
-                    tm.append_log(ctx.target_id,f"[surgical_fuzz] {status} {url}")
-                    tm.add_finding(ctx.target_id,"high","Sensitive File Exposure",f"{url} (status={status}, size={length})")
-            except Exception as e:
-                tm.append_log(ctx.target_id, f"[surgical_fuzz error] {host} -> {e}")
-            finally:
-                try:
-                    Path(output).unlink(missing_ok=True)
-                except:
-                    pass
-    await asyncio.gather(*(fuzz_host(h) for h in hosts))
+    await asyncio.gather(*[_check(u) for u in valid_urls])  
 
 @register_step("lfi_probe")
 async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
@@ -351,6 +307,7 @@ async def step_js_analysis(ctx: ScanContext, batch, tm):
 
     # Run max 40 JS URLs concurrently
     await asyncio.gather(*(run(u) for u in js_urls[:100]))
+
 @register_step("injection_probe")
 async def step_injection_probe(ctx: ScanContext, batch, tm):
     """Injection fuzzing via internal NucleiFuzzer wrapper."""

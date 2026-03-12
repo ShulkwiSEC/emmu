@@ -558,6 +558,7 @@ class ReconPipeline:
                     if ctx.is_enabled("katana_spider") and not tm.is_step_skipped(ctx.target_id, "katana_spider"):
                         heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
                     
+                    
                     # Gospider
                     await self._check_paused(ctx.target_id)
                     if ctx.is_enabled("gospider") and not tm.is_step_skipped(ctx.target_id, "gospider"):
@@ -574,6 +575,10 @@ class ReconPipeline:
                             recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
                         if ctx.is_enabled("param_extract") and not tm.is_step_skipped(ctx.target_id, "param_extract"):
                             recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
+                        # ── Surgical fuzz (path discovery)
+                        if ctx.is_enabled("surgical_fuzz") and not tm.is_step_skipped(ctx.target_id, "surgical_fuzz"):
+                            recon_tasks.append(active_steps.step_surgical_fuzz(ctx, batch_endpoints, add_ep_batch, tm))
+
                         if recon_tasks:
                             await asyncio.gather(*recon_tasks)
                 except asyncio.CancelledError:
@@ -624,7 +629,7 @@ class ReconPipeline:
             on_step_done("shodan_dorks", "Active Discovery")
 
         # Mark streaming steps done
-        for s in ["httpx_probe", "naabu_ports", "katana_spider", "gospider"]:
+        for s in ["httpx_probe", "naabu_ports", "katana_spider", "gospider", "js_discovery", "param_extract", "surgical_fuzz"]:
             if ctx.is_enabled(s): on_step_done(s, "Active Discovery")
 
         await state.ep_queue.put(None)
@@ -755,6 +760,9 @@ class ReconPipeline:
                     await deep_steps.step_injection_probe(ctx, endpoints, tm)
                 elif step_name == "js_analysis":
                     await deep_steps.step_js_analysis(ctx, endpoints, tm)
+                elif step_name == "surgical_fuzz":
+                    endpoints = tm.get_endpoints(target_id)
+                    await active_steps.step_surgical_fuzz(ctx, endpoints, _noop, tm)
 
             tm.mark_step_complete(target_id, step_name)
             tm.append_log(target_id, f"[✓] Manual step '{step_name}' complete.")
