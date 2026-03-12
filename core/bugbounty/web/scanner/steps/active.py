@@ -521,7 +521,7 @@ async def step_surgical_fuzz(ctx: ScanContext, batch, add_ep, tm):
                 "ffuf",
                 "-u", target,
                 "-w", WORDLIST,
-                "-mc", "200,204,301,302,307,401,403",
+                "-mc", "200,403",
                 "-t", "80",
                 "-timeout", "5",
                 "-of", "json",

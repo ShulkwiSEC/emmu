@@ -551,43 +551,45 @@ class ReconPipeline:
                 await asyncio.gather(*fast_tasks)
 
             # ── TIER 2: Deep Discovery (Slow Tools) ──────────────────────────
-            async def _run_heavy_tools(batch_endpoints):
+            async def _run_and_track_heavy_tools():
                 try:
-                    heavy_tasks = []
-                    # Katana
+                    # Run web crawlers first and wait for them
+                    web_crawl_tasks = []
                     if ctx.is_enabled("katana_spider") and not tm.is_step_skipped(ctx.target_id, "katana_spider"):
-                        heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
+                        web_crawl_tasks.append(
+                            self._track_task(ctx.target_id, "katana_spider", 
+                                             active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
+                        )
                     
-                    
-                    # Gospider
-                    await self._check_paused(ctx.target_id)
                     if ctx.is_enabled("gospider") and not tm.is_step_skipped(ctx.target_id, "gospider"):
-                        heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
-                    
-                    if heavy_tasks:
-                        await asyncio.gather(*heavy_tasks)
-                    
-                    # Recon
-                    recon_tasks = []
-                    if batch_endpoints:
-                        await self._check_paused(ctx.target_id)
-                        if ctx.is_enabled("js_discovery") and not tm.is_step_skipped(ctx.target_id, "js_discovery"):
-                            recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
-                        if ctx.is_enabled("param_extract") and not tm.is_step_skipped(ctx.target_id, "param_extract"):
-                            recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
-                        # ── Surgical fuzz (path discovery)
-                        if ctx.is_enabled("surgical_fuzz") and not tm.is_step_skipped(ctx.target_id, "surgical_fuzz"):
-                            recon_tasks.append(active_steps.step_surgical_fuzz(ctx, batch_endpoints, add_ep_batch, tm))
+                        web_crawl_tasks.append(
+                            self._track_task(ctx.target_id, "gospider",
+                                             active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
+                        )
 
-                        if recon_tasks:
-                            await asyncio.gather(*recon_tasks)
+                    if web_crawl_tasks:
+                        await asyncio.gather(*web_crawl_tasks)
+
+                    # Now run recon tools on the fully populated endpoint list for this batch
+                    recon_endpoints = list(this_batch_endpoints)
+                    if not recon_endpoints:
+                        return
+
+                    # These can run in parallel
+                    recon_coros = []
+                    if ctx.is_enabled("js_discovery") and not tm.is_step_skipped(ctx.target_id, "js_discovery"):
+                        self._track_task(ctx.target_id, "js_discovery", active_steps.batch_js_discovery(ctx, recon_endpoints, tm))
+                    
+                    if ctx.is_enabled("param_extract") and not tm.is_step_skipped(ctx.target_id, "param_extract"):
+                        self._track_task(ctx.target_id, "param_extract", active_steps.batch_param_extract(ctx, recon_endpoints, tm))
+
+                    if ctx.is_enabled("surgical_fuzz") and not tm.is_step_skipped(ctx.target_id, "surgical_fuzz"):
+                        self._track_task(ctx.target_id, "surgical_fuzz", active_steps.step_surgical_fuzz(ctx, recon_endpoints, add_ep_batch, tm))
+
                 except asyncio.CancelledError:
                     pass # Clean exit on cancel
 
-            # Track and run slow tools
-            # Bug 2 Fix: _track_task requires 3 args (target_id, step_name, coro).
-            # Previously called with only 2, silently crashing the entire heavy tool chain.
-            self._track_task(ctx.target_id, "heavy_tools", _run_heavy_tools(list(this_batch_endpoints)))
+            self._track_task(ctx.target_id, "heavy_tools_coordinator", _run_and_track_heavy_tools())
 
             if not this_batch_endpoints:
                 tm.append_log(ctx.target_id, f"    [!] Batch #{batches_processed+1} found 0 live endpoints yet.")
@@ -760,9 +762,6 @@ class ReconPipeline:
                     await deep_steps.step_injection_probe(ctx, endpoints, tm)
                 elif step_name == "js_analysis":
                     await deep_steps.step_js_analysis(ctx, endpoints, tm)
-                elif step_name == "surgical_fuzz":
-                    endpoints = tm.get_endpoints(target_id)
-                    await active_steps.step_surgical_fuzz(ctx, endpoints, _noop, tm)
 
             tm.mark_step_complete(target_id, step_name)
             tm.append_log(target_id, f"[✓] Manual step '{step_name}' complete.")
