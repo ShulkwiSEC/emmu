@@ -16,7 +16,6 @@ import json
 import math
 from typing import List, Dict, Callable, Any, Optional
 from urllib.parse import urlparse
-
 import aiohttp
 import yaml
 import re
@@ -43,7 +42,6 @@ def register_step(name: str):
     return decorator
 
 # ── Shared Helpers ────────────────────────────────────────────────────────────
-
 _GO_PATHS = Config.GO_BIN_PATH
 
 def detect_lfi(response: str):
@@ -60,6 +58,7 @@ def detect_lfi(response: str):
     # highest confidence match
     best = max(findings, key=lambda f: LFI_PATTERNS["confidence"].get(f, 0))
     return best, LFI_PATTERNS["confidence"].get(best, 0.8)
+
 
 def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     if sys.platform != "win32":
@@ -152,26 +151,6 @@ async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 600) -> str:
     else:
         return await _execute()
 
-async def _run_ai_task(specialist_key: str, task: str, context_data: Any = None) -> str:
-    """Helper to run a task via Emmu Orchestrator."""
-    try:
-        from core.core.orchestrator import run_prompt_with_fallback
-        
-        prompt = f"SPECIALIST FOCUS: {specialist_key}\n\n{task}"
-        if context_data:
-            prompt += f"\n\nCONTEXT DATA:\n{json.dumps(context_data, indent=2)}"
-            
-        success, result, provider = await run_prompt_with_fallback(prompt, task)
-        return result
-    except Exception as e:
-        return f"AI Task Error: {e}"
-
-def _calculate_entropy(s: str) -> float:
-    """Calculate the Shannon entropy of a string."""
-    if not s: return 0
-    prob = [float(s.count(c)) / len(s) for c in dict.fromkeys(list(s))]
-    return - sum([p * math.log(p) / math.log(2.0) for p in prob])
-
 # ── Registered Steps ──────────────────────────────────────────────────────────
 
 @register_step("asset_inventory")
@@ -237,120 +216,49 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
             except: pass
     await asyncio.gather(*[_check(u) for u in valid_urls])
 
-@register_step("takeover_check")
-async def step_takeover_check(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Checks for subdomain takeover signatures."""
-    valid_urls = [u for u in batch if u.startswith("http")]
-    SIGNATURES = {
-        "AWS S3": "The specified bucket does not exist",
-        "GitHub Pages": "There isn't a GitHub Pages site here",
-        "Heroku": "no such app",
-        "Tumblr": "Whatever you were looking for is not here",
-        "Shopify": "Sorry, this shop is currently unavailable",
-        "Bitbucket": "Repository not found",
-        "Fastly": "Fastly error: unknown domain",
-        "Ghost": "The thing you were looking for is no longer here",
-        "Pantheon": "The gods are wise, but this page was not found"
-    }
-    sem = asyncio.Semaphore(25)
-    async def _check(url):
-        async with sem:
-            try:
-                async with aiohttp.ClientSession() as s:
-                    async with s.get(url, timeout=15) as r:
-                        text = await r.text(errors="replace")
-                        for platform, sig in SIGNATURES.items():
-                            if sig in text:
-                                tm.add_finding(ctx.target_id, "high", "Subdomain Takeover", f"Potential {platform} takeover on {url}")
-            except: pass
-    await asyncio.gather(*[_check(u) for u in valid_urls])
-
 @register_step("surgical_fuzz")
 async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Fuzzes hosts for top-tier sensitive files."""
-    hosts = list(set(urlparse(u).netloc for u in batch if u.startswith("http")))
-    if not hosts: return
-    SENSITIVE_PATHS = [
-        ".env", ".git/config", "docker-compose.yml", "wp-config.php", "phpinfo.php", 
-        "actuator/env", ".htaccess", "config.json", "web.config", "settings.py",
-        ".ssh/id_rsa", ".aws/credentials", "server.js.bak", "db.sql"
-    ]
-    sem = asyncio.Semaphore(10)
-    NOT_FOUND_SIGS = ["404", "not found", "page not found", "cannot find", "doesn't exist"]
-    
-    async def _fuzz(host):
-        # Scope check: only fuzz if it belongs to the target domain
-        if ctx.domain not in host:
-            return
-
+    """Sensitive file fuzzing using ffuf."""
+    import asyncio, json, tempfile
+    from urllib.parse import urlparse
+    from pathlib import Path
+    WORDLIST = "/usr/share/seclists/Discovery/Web-Content/raft-small-files.txt"
+    hosts = { urlparse(u).netloc for u in batch if u.startswith("http") and ctx.domain in urlparse(u).netloc}
+    if not hosts:
+        return
+    sem = asyncio.Semaphore(5)
+    async def fuzz_host(host):
         async with sem:
-            target = f"https://{host}"
-            for path in SENSITIVE_PATHS:
-                try:
-                    async with aiohttp.ClientSession() as s:
-                        async with s.get(f"{target}/{path}", timeout=5, allow_redirects=False) as r:
-                            if r.status == 200:
-                                length = int(r.headers.get("Content-Length", 0))
-                                if length > 100: # Increase threshold to avoid tiny stubs
-                                    content = await r.text(errors="replace")
-                                    content_lower = content.lower()
-                                    
-                                    # Heuristic: Check for 404 signatures in the body (custom 404s that return 200)
-                                    is_fake = any(sig in content_lower for sig in NOT_FOUND_SIGS)
-                                    if not is_fake:
-                                        tm.add_finding(ctx.target_id, "high", "Critical File Exposed", f"Sensitive file: {target}/{path}")
-                except: pass
-    await asyncio.gather(*[_fuzz(h) for h in hosts])
-
-@register_step("js_analysis")
-async def step_js_analysis(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Extracts secrets and tokens from JS files with AI enrichment."""
-    js_urls = [u for u in batch if ".js" in u.lower() and u.startswith("http")]
-    if not js_urls: return
-    
-    # Prioritize non-library JS
-    interesting = [u for u in js_urls if not any(x in u.lower() for x in ['jquery', 'bootstrap', 'angular', 'react', 'vue'])]
-    if not interesting: interesting = js_urls # Fallback if only libraries found
-
-    sem = asyncio.Semaphore(15)
-    async def _analyze(url):
-        async with sem:
+            target = f"https://{host}/FUZZ"
+            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".json")
+            output = tmp.name
+            tmp.close()
+            cmd = ["ffuf","-u", target,"-w", WORDLIST,"-mc", "200,204,301,302,307,401,403","-t", "80","-timeout", "5","-of", "json","-o", output,"-s"]
+            tm.append_log(ctx.target_id, f"[surgical_fuzz] scanning {host}")
             try:
-                async with aiohttp.ClientSession() as s:
-                    async with s.get(url, timeout=20) as r:
-                        if r.status == 200:
-                            content = await r.text(errors="replace")
-                            
-                            # 1. Regex Match
-                            found_any = False
-                            for name, pattern in _SECRET_PATTERNS.items():
-                                matches = pattern.findall(content)
-                                for m in set(matches):
-                                    match_str = m if isinstance(m, str) else m[0]
-                                    if len(match_str.strip("'\" ")) > 12:
-                                        tm.add_secret(ctx.target_id, f"[{name.upper()}] in {url}: {match_str}")
-                                        await CORTEX.publish(Event(EventType.NEW_SECRET, ctx.target_id, {"secret": match_str, "type": name, "url": url}))
-                                        found_any = True
-                            
-                            # 2. Entropy Analysis for potential custom keys
-                            words = re.findall(r"['\"]([a-zA-Z0-9\/\+\=]{20,})['\"]", content)
-                            for w in set(words):
-                                if _calculate_entropy(w) > 4.5:
-                                    tm.add_secret(ctx.target_id, f"[HIGH ENTROPY] in {url}: {w}")
-                                    await CORTEX.publish(Event(EventType.NEW_SECRET, ctx.target_id, {"secret": w, "type": "entropy", "url": url}))
-                                    found_any = True
-
-                            # 3. AI Deep Dive for the first 3 interesting ones
-                            if found_any or url in interesting[:3]:
-                                tm.append_log(ctx.target_id, f"    [ai] Analyzing JS logic for {url}")
-                                ai_report = await _run_ai_task("js_analyzer", 
-                                    f"Analyze this JS file for endpoints, hidden logic, or secrets that regex might miss: {url}",
-                                    context_data={"content_preview": content[:5000]})
-                                if "Finding:" in ai_report or "Secret:" in ai_report:
-                                    tm.add_js_finding(ctx.target_id, f"AI Analysis of {url}: {ai_report[:200]}")
-            except: pass
-    await asyncio.gather(*[_analyze(u) for u in interesting[:30]])
-
+                proc = await asyncio.create_subprocess_exec(*cmd,stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL)
+                await proc.wait()
+                if not Path(output).exists():
+                    tm.append_log(ctx.target_id, f"[surgical_fuzz] no output for {host}")
+                    return
+                with open(output) as f:
+                    data = json.load(f)
+                for r in data.get("results", []):
+                    url = r.get("url")
+                    status = r.get("status")
+                    length = r.get("length", 0)
+                    if not url or length < 100:
+                        continue
+                    tm.append_log(ctx.target_id,f"[surgical_fuzz] {status} {url}")
+                    tm.add_finding(ctx.target_id,"high","Sensitive File Exposure",f"{url} (status={status}, size={length})")
+            except Exception as e:
+                tm.append_log(ctx.target_id, f"[surgical_fuzz error] {host} -> {e}")
+            finally:
+                try:
+                    Path(output).unlink(missing_ok=True)
+                except:
+                    pass
+    await asyncio.gather(*(fuzz_host(h) for h in hosts))
 
 @register_step("lfi_probe")
 async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
@@ -381,218 +289,122 @@ async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
                         "critical",
                         "Local File Inclusion (LFI)",
                         f"LFI confirmed on {host} using payload {payload} ({finding})"
+                        f" [confidence: {confidence*100:.0f}%]"
                     )
                     tm.update_subdomain(ctx.target_id,host,is_lfi=True)
                     tm.append_log(ctx.target_id,f"[lfi] confirmed {host} via {payload}")
                     return  # stop scanning this host
     await asyncio.gather(*[_check(h) for h in hosts])
 
-@register_step("ai_vulnerability_probe")
-async def step_ai_vulnerability_probe(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Uses Emmu AI to identify high-value targets in the batch and propose attacks."""
-    if not batch: return
-    
-    # Sample the batch for AI overview
-    sample = batch[:50]
-    tm.append_log(ctx.target_id, "    [ai] Correlating batch data for vulnerability patterns...")
-    
-    analysis = await _run_ai_task("fuzzing_engine", 
-        "Analyze these endpoints and identify the top 3 most likely to have high-impact vulnerabilities (SSRF, SQLi, RCE, IDOR). Explain why.",
-        context_data={"endpoints": sample})
-    
-    tm.append_log(ctx.target_id, f"    [ai] Strategic Analysis: {analysis[:300]}...")
-    
-    # If AI suggests specific targets, log them as info findings
-    if "Target:" in analysis or "URL:" in analysis:
-        tm.add_finding(ctx.target_id, "info", "AI Strategic Recommendation", analysis[:500])
+@register_step("js_analysis")
+async def step_js_analysis(ctx: ScanContext, batch, tm):
+    """Extract endpoints and secrets from JS assets."""
+    import asyncio, re
+    from urllib.parse import urlparse
+    from core.bugbounty.utils.tools.secretfinder import secretfinder_scan
+    from core.bugbounty.utils.tools.linkfinder import linkfinder_scan
 
-@register_step("injection_probe")
-async def step_injection_probe(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Probes parameterized URLs for XSS and common injection points."""
-    param_urls = [u for u in batch if ("?" in u or "=" in u) and u.startswith("http")]
-    if not param_urls: return
-    
-    # Store these as parameters for the UI
-    for u in param_urls: tm.add_parameter(ctx.target_id, u)
-
-    urls_file = ctx.path(f"dalfox_in_{os.getpid()}.txt")
-    with open(urls_file, "w") as f: f.write("\n".join(param_urls[:100]) + "\n")
-    
-    cmd = _build_cmd(["/home/shulkwisec/.go/bin/dalfox", "file", ctx.wsl_path(urls_file), "--silent", "--no-color", "--mining"], ctx)
-    output = await _run(cmd, ctx, tm, timeout=500)
-    for line in output.splitlines():
-        if "[POC]" in line:
-            tm.add_finding(ctx.target_id, "medium", "Cross-Site Scripting (XSS)", line.strip())
-            
-    if os.path.exists(urls_file): os.unlink(urls_file)
-
-# ----------------------------
-# Extraction functions
-# ----------------------------
-def extract_base_urls(content: str) -> set[str]:
-    bases = set()
-    for regex in API_MAPPER_PATTERN["base_url_patterns"]:
-        for m in re.finditer(regex, content, re.I):
-            bases.add(m.group("base"))
-    return bases
-
-
-def extract_endpoints(content: str) -> list[tuple[str, float]]:
-    results = []
-    for group in API_MAPPER_PATTERN["endpoint_patterns"].values():
-        conf = group["confidence"]
-        for regex in group["regex"]:
-            for m in re.finditer(regex, content, re.I):
-                path = m.groupdict().get("path")
-                if path and len(path) > 1:
-                    results.append((path, conf))
-    return results
-
-
-def extract_framework_routes(content: str) -> list[tuple[str, float]]:
-    routes = []
-    for group in API_MAPPER_PATTERN["framework_specific"].values():
-        for regex in group:
-            for m in re.finditer(regex, content, re.I):
-                path = m.groupdict().get("path")
-                if path:
-                    routes.append((path, 0.9))
-    return routes
-
-
-def extract_parameters(route: str) -> set[str]:
-    params = set()
-    for p in API_MAPPER_PATTERN["parameter_patterns"]:
-        for m in re.finditer(p, route):
-            params.add(m.group("param"))
-    return params
-
-
-def normalize_route(route: str, bases: set[str]) -> set[str]:
-    routes = set()
-    if route.startswith("http"):
-        routes.add(route)
-        return routes
-    
-    # Always include the relative route
-    routes.add(route)
-    
-    # Combine with base URLs found in the code
-    for base in bases:
-        clean_base = base.rstrip("/")
-        clean_route = route.lstrip("/")
-        routes.add(f"{clean_base}/{clean_route}")
-    return routes
-
-
-def is_noise(route: str) -> bool:
-    # Check extensions
-    if any(route.lower().split("?")[0].endswith(ext) for ext in API_MAPPER_PATTERN["ignore_extensions"]):
-        return True
-    # Check for binary/garbage
-    if any(char in route for char in ['\x00', '\x01', '\x02']):
-        return True
-    return False
-
-
-# ----------------------------
-# Main async scanning step
-# ----------------------------
-@register_step("api_mapper")
-async def step_api_mapper(ctx: ScanContext, batch, tm):
-    js_urls = [u for u in batch if ".js" in u.lower() and u.startswith("http")]
+    # Filter JS URLs
+    js_urls = [u for u in batch if u.lower().endswith(".js") and u.startswith("http")]
     if not js_urls:
         return
 
-    tm.append_log(ctx.target_id, f"[api] Mapping API routes from {len(js_urls)} JS assets...")
-    sem = asyncio.Semaphore(15)
+    sem = asyncio.Semaphore(8)
+    param_re = re.compile(r"[?&]([a-zA-Z0-9_\-]+)=")
 
-    async with aiohttp.ClientSession() as session:
+    def normalize(ep, origin):
+        """Normalize relative endpoints to full URLs."""
+        if ep.startswith("http"):
+            return ep
+        p = urlparse(origin)
+        base = f"{p.scheme}://{p.netloc}"
+        return base + (ep if ep.startswith("/") else "/" + ep)
 
-        async def analyze(url: str):
-            async with sem:
-                try:
-                    async with session.get(url, timeout=25) as r:
-                        if r.status != 200:
-                            return
-                        content = await r.text(errors="replace")
-                except Exception:
-                    return
+    async def run(url):
+        async with sem:
+            tm.append_log(ctx.target_id, f"[js] {url}")
 
-                bases = extract_base_urls(content)
-                endpoints = extract_endpoints(content)
-                endpoints.extend(extract_framework_routes(content))
-
-                discovered_count = 0
-                for route, confidence in endpoints:
-                    if is_noise(route):
+            # ---- endpoints (LinkFinder) ----
+            try:
+                endpoints = linkfinder_scan(url)
+                for r in endpoints:
+                    ep = normalize(r.get("url", ""), url)
+                    if not ep:
                         continue
-                    
-                    normalized = normalize_route(route, bases)
-                    for r in normalized:
-                        # Register in DB
-                        source_label = url.split('/')[-1] or url
-                        tm.add_api_route(ctx.target_id, source_label, r)
-                        
-                        # Publish to Cortex for further hunting
-                        await CORTEX.publish(
-                            Event(
-                                EventType.NEW_ENDPOINT,
-                                ctx.target_id,
-                                {"url": r, "source": f"api_mapper:{source_label}", "confidence": confidence}
-                            )
-                        )
-                        
-                        # Extract and save parameters
-                        for p in extract_parameters(r):
-                            tm.add_parameter(ctx.target_id, p)
-                        
-                        discovered_count += 1
+                    src = url.split("/")[-1] or url
+                    tm.add_api_route(ctx.target_id, src, ep)
+                    for p in param_re.findall(ep):
+                        tm.add_parameter(ctx.target_id, p)
+            except Exception as e:
+                tm.append_log(ctx.target_id, f"[js] LinkFinder failed for {url}: {e}")
 
-                if discovered_count > 0:
-                    tm.append_log(
+            # ---- secrets (SecretFinder) ----
+            try:
+                secrets = secretfinder_scan(url)
+                for s in secrets:
+                    tm.add_secret(
                         ctx.target_id,
-                        f"    [api] {url.split('/')[-1]} -> Found {discovered_count} endpoints/routes"
+                        f"[{s.get('name', 'secret')}] {s.get('matched')} ({url})"
                     )
+            except Exception as e:
+                tm.append_log(ctx.target_id, f"[js] SecretFinder failed for {url}: {e}")
 
-        await asyncio.gather(*(analyze(u) for u in js_urls))
+    # Run max 40 JS URLs concurrently
+    await asyncio.gather(*(run(u) for u in js_urls[:100]))
+@register_step("injection_probe")
+async def step_injection_probe(ctx: ScanContext, batch, tm):
+    """Injection fuzzing via internal NucleiFuzzer wrapper."""
 
-@register_step("smart_fuzz")
-async def step_smart_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Uses AI to perform targeted, intelligent fuzzing on discovered API routes."""
-    target_data = tm.get_target(ctx.target_id)
-    api_routes = target_data.get("api_routes", {})
-    if not api_routes: return
-    
-    tm.append_log(ctx.target_id, "    [ai] Starting smart fuzzing on mapped API routes...")
-    
-    # Consolidate all routes for AI review
-    all_routes = []
-    for prefix, routes in api_routes.items():
-        for r in routes: all_routes.append(f"{prefix} -> {r}")
-        
-    fuzz_plan = await _run_ai_task("api_security", 
-        "Based on these discovered API routes, generate 3 high-priority fuzzing payloads or attack scenarios (e.g. Mass Assignment, BOLA, Injection).",
-        context_data={"api_map": all_routes[:50]})
-    
-    tm.append_log(ctx.target_id, f"    [ai] Strategic Fuzzing Plan: {fuzz_plan[:300]}...")
-    
-    # Log the AI's plan as a finding if it's high value
-    if "Attack:" in fuzz_plan or "Vulnerability:" in fuzz_plan:
-        tm.add_finding(ctx.target_id, "info", "AI Smart Fuzzing Strategy", fuzz_plan[:1000])
+    import asyncio, tempfile, os, re
 
-# ── Patterns ──────────────────────────────────────────────────────────────────
+    targets = [u for u in batch if u.startswith("http")]
+    if not targets:
+        return
 
-_SECRET_PATTERNS = {
-    "aws_access_key": re.compile(r"\b(AKIA[0-9A-Z]{16})\b"),
-    "google_api": re.compile(r"\b(AIza[0-9A-Za-z_-]{35})\b"),
-    "slack_token": re.compile(r"\b(xox[baprs]-[0-9a-zA-Z]{10,48})\b"),
-    "github_token": re.compile(r"\b(gh[pousr]_[A-Za-z0-9_]{36,})\b"),
-    "jwt_token": re.compile(r"\b(ey[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,})\b"),
-    "firebase": re.compile(r"AIzaSy[A-Za-z0-9_-]{33}"),
-    "stripe": re.compile(r"sk_live_[0-9a-zA-Z]{24}"),
-    "private_key": re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
-}
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".txt")
+    tmp.write("\n".join(targets[:200]).encode())
+    tmp.close()
+
+    out_dir = tempfile.mkdtemp()
+    cmd = [
+        "../../../../utils/tools/nuclifuzzer.sh",
+        "-f", tmp.name,
+        "-o", out_dir
+    ]
+
+    tm.append_log(ctx.target_id, f"[inject] fuzzing {len(targets)} urls")
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL
+        )
+        await proc.wait()
+
+        result_file = os.path.join(out_dir, "nuclei.txt")
+        if not os.path.exists(result_file):
+            return
+
+        rx = re.compile(r"\[(.*?)\]\s+\[(.*?)\]\s+(https?://\S+)")
+
+        with open(result_file) as f:
+            for line in f:
+                m = rx.search(line)
+                if not m:
+                    continue
+
+                name, severity, url = m.groups()
+
+                tm.add_finding(ctx.target_id, severity, name, url)
+                tm.append_log(ctx.target_id, f"[inject] {severity} {name} -> {url}")
+
+    except Exception as e:
+        tm.append_log(ctx.target_id, f"[inject error] {e}")
+
+    finally:
+        try: os.unlink(tmp.name)
+        except: pass
 
 # ── Registry Export ───────────────────────────────────────────────────────────
 ALL_STEPS = list(STEP_REGISTRY.keys())
