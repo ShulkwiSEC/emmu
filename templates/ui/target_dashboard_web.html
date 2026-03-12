@@ -420,63 +420,8 @@
   .infra-table tr:hover td { background: rgba(255,255,255,0.02); }
 
   .expandable-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    max-height: 28px;
-    overflow: hidden;
-    transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
-                width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-                background 0.2s ease;
-    width: 180px;
-    padding: 4px 10px;
-    cursor: pointer;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.05);
-    border-radius: 6px;
-    position: relative;
-    align-items: center;
+    overflow-x: auto;    /* horizontal scroll */
   }
-  .expandable-tags:hover {
-    background: rgba(255,255,255,0.08);
-    border-color: var(--primary-color);
-  }
-  .expandable-tags.is-expanded {
-    max-height: 600px;
-    overflow-y: auto;
-    background: #0c0c0e;
-    border: 1px solid var(--primary-color);
-    border-radius: 8px;
-    width: 320px;
-    position: absolute;
-    z-index: 10000;
-    box-shadow: 0 25px 60px rgba(0,0,0,1);
-    padding: 16px;
-    margin-top: -10px;
-    cursor: default;
-    transform: translateY(-2px);
-  }
-  .expandable-tags:not(.is-expanded)::after {
-    content: '...';
-    font-size: 0.8rem;
-    color: var(--primary-color);
-    margin-left: auto;
-    font-weight: 900;
-    letter-spacing: 1px;
-  }
-  .expandable-tags.is-expanded::after {
-    content: '✕';
-    position: absolute;
-    top: 8px;
-    right: 12px;
-    font-size: 0.6rem;
-    color: var(--text-secondary);
-    cursor: pointer;
-    opacity: 0.5;
-  }
-  .expandable-tags.is-expanded::after:hover { opacity: 1; color: var(--danger-color); }
-  .expandable-tags::-webkit-scrollbar { width: 3px; }
-  .expandable-tags::-webkit-scrollbar-thumb { background: var(--primary-color); border-radius: 10px; }
 
   .domain-cell {
     font-family: 'Space Mono', monospace;
@@ -1067,28 +1012,6 @@
     if (DATA_TABS.includes(name)) renderPane(name);
   }
 
-  // Global click listener to close expanded tags when clicking outside
-  document.addEventListener('click', (e) => {
-      if (!e.target.closest('.expandable-tags')) {
-          document.querySelectorAll('.expandable-tags.is-expanded').forEach(el => {
-              el.classList.remove('is-expanded');
-          });
-      }
-  });
-
-  function toggleDropdown(el, event) {
-      event.stopPropagation();
-      const isExpanded = el.classList.contains('is-expanded');
-      
-      // Close all others
-      document.querySelectorAll('.expandable-tags.is-expanded').forEach(other => {
-          if (other !== el) other.classList.remove('is-expanded');
-      });
-      
-      // Toggle current
-      el.classList.toggle('is-expanded');
-  }
-
   // ── Poll ───────────────────────────────────────────────
   async function poll() {
     try {
@@ -1334,8 +1257,7 @@
         <td><div class="title-scroll">${title}</div></td>
         <td><span class="badge-pip" style="background:${live?'var(--success-color)':'#ef4444'}"></span> <span style="color:${live?'var(--success-color)':'#ef4444'}; font-weight:800;">${live?'ON':'OFF'}</span></td>
         <td><span class="lfi-badge ${lfi?'lfi-vuln':'lfi-safe'}">${lfi?'VULNERABLE':'SAFE'}</span></td>
-        <td style="position:relative;"><div class="expandable-tags" onclick="toggleDropdown(this, event)">${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
-        <td style="position:relative;"><div class="expandable-tags" onclick="toggleDropdown(this, event)">${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'}</div></td>
+        <td> <div class="expandable-tags"> ${ips || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'} </div> </td> <td> <div class="expandable-tags"> ${techs || '<span style="color:var(--text-secondary);font-size:0.65rem;">—</span>'} </div> </td>  
       </tr>`;
     }
 
