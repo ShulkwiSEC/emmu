@@ -171,6 +171,22 @@
                     style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
                     endpoints</div>
             </div>
+                        
+            <div style="text-align:center;">
+                <div class="count-shodan" style="font-size:1.1rem; font-weight:700; color:#a78bfa;">{{ t.shodan_intel|length }}</div>
+                <div
+                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
+                    shodan</div>
+            </div>
+            
+            <div style="text-align:center;">
+                <div class="count-findings"
+                    style="font-size:1.1rem; font-weight:700; {% if t.findings|length %}color:var(--danger-color);{% endif %}">
+                    {{ t.findings|length }}</div>
+                <div
+                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
+                    findings</div>
+            </div>
             <div style="text-align:center;">
                 <div class="count-params" style="font-size:1.1rem; font-weight:700; color:#60a5fa;">{{ t.parameters|length }}</div>
                 <div
@@ -188,22 +204,6 @@
                 <div
                     style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
                     js findings</div>
-            </div>
-            
-            <div style="text-align:center;">
-                <div class="count-shodan" style="font-size:1.1rem; font-weight:700; color:#a78bfa;">{{ t.shodan_intel|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    shodan</div>
-            </div>
-            
-            <div style="text-align:center;">
-                <div class="count-findings"
-                    style="font-size:1.1rem; font-weight:700; {% if t.findings|length %}color:var(--danger-color);{% endif %}">
-                    {{ t.findings|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    findings</div>
             </div>
         </div>
 

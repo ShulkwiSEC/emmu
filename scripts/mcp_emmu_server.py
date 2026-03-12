@@ -30,32 +30,52 @@ mcp = FastMCP(
 )
 
 def register_tools():
-    """
-    Dynamically loads all tools designated as @function_tool from core.emmu.tools
-    and adds them directly to the FastMCP server instance.
-    """
+    import inspect  # Move inspect import up
+    
     try:
         import core.emmu.tools as t
-        
-        added_count = 0
-        
-        # FastMCP can wrap standard async or sync functions perfectly!
-        for name, obj in inspect.getmembers(t, inspect.isfunction):
-            # Only add functions explicitly defined in tools.py to avoid wrapping imported functions like os.path.join
-            if obj.__module__ == "core.emmu.tools":
-                logger.info(f"Registering dynamic tool: {name}")
-                mcp.add_tool(obj)
-                added_count += 1
-                
-        logger.info(f"Successfully registered {added_count} tools dynamically.")
     except Exception as e:
-        logger.error(f"Error importing EMMU tools: {e}")
-        # Print to stderr to ensure we don't break JSON-RPC over stdout
-        print(f"Error importing EMMU tools: {e}", file=sys.stderr)
+        logger.error(f"CRITICAL: Failed to import 'core.emmu.tools'. Error: {e}", exc_info=True)
+        # We can't proceed if tools can't be imported.
+        print("[DEBUG] Registered 0 tools due to import error.", file=sys.stderr)
+        return
+
+    added_count = 0
+    
+    logger.info(f"Inspecting module '{t.__name__}' for tools...")
+
+    for name, obj in inspect.getmembers(t):
+        obj_module = getattr(obj, '__module__', 'N/A')
+        logger.info(f"Checking: {name} | obj.__module__: {obj_module}")
+
+        # This is the key fix: only register members that were *defined* in the tools module.
+        # This prevents us from trying to register imported modules like 'os' or 'json'.
+        if not obj_module == t.__name__:
+            continue
+
+        # The object is a decorated tool function. Ensure it's callable.
+        if not callable(obj):
+            logger.warning(f"Skipping {name}: not callable.")
+            continue
+
+        try:
+            # Pass the decorated object directly, as it contains metadata from @function_tool
+            mcp.add_tool(obj)
+            added_count += 1
+            
+            # Check if the original wrapped function was async
+            unwrapped_func = getattr(obj, "func", obj)
+            is_async = inspect.iscoroutinefunction(unwrapped_func)
+            
+            logger.info(f"Registered tool: {name} (async={is_async})")
+        except Exception as e:
+            logger.error(f"Failed to register {name}: {e}")
+
+    logger.info(f"Successfully registered {added_count} tools dynamically.")
+    print(f"[DEBUG] Registered {added_count} tools", file=sys.stderr)
 
 # Run registration on module load
 register_tools()
-
 if __name__ == "__main__":
     logger.info("Starting EMMU MCP server on STDIO transport...")
     try:

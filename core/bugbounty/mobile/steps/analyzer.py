@@ -33,6 +33,15 @@ def _build_cmd(parts: List[str], ctx: MobileScanContext) -> List[str]:
 async def _run(cmd: List[str], ctx: MobileScanContext, timeout: int = 600) -> str:
     """Execute command using async subprocess for forceful cancellation and pause support."""
     from core.bugbounty.targets import TARGET_MANAGER as tm
+    import sys
+    
+    # Extract the caller's active step name to allow UI skipping
+    try:
+        caller_name = sys._getframe(1).f_code.co_name
+        step_name = caller_name.replace("step_", "").replace("batch_", "")
+    except Exception:
+        step_name = None
+
     # Force pause check before starting
     while tm.is_paused(ctx.target_id):
         await asyncio.sleep(2.0)
@@ -45,8 +54,30 @@ async def _run(cmd: List[str], ctx: MobileScanContext, timeout: int = 600) -> st
             cwd=ctx.workspace
         )
         try:
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            return stdout.decode(errors="ignore")
+            # Use a background task for communicate so we can poll the TM skip status
+            async def communicate_with_skip_check():
+                comm_task = asyncio.create_task(proc.communicate())
+                while not comm_task.done():
+                    # Wait for either completion or time tick
+                    done, pending = await asyncio.wait([comm_task], timeout=2.0)
+                    if comm_task in done:
+                        break
+                    
+                    # Polling skip status
+                    if step_name and tm and tm.is_step_skipped(ctx.target_id, step_name):
+                        comm_task.cancel()
+                        try:
+                            proc.kill()
+                        except: pass
+                        if tm: tm.append_log(ctx.target_id, f"    [⏩] Force terminated '{step_name}' process (Skipped by user)")
+                        return b"", b""
+                
+                if comm_task.cancelled():
+                    return b"", b""
+                return comm_task.result()
+
+            stdout, _ = await asyncio.wait_for(communicate_with_skip_check(), timeout=timeout)
+            return stdout.decode(errors="ignore") if stdout else ""
         except asyncio.CancelledError:
             try:
                 proc.kill()

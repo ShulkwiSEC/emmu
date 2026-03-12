@@ -6,11 +6,12 @@ inside or outside of virtual containers.
 import subprocess  # nosec B404
 import threading
 import os
-import pty
+import sys
+if sys.platform != 'win32':
+    import pty
 import signal
 import time
 import uuid
-import sys
 import shlex
 import select
 from wasabi import color  # pylint: disable=import-error

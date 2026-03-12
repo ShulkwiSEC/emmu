@@ -331,58 +331,76 @@ class ReconPipeline:
     # ── Core runner ───────────────────────────────────────────────────────────
 
     async def _run(self, target_id: str, domain: str) -> None:
-        self._ensure_primitives()
-        from core.bugbounty.targets import TARGET_MANAGER as tm
-
-        target = tm.get_target(target_id)
-        if not target:
-            return
-
-        ws = os.path.join(_WORKSPACE_BASE, target_id)
-        os.makedirs(ws, exist_ok=True)
-        enabled = target.get("enabled_steps", [])
-
-        ctx = ScanContext(
-            target_id=target_id, domain=domain, workspace=ws, enabled_steps=enabled
-        )
-        state = _ScanState()
-
-        # ── Count total enabled steps for progress calculation ────────────────
-        # We exclude cortex_hunting from the count because it's a persistent listener, not a completion step
-        total_steps = sum(
-            1 for _, steps in self.PHASES for s in steps 
-            if ctx.is_enabled(s) and s != "cortex_hunting"
-        )
-        done_steps: list = [0]  # mutable container
-
-        def on_step_done(step_name: str, phase_name: str) -> None:
-            done_steps[0] += 1
-            pct = int(done_steps[0] / total_steps * 100) if total_steps else 0
-            tm.mark_step_complete(target_id, step_name)
-            tm.update_target_phase(target_id, phase_name, step_name, progress=pct)
-
-        tm.update_target_status(target_id, "Scanning")
-        tm.update_target_phase(target_id, "Starting", "Initializing…", progress=0)
-        tm.append_log(target_id, f"🚀 Pipeline started for {domain}")
-        if enabled:
-            tm.append_log(target_id, f"⚙️  Custom steps: {', '.join(enabled)}")
-        tm.append_log(target_id, f"   Total enabled steps: {total_steps}")
-
         try:
-            await asyncio.gather(
-                self._phase1_passive(ctx, state, tm, on_step_done),
-                self._phase2_active(ctx, state, tm, on_step_done),
-                self._phase3_deep(ctx, state, tm, on_step_done),
-                return_exceptions=True,
+            self._ensure_primitives()
+            from core.bugbounty.targets import TARGET_MANAGER as tm
+
+            target = tm.get_target(target_id)
+            if not target:
+                logger.error(f"Pipeline: Target {target_id} not found in DB.")
+                return
+
+            ws = os.path.join(_WORKSPACE_BASE, target_id)
+            os.makedirs(ws, exist_ok=True)
+            enabled = target.get("enabled_steps", [])
+
+            ctx = ScanContext(
+                target_id=target_id, domain=domain, workspace=ws, enabled_steps=enabled
             )
-        except asyncio.CancelledError:
-            tm.append_log(target_id, "⛔ Scan cancelled.")
-            raise
+            state = _ScanState()
+
+            # ── Count total enabled steps for progress calculation ────────────────
+            # We exclude cortex_hunting from the count because it's a persistent listener, not a completion step
+            total_steps = sum(
+                1 for _, steps in self.PHASES for s in steps 
+                if ctx.is_enabled(s) and s != "cortex_hunting"
+            )
+            done_steps: list = [0]  # mutable container
+
+            def on_step_done(step_name: str, phase_name: str) -> None:
+                done_steps[0] += 1
+                pct = int(done_steps[0] / total_steps * 100) if total_steps else 0
+                try:
+                    tm.mark_step_complete(target_id, step_name)
+                    tm.update_target_phase(target_id, phase_name, step_name, progress=pct)
+                except Exception as db_e:
+                    logger.error(f"DB Error in on_step_done: {db_e}")
+
+            # Status and basic phase are set by `start_scan` to maintain UI responsiveness
+            # Here we just log the thread taking over successfully.
+            try:
+                tm.append_log(target_id, f"🚀 Pipeline thread started for {domain}")
+                if enabled:
+                    tm.append_log(target_id, f"⚙️  Custom steps: {', '.join(enabled)}")
+                tm.append_log(target_id, f"   Total enabled steps: {total_steps}")
+            except Exception as e:
+                logger.error(f"DB Error appending initial logs: {e}")
+
+            try:
+                await asyncio.gather(
+                    self._phase1_passive(ctx, state, tm, on_step_done),
+                    self._phase2_active(ctx, state, tm, on_step_done),
+                    self._phase3_deep(ctx, state, tm, on_step_done),
+                    return_exceptions=True,
+                )
+            except asyncio.CancelledError:
+                tm.append_log(target_id, "⛔ Scan cancelled.")
+                raise
+            except Exception as e:
+                import traceback
+                tm.append_log(target_id, f"❌ Pipeline error: {e}\n{traceback.format_exc()}")
+                tm.update_target_status(target_id, "Error")
+                return
         except Exception as e:
             import traceback
-
-            tm.append_log(target_id, f"❌ Pipeline error: {e}\n{traceback.format_exc()}")
-            tm.update_target_status(target_id, "Error")
+            err_msg = traceback.format_exc()
+            logger.critical(f"FATAL Pipeline Initialization Error: {err_msg}")
+            try:
+                from core.bugbounty.targets import TARGET_MANAGER as tm
+                tm.update_target_status(target_id, "Error")
+                tm.append_log(target_id, f"❌ FATAL Pipeline Initialization Error:\n{err_msg}")
+            except:
+                pass
             return
 
         tm.update_target_phase(target_id, "Completed", "Done", progress=100)

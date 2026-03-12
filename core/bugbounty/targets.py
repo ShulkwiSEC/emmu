@@ -343,6 +343,8 @@ class TargetManager:
                     sd.js_findings = []
                     sd.hunter_logs = []
                     sd.mobile_findings = {}
+                    sd.endpoints = []
+                    sd.shodan_intel = []
 
                 session.commit()
         finally:
