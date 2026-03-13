@@ -1,869 +1,698 @@
 {% extends "ui/layout.html" %}
-{% block title %}{{ target.domain }} - Mobile Dashboard{% endblock %}
+{% block title %}{{ target.package_name }} · EMMU{% endblock %}
 
 {% block content %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/loader.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
 <style>
-  /* ── Layout ───────────────────────────────────────────── */
-  .emmu-layout {
-    display: grid;
-    grid-template-columns: var(--dash-sidebar-width) 1fr;
-    gap: 1.5rem;
-    min-height: calc(100vh - 120px);
-    align-items: start;
-  }
-
-  /* ── Sidebar ──────────────────────────────────────────── */
-  .emmu-sidebar {
-    position: sticky;
-    top: 1.5rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .sidebar-section {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    backdrop-filter: blur(16px);
-  }
-
-  .sidebar-label {
-    padding: 0.6rem 1rem;
-    font-size: 0.6rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: var(--text-secondary);
-    border-bottom: 1px solid var(--border);
-    background: rgba(255,255,255,0.02);
-  }
-
-  .nav-link {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.7rem 1rem;
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-    background: transparent;
-    border: none;
-    width: 100%;
-    text-align: left;
-    transition: all 0.18s ease;
-    border-left: 3px solid transparent;
-  }
-  .nav-link:hover { background: rgba(255,255,255,0.04); color: white; }
-  .nav-link.active {
-    background: rgba(59,130,246,0.08);
-    color: var(--primary-color);
-    border-left-color: var(--primary-color);
-  }
-  .nav-link .nav-badge {
-    margin-left: auto;
-    background: rgba(59,130,246,0.15);
-    color: var(--primary-color);
-    font-size: 0.6rem;
-    font-weight: 800;
-    padding: 2px 7px;
-    border-radius: 20px;
-    min-width: 20px;
-    text-align: center;
-  }
-  .nav-link .nav-icon { font-size: 1rem; width: 20px; text-align: center; }
-
-  /* Mini log */
-  .mini-log {
-    padding: 0.75rem;
-    height: 130px;
-    overflow-y: auto;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.65rem;
-    color: #52525b;
-    line-height: 1.6;
-  }
-  .mini-log::-webkit-scrollbar { width: 3px; }
-  .mini-log::-webkit-scrollbar-track { background: transparent; }
-  .mini-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
-
-  /* ── Header ───────────────────────────────────────────── */
-  .emmu-header {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--primary-color);
-    border-radius: var(--radius);
-    padding: 1.25rem 1.5rem;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    backdrop-filter: blur(16px);
-  }
-
-  .header-title {
-    font-size: 1.1rem;
-    font-weight: 800;
-    color: white;
-    margin: 0 0 0.2rem;
-    letter-spacing: -0.02em;
-  }
-
-  .header-sub {
-    font-size: 0.72rem;
-    color: var(--text-secondary);
-    font-family: 'Space Mono', monospace;
-  }
-
-  .header-actions { display: flex; gap: 0.5rem; align-items: center; }
-
-  /* ── Buttons ──────────────────────────────────────────── */
-  .btn {
-    display: inline-flex; align-items: center; gap: 0.4rem;
-    padding: 0.5rem 1rem; border-radius: 9px; font-size: 0.78rem;
-    font-weight: 700; cursor: pointer; border: 1px solid transparent;
-    transition: all 0.18s ease; font-family: 'Syne', sans-serif;
-    letter-spacing: 0.02em;
-  }
-  .btn-primary { background: var(--primary-color); color: white; border-color: var(--primary-color); }
-  .btn-primary:hover { background: #2563eb; transform: translateY(-1px); box-shadow: 0 4px 16px rgba(59,130,246,0.35); }
-  .btn-outline { background: transparent; color: var(--text-secondary); border-color: var(--border); }
-  .btn-outline:hover { border-color: rgba(255,255,255,0.2); color: white; background: rgba(255,255,255,0.04); }
-  .btn-sm { padding: 0.35rem 0.75rem; font-size: 0.7rem; border-radius: 7px; }
-  .btn-danger { background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.2); }
-  .btn-danger:hover { background: rgba(239,68,68,0.2); }
-  .btn-success { background: rgba(16,185,129,0.1); color: #10b981; border-color: rgba(16,185,129,0.2); }
-  .btn-success:hover { background: rgba(16,185,129,0.2); }
-  .btn:active { transform: scale(0.97); }
-
-  /* ── Stat Cards ───────────────────────────────────────── */
-  .stats-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-    gap: 0.75rem;
-  }
-
-  .stat-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1rem 1.1rem;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-    backdrop-filter: blur(16px);
-  }
-  .stat-card::after {
-    content: '';
-    position: absolute;
-    bottom: 0; left: 0; right: 0;
-    height: 2px;
-    background: var(--cat-color, var(--primary-color));
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 0.25s ease;
-  }
-  .stat-card:hover { border-color: rgba(255,255,255,0.12); transform: translateY(-2px); }
-  .stat-card:hover::after { transform: scaleX(1); }
-  .stat-card.active-stat { border-color: rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); }
-  .stat-card.active-stat::after { transform: scaleX(1); }
-
-  .stat-icon { font-size: 1.2rem; margin-bottom: 0.5rem; }
-  .stat-label { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-secondary); font-weight: 700; margin-bottom: 0.3rem; }
-  .stat-value { font-size: 1.8rem; font-weight: 800; font-family: 'Space Mono', monospace; line-height: 1; }
-
-  /* ── Content Area ─────────────────────────────────────── */
-  .emmu-main { display: flex; flex-direction: column; gap: 1rem; }
-
-  .glass-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    backdrop-filter: blur(16px);
-  }
-
-  /* ── Pipeline ─────────────────────────────────────────── */
-  .pipeline-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 1rem;
-  }
-
-  .phase-card {
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow: hidden;
-    backdrop-filter: blur(16px);
-  }
-
-  .phase-header {
-    padding: 0.8rem 1.2rem;
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    border-bottom: 1px solid var(--border);
-    background: rgba(255,255,255,0.02);
-  }
-
-  .phase-num {
-    width: 24px; height: 24px;
-    background: rgba(59,130,246,0.15);
-    color: var(--primary-color);
-    border-radius: 6px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 0.65rem; font-weight: 800;
-    font-family: 'Space Mono', monospace;
-  }
-
-  .phase-name { font-size: 0.75rem; font-weight: 700; color: white; text-transform: uppercase; letter-spacing: 0.05em; }
-
-  .phase-body { padding: 0.6rem; }
-
-  .step-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 0.8rem;
-    border-radius: 9px;
-    margin-bottom: 0.35rem;
-    transition: all 0.18s ease;
-    border: 1px solid transparent;
-  }
-  .step-row:last-child { margin-bottom: 0; }
-  .step-row.is-done { background: rgba(16,185,129,0.04); border-color: rgba(16,185,129,0.08); }
-  .step-row.is-running { background: rgba(245,158,11,0.05); border-color: rgba(245,158,11,0.15); animation: pulse-row 2s infinite; }
-  .step-row:not(.is-done):not(.is-running):hover { background: rgba(255,255,255,0.03); }
-
-  @keyframes pulse-row {
-    0%, 100% { border-color: rgba(245,158,11,0.15); }
-    50% { border-color: rgba(245,158,11,0.35); }
-  }
-
-  .step-dot {
-    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-    background: rgba(255,255,255,0.1);
-    border: 1.5px solid var(--text-secondary);
-  }
-  .is-done .step-dot { background: var(--success-color); border-color: var(--success-color); }
-  .is-running .step-dot { background: var(--warning-color); border-color: var(--warning-color); animation: blink 1s infinite; }
-
-  @keyframes blink { 0%,100%{ opacity:1; } 50%{ opacity:0.3; } }
-
-  .step-name {
-    flex: 1;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-    font-family: 'Space Mono', monospace;
-  }
-  .is-done .step-name { color: rgba(255,255,255,0.5); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.2); }
-  .is-running .step-name { color: var(--warning-color); }
-
-  .step-tag {
-    font-size: 0.55rem; font-weight: 800; padding: 2px 7px;
-    border-radius: 20px; text-transform: uppercase; letter-spacing: 0.08em;
-  }
-  .tag-done { background: rgba(16,185,129,0.12); color: var(--success-color); }
-  .tag-live { background: rgba(245,158,11,0.12); color: var(--warning-color); }
-
-  /* ── Findings ─────────────────────────────────────────── */
-  .findings-toolbar {
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    gap: 0.6rem;
-    align-items: center;
-    background: rgba(255,255,255,0.01);
-  }
-
-  .search-box {
-    flex: 1;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 0.45rem 0.9rem;
-    color: white;
-    font-size: 0.78rem;
-    font-family: 'Syne', sans-serif;
-    outline: none;
-    transition: all 0.18s;
-  }
-  .search-box::placeholder { color: var(--text-secondary); }
-  .search-box:focus { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.05); }
-
-  .findings-list { padding: 0.75rem; display: flex; flex-direction: column; gap: 0.6rem; }
-
-  .finding-card {
-    background: rgba(255,255,255,0.02);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 1rem 1.1rem;
-    transition: all 0.18s;
-    border-left: 3px solid transparent;
-    cursor: default;
-  }
-  .finding-card:hover { background: rgba(255,255,255,0.04); transform: translateX(2px); }
-  .finding-card.is-confirmed { border-left-color: var(--danger-color); }
-  .finding-card.is-info { border-left-color: var(--primary-color); }
-
-  .finding-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem; gap: 1rem; }
-
-  .finding-badge {
-    font-size: 0.58rem; font-weight: 800; text-transform: uppercase;
-    letter-spacing: 0.1em; padding: 3px 8px; border-radius: 20px; flex-shrink: 0;
-  }
-  .badge-confirmed { background: rgba(239,68,68,0.12); color: var(--danger-color); }
-  .badge-info { background: rgba(59,130,246,0.12); color: var(--primary-color); }
-
-  .finding-location {
-    font-size: 0.6rem; color: var(--text-secondary); cursor: pointer;
-    font-family: 'Space Mono', monospace;
-    padding: 3px 7px; background: rgba(255,255,255,0.04); border-radius: 5px;
-    border: 1px solid var(--border);
-    transition: all 0.15s;
-    flex-shrink: 0;
-  }
-  .finding-location:hover { border-color: var(--primary-color); color: var(--primary-color); }
-
-  .finding-value {
-    font-family: 'Space Mono', monospace;
-    font-size: 0.78rem;
-    color: white;
-    word-break: break-all;
-    margin-bottom: 0.4rem;
-    line-height: 1.5;
-  }
-
-  .finding-desc { font-size: 0.72rem; color: var(--text-secondary); line-height: 1.5; }
-
-  .empty-state {
-    padding: 3rem 1rem;
-    text-align: center;
-    color: var(--text-secondary);
-  }
-  .empty-state .es-icon { font-size: 2.5rem; margin-bottom: 0.75rem; opacity: 0.4; }
-  .empty-state .es-title { font-size: 0.85rem; font-weight: 700; margin-bottom: 0.3rem; }
-  .empty-state .es-sub { font-size: 0.72rem; opacity: 0.6; }
-
-  /* ══════════════════════════════════════════════════════
-     IDE — Complete Redesign
-  ══════════════════════════════════════════════════════ */
-
-  /* Outer shell */
-  .ide-shell {
-    border: 1px solid rgba(255,255,255,0.08);
-    border-radius: var(--radius);
-    overflow: hidden;
-    background: #0d0d10;
-    display: flex;
-    flex-direction: column;
-    box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(59,130,246,0.05);
-  }
-
-  /* ── Title bar (macOS-style) ────────────────────────── */
-  .ide-titlebar {
-    height: 40px;
-    background: #111116;
-    border-bottom: 1px solid rgba(255,255,255,0.06);
-    display: flex;
-    align-items: center;
-    padding: 0 1rem;
-    gap: 0.75rem;
-    flex-shrink: 0;
-    user-select: none;
-  }
-
-  .ide-dots { display: flex; gap: 6px; align-items: center; }
-  .ide-dot {
-    width: 11px; height: 11px; border-radius: 50%;
-    cursor: default; transition: filter 0.15s;
-    position: relative;
-  }
-  .ide-dot:hover { filter: brightness(1.3); }
-  .d-red   { background: #ff5f57; box-shadow: 0 0 6px rgba(255,95,87,0.4); }
-  .d-yellow{ background: #febc2e; box-shadow: 0 0 6px rgba(254,188,46,0.4); }
-  .d-green { background: #28c840; box-shadow: 0 0 6px rgba(40,200,64,0.4); }
-
-  .ide-title-center {
-    flex: 1;
-    text-align: center;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.62rem;
-    color: rgba(255,255,255,0.25);
-    letter-spacing: 0.05em;
-    pointer-events: none;
-  }
-
-  .ide-titlebar-actions { display: flex; gap: 0.35rem; align-items: center; }
-
-  /* ── Open-file tab bar ──────────────────────────────── */
-  .ide-tabbar {
-    height: 36px;
-    background: #0a0a0d;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
-    display: flex;
-    align-items: flex-end;
-    overflow-x: auto;
-    overflow-y: hidden;
-    flex-shrink: 0;
-    gap: 0;
-  }
-  .ide-tabbar::-webkit-scrollbar { height: 0; }
-
-  .ide-filetab {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 14px;
-    height: 34px;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.65rem;
-    color: rgba(255,255,255,0.35);
-    cursor: pointer;
-    border-right: 1px solid rgba(255,255,255,0.05);
-    white-space: nowrap;
-    transition: all 0.15s;
-    position: relative;
-    background: transparent;
-    border-top: 2px solid transparent;
-    flex-shrink: 0;
-  }
-  .ide-filetab:hover { color: rgba(255,255,255,0.65); background: rgba(255,255,255,0.03); }
-  .ide-filetab.active-tab {
-    color: white;
-    background: #0d0d10;
-    border-top-color: var(--primary-color);
-  }
-  .ide-filetab.tab-exploit { border-top-color: #ef4444 !important; }
-  .ide-filetab.tab-exploit.active-tab { color: #ef4444; }
-
-  .tab-close-btn {
-    width: 14px; height: 14px; border-radius: 3px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 0.6rem; opacity: 0; background: rgba(255,255,255,0.1);
-    transition: all 0.15s; margin-left: 2px; flex-shrink: 0;
-  }
-  .ide-filetab:hover .tab-close-btn { opacity: 0.6; }
-  .tab-close-btn:hover { opacity: 1 !important; background: rgba(239,68,68,0.3); color: #ef4444; }
-
-  .tab-dot-modified {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--warning-color); flex-shrink: 0; display: none;
-  }
-  .tab-modified .tab-dot-modified { display: block; }
-
-  /* ── IDE Body ───────────────────────────────────────── */
-  .ide-body {
-    display: grid;
-    grid-template-columns: 220px 1fr;
-    flex: 1;
-    overflow: hidden;
-    min-height: 100vh;
-    
-  }
-
-  /* ── Sidebar panels ─────────────────────────────────── */
-  .ide-sidebar-panel {
-    background: #0a0a0d;
-    border-right: 1px solid rgba(255,255,255,0.05);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
-  /* Panel tabs (Explorer / Search) */
-  .panel-tabs {
-    display: flex;
-    border-bottom: 1px solid rgba(255,255,255,0.05);
-    flex-shrink: 0;
-  }
-  .panel-tab {
-    flex: 1; padding: 0.5rem;
-    font-size: 0.55rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em;
-    color: rgba(255,255,255,0.25); cursor: pointer; text-align: center;
-    border-bottom: 2px solid transparent; transition: all 0.15s; background: transparent; border-top: none; border-left: none; border-right: none;
-  }
-  .panel-tab:hover { color: rgba(255,255,255,0.5); }
-  .panel-tab.active-panel-tab { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-
-  /* Search panel */
-  .ide-search-panel { display: none; flex-direction: column; flex: 1; min-height: 0; }
-  .ide-search-panel.visible { display: flex; }
-  .ide-search-input {
-    margin: 0.5rem; padding: 0.4rem 0.6rem;
-    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 6px; color: white; font-family: 'Space Mono', monospace; font-size: 0.68rem;
-    outline: none; transition: border-color 0.15s;
-  }
-  .ide-search-input:focus { border-color: var(--primary-color); }
-  .ide-search-results { flex: 1; overflow-y: auto; padding: 0.25rem; }
-  .search-result-item {
-    padding: 4px 8px; border-radius: 4px; cursor: pointer;
-    font-family: 'Space Mono', monospace; font-size: 0.62rem;
-    color: rgba(255,255,255,0.45); transition: all 0.12s;
-    border-left: 2px solid transparent;
-  }
-  .search-result-item:hover { background: rgba(59,130,246,0.08); color: white; border-left-color: var(--primary-color); }
-  .search-result-line { color: rgba(255,255,255,0.2); font-size: 0.58rem; margin-top: 1px; }
-  mark { background: rgba(59,130,246,0.3); color: var(--primary-color); border-radius: 2px; padding: 0 1px; }
-
-  /* Explorer panel */
-  .ide-explorer-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .ide-explorer-panel.hidden { display: none; }
-
-  .file-panel-header {
-    padding: 0.45rem 0.75rem;
-    font-size: 0.55rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    color: rgba(255,255,255,0.2);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-shrink: 0;
-  }
-
-  .file-refresh-btn {
-    background: transparent; border: none; color: rgba(255,255,255,0.3);
-    cursor: pointer; font-size: 0.85rem; padding: 2px 4px; line-height: 1;
-    border-radius: 4px; transition: all 0.2s;
-  }
-  .file-refresh-btn:hover { color: var(--primary-color); transform: rotate(180deg); }
-
-  .file-tree-scroll { flex: 1; overflow-y: auto; padding: 0.3rem; }
-  .file-tree-scroll::-webkit-scrollbar { width: 3px; }
-  .file-tree-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.06); border-radius: 2px; }
-
-  .tree-section-label {
-    padding: 0.55rem 0.5rem 0.2rem;
-    font-size: 0.52rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: rgba(255,255,255,0.18);
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .tree-section-label::after {
-    content: '';
-    flex: 1; height: 1px; background: rgba(255,255,255,0.05);
-  }
-
-  .tree-item {
-    padding: 4px 8px;
-    cursor: pointer;
-    border-radius: 5px;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.65rem;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    color: rgba(255,255,255,0.4);
-    transition: all 0.12s;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    border-left: 2px solid transparent;
-  }
-  .tree-item:hover { background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.75); }
-  .tree-item.active-file {
-    background: rgba(59,130,246,0.1) !important;
-    color: var(--primary-color) !important;
-    border-left-color: var(--primary-color);
-  }
-  .tree-item.exploit-file { color: rgba(239,68,68,0.65); }
-  .tree-item.exploit-file:hover { color: #ef4444; background: rgba(239,68,68,0.06); }
-  .tree-item.exploit-file.active-file { color: #ef4444 !important; border-left-color: #ef4444; background: rgba(239,68,68,0.08) !important; }
-
-  .folder-content { margin-left: 12px; border-left: 1px solid rgba(255,255,255,0.04); padding-left: 3px; }
-
-  /* ── Editor column ──────────────────────────────────── */
-  .editor-column {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    position: relative;
-    background: #0d0d10;
-  }
-
-  /* Welcome screen */
-  .ide-welcome {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    color: rgba(255,255,255,0.15);
-    gap: 0.75rem;
-    font-family: 'Space Mono', monospace;
-  }
-  .ide-welcome-icon { font-size: 3rem; opacity: 0.2; }
-  .ide-welcome-title { font-size: 0.8rem; font-weight: 700; }
-  .ide-welcome-sub { font-size: 0.65rem; opacity: 0.6; }
-  .ide-welcome.hidden { display: none; }
-
-  #monaco-container {
-    flex: 1;
-    min-height: 0;
-    display: none; /* shown when file is loaded */
-  }
-  #monaco-container.visible { display: block; }
-
-  /* ── Terminal panel ─────────────────────────────────── */
-  .ide-terminal-panel {
-    background: #060608;
-    border-top: 1px solid rgba(255,255,255,0.07);
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    height: 36px;
-    transition: height 0.26s cubic-bezier(0.4, 0, 0.2, 1);
-    overflow: hidden;
-  }
-  .ide-terminal-panel.expanded { height: 220px; }
-
-  .terminal-tabbar {
-    height: 36px;
-    display: flex;
-    align-items: center;
-    padding: 0 0.75rem;
-    gap: 0.5rem;
-    flex-shrink: 0;
-    cursor: pointer;
-    border-bottom: 1px solid transparent;
-    transition: background 0.15s;
-  }
-  .terminal-tabbar:hover { background: rgba(255,255,255,0.02); }
-  .ide-terminal-panel.expanded .terminal-tabbar { border-bottom-color: rgba(255,255,255,0.05); }
-
-  .term-tab {
-    display: flex; align-items: center; gap: 5px;
-    font-family: 'Space Mono', monospace; font-size: 0.6rem; font-weight: 700;
-    color: var(--success-color); padding: 3px 8px; border-radius: 4px;
-    background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.12);
-  }
-  .term-pip {
-    width: 5px; height: 5px; border-radius: 50%;
-    background: var(--success-color); animation: blink 2s infinite;
-  }
-
-  .terminal-spacer { flex: 1; }
-
-  .term-toggle-btn {
-    background: transparent; border: none; color: rgba(255,255,255,0.25);
-    cursor: pointer; font-size: 0.75rem; padding: 2px 6px;
-    border-radius: 4px; transition: all 0.15s;
-  }
-  .term-toggle-btn:hover { color: white; background: rgba(255,255,255,0.08); }
-
-  .term-body {
-    flex: 1;
-    margin: 0;
-    padding: 0.6rem 1rem 0.6rem 1.2rem;
-    color: #39ff14;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.7rem;
-    overflow-y: auto;
-    line-height: 1.7;
-    display: none;
-  }
-  .term-body::-webkit-scrollbar { width: 3px; }
-  .term-body::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.15); border-radius: 2px; }
-  .ide-terminal-panel.expanded .term-body { display: block; }
-
-  /* Terminal prompt styling */
-  .term-body .t-prompt { color: var(--primary-color); }
-  .term-body .t-err    { color: #ef4444; }
-  .term-body .t-ok     { color: var(--success-color); }
-  .term-body .t-warn   { color: var(--warning-color); }
-
-  /* ── Status bar ─────────────────────────────────────── */
-  .ide-statusbar {
-    height: 22px;
-    background: var(--primary-color);
-    display: flex;
-    align-items: center;
-    padding: 0 0.75rem;
-    gap: 1rem;
-    flex-shrink: 0;
-  }
-  .status-item {
-    font-family: 'Space Mono', monospace;
-    font-size: 0.58rem;
-    color: rgba(255,255,255,0.85);
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    white-space: nowrap;
-  }
-  .status-item.right { margin-left: auto; }
-  .status-sep { opacity: 0.3; }
-  .statusbar-exploit { background: #ef4444; }
-  .statusbar-saved { background: var(--success-color); }
-
-  /* ── IDE Badges ─────────────────────────────────────── */
-  .ide-badge {
-    font-size: 0.56rem; font-weight: 800; padding: 2px 8px;
-    border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em;
-    background: rgba(255,255,255,0.06); color: var(--text-secondary);
-    border: 1px solid rgba(255,255,255,0.08); font-family: 'Space Mono', monospace;
-  }
-  .ide-badge.badge-exploit { background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.2); }
-  .ide-badge.badge-source  { background: rgba(59,130,246,0.1); color: var(--primary-color); border-color: rgba(59,130,246,0.2); }
-  .ide-badge.badge-saved   { background: rgba(16,185,129,0.1); color: #10b981; border-color: rgba(16,185,129,0.2); }
-
-  /* ── Terminal Tab ─────────────────────────────────────── */
-  .log-container {
-    overflow: hidden;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    backdrop-filter: blur(16px);
-  }
-
-  .log-header {
-    padding: 0.7rem 1.2rem;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: rgba(255,255,255,0.02);
-  }
-
-  .log-header-title { font-size: 0.65rem; font-weight: 800; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; }
-  .log-pip { width: 6px; height: 6px; border-radius: 50%; background: var(--success-color); animation: blink 1.5s infinite; }
-
-  #log-pre {
-    height: 580px;
-    padding: 1.2rem;
-    margin: 0;
-    background: #000;
-    color: #39ff14;
-    font-family: 'Space Mono', monospace;
-    font-size: 0.72rem;
-    overflow-y: auto;
-    line-height: 1.7;
-  }
-  #log-pre::-webkit-scrollbar { width: 4px; }
-  #log-pre::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.15); border-radius: 2px; }
-
-  /* ── Misc ─────────────────────────────────────────────── */
-  .line-highlight { background: rgba(245,158,11,0.1); }
-
-  .ide-fullscreen {
-    position: fixed !important;
-    top: 0; left: 0; right: 0; bottom: 0;
-    z-index: 9999;
-    border-radius: 0 !important;
-  }
-  .ide-fullscreen .ide-body { height: calc(100vh - 40px - 36px - 36px - 22px) !important; }
-
-  @keyframes pulse { 0%,100%{ opacity:1; } 50%{ opacity:0.4; } }
-
-  /* Scrollbars global */
-  ::-webkit-scrollbar { width: 4px; height: 4px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
-
-  /* Tab panes */
-  .tab-pane { animation: fadeIn 0.18s ease; }
-  @keyframes fadeIn { from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:translateY(0); } }
+/* ═══════════════════════════════════════════════════════════
+   GHOST TERMINAL — Design System
+   Refined dark glass · cyan pulse accents · touch-first IDE
+═══════════════════════════════════════════════════════════ */
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { font-family: var(--gt-sans); background: var(--gt-bg); }
+
+/* subtle scanlines */
+body::before {
+  content: '';
+  position: fixed; inset: 0; pointer-events: none; z-index: 9997;
+  background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.025) 3px, rgba(0,0,0,0.025) 4px);
+}
+
+/* ══ LAYOUT ═════════════════════════════════════════════════ */
+.gt-layout {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  gap: 1.1rem;
+  min-height: calc(100vh - 100px);
+  align-items: start;
+}
+
+/* ══ SIDEBAR ════════════════════════════════════════════════ */
+.gt-sidebar {
+  position: sticky; top: 1rem;
+  display: flex; flex-direction: column; gap: 0.7rem;
+}
+
+.gt-card {
+  background: var(--gt-surface);
+  border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius);
+  overflow: hidden; position: relative;
+}
+.gt-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gt-cyan-dim), transparent);
+  opacity: 0.3;
+}
+
+.gt-sec-label {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.16em;
+  color: var(--gt-text-dim); border-bottom: 1px solid var(--gt-border);
+  font-family: var(--gt-mono); display: flex; align-items: center; gap: 0.45rem;
+}
+.gt-sec-label::before {
+  content: ''; width: 4px; height: 4px;
+  background: var(--gt-cyan); border-radius: 50%; box-shadow: 0 0 5px var(--gt-cyan); flex-shrink: 0;
+}
+
+.gt-nav-link {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.6rem 0.85rem;
+  color: var(--gt-text-dim); font-size: 0.73rem; font-weight: 500;
+  cursor: pointer; background: transparent; border: none;
+  border-left: 2px solid transparent; width: 100%; text-align: left;
+  transition: var(--gt-t); font-family: var(--gt-sans);
+}
+.gt-nav-link:hover { background: var(--gt-cyan-glow); color: var(--gt-text); border-left-color: rgba(56,189,248,0.3); }
+.gt-nav-link.active { background: rgba(56,189,248,0.06); color: var(--gt-cyan); border-left-color: var(--gt-cyan); }
+.gt-nav-link .nav-icon { font-size: 0.9rem; width: 18px; text-align: center; flex-shrink: 0; }
+.gt-nav-badge {
+  margin-left: auto;
+  background: rgba(56,189,248,0.1); color: var(--gt-cyan);
+  font-size: 0.55rem; font-weight: 700; padding: 1px 5px;
+  border-radius: 20px; font-family: var(--gt-mono);
+  border: 1px solid rgba(56,189,248,0.2); min-width: 18px; text-align: center;
+}
+
+.gt-mini-log {
+  padding: 0.55rem 0.75rem; height: 105px; overflow-y: auto;
+  font-family: var(--gt-mono); font-size: 0.58rem; color: var(--gt-text-dim); line-height: 1.7;
+  background: var(--gt-bg);
+}
+.gt-mini-log::-webkit-scrollbar { width: 2px; }
+.gt-mini-log::-webkit-scrollbar-thumb { background: var(--gt-border-mid); }
+
+/* ══ MAIN ═══════════════════════════════════════════════════ */
+.gt-main { display: flex; flex-direction: column; gap: 0.8rem; }
+
+/* ── Header ── */
+.gt-header {
+  background: var(--gt-surface); border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius); padding: 0.9rem 1.15rem;
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  position: relative; overflow: hidden;
+}
+.gt-header::after {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: linear-gradient(180deg, var(--gt-cyan), rgba(56,189,248,0.15));
+}
+.gt-header-title {
+  font-size: 0.95rem; font-weight: 800; color: var(--gt-text); margin: 0 0 0.12rem;
+  letter-spacing: -0.02em; font-family: var(--gt-sans);
+}
+.gt-header-sub {
+  font-size: 0.6rem; color: var(--gt-cyan-dim); font-family: var(--gt-mono);
+  display: flex; align-items: center; gap: 0.35rem;
+}
+.gt-header-sub::before {
+  content: ''; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--gt-green); box-shadow: 0 0 5px var(--gt-green); animation: p-dot 2s infinite;
+}
+@keyframes p-dot { 0%,100%{opacity:1;} 50%{opacity:0.25;} }
+.gt-header-actions { display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0; }
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.42rem 0.85rem; border-radius: var(--gt-radius-sm);
+  font-size: 0.7rem; font-weight: 600; cursor: pointer; border: 1px solid transparent;
+  transition: var(--gt-t); font-family: var(--gt-sans); white-space: nowrap;
+  user-select: none; -webkit-user-select: none;
+}
+.btn:active { transform: scale(0.94); }
+.btn-primary { background: var(--gt-cyan); color: #060a0e; border-color: var(--gt-cyan); font-weight: 700; box-shadow: 0 0 14px rgba(56,189,248,0.2); }
+.btn-primary:hover { background: #7dd3fc; box-shadow: 0 0 22px rgba(56,189,248,0.35); }
+.btn-ghost { background: transparent; color: var(--gt-text-mid); border-color: var(--gt-border-mid); }
+.btn-ghost:hover { border-color: var(--gt-border-hi); color: var(--gt-text); background: var(--gt-surface2); }
+.btn-danger { background: rgba(248,113,113,0.08); color: var(--gt-red); border-color: rgba(248,113,113,0.2); }
+.btn-danger:hover { background: rgba(248,113,113,0.16); }
+.btn-success { background: rgba(52,211,153,0.08); color: var(--gt-green); border-color: rgba(52,211,153,0.2); }
+.btn-success:hover { background: rgba(52,211,153,0.16); }
+.btn-ai { background: rgba(167,139,250,0.08); color: var(--gt-purple); border-color: rgba(167,139,250,0.2); }
+.btn-ai:hover { background: rgba(167,139,250,0.16); box-shadow: 0 0 10px rgba(167,139,250,0.18); }
+.btn-sm { padding: 0.3rem 0.65rem; font-size: 0.64rem; }
+.btn-xs { padding: 0.2rem 0.5rem; font-size: 0.6rem; border-radius: 5px; }
+
+/* ── Stats ── */
+.gt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(95px,1fr)); gap: 0.55rem; }
+.gt-stat {
+  background: var(--gt-surface); border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius); padding: 0.8rem 0.85rem;
+  cursor: pointer; transition: var(--gt-t); position: relative; overflow: hidden;
+}
+.gt-stat::after {
+  content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+  background: var(--cat-color, var(--gt-cyan));
+  transform: scaleX(0); transform-origin: left;
+  transition: transform 0.3s var(--gt-ease);
+}
+.gt-stat:hover { border-color: var(--gt-border-mid); transform: translateY(-1px); }
+.gt-stat:hover::after, .gt-stat.is-active::after { transform: scaleX(1); }
+.gt-stat.is-active { border-color: var(--gt-border-mid); }
+.gt-stat:active { transform: scale(0.96); }
+.gt-stat-icon { font-size: 1rem; margin-bottom: 0.35rem; }
+.gt-stat-label { font-size: 0.5rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--gt-text-dim); font-weight: 700; margin-bottom: 0.18rem; font-family: var(--gt-mono); }
+.gt-stat-val { font-size: 1.5rem; font-weight: 800; font-family: var(--gt-mono); line-height: 1; }
+
+/* ── Tab fade ── */
+.tab-pane { animation: tfade 0.18s ease; }
+@keyframes tfade { from{opacity:0;transform:translateY(3px);} to{opacity:1;transform:translateY(0);} }
+
+/* ══ PIPELINE ═══════════════════════════════════════════════ */
+.gt-pipeline-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 0.7rem; }
+.gt-phase-card { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: hidden; }
+.gt-phase-header {
+  padding: 0.65rem 0.95rem; display: flex; align-items: center; gap: 0.5rem;
+  border-bottom: 1px solid var(--gt-border); background: rgba(56,189,248,0.02);
+}
+.gt-phase-num {
+  width: 20px; height: 20px; background: rgba(56,189,248,0.1); color: var(--gt-cyan);
+  border-radius: 4px; display: flex; align-items: center; justify-content: center;
+  font-size: 0.6rem; font-weight: 800; font-family: var(--gt-mono); border: 1px solid rgba(56,189,248,0.15);
+}
+.gt-phase-name { font-size: 0.65rem; font-weight: 700; color: var(--gt-text); text-transform: uppercase; letter-spacing: 0.06em; font-family: var(--gt-mono); }
+.gt-phase-body { padding: 0.45rem; }
+.gt-step-row {
+  display: flex; align-items: center; gap: 0.55rem;
+  padding: 0.5rem 0.65rem; border-radius: 5px; margin-bottom: 0.22rem;
+  border: 1px solid transparent; transition: var(--gt-t);
+}
+.gt-step-row:last-child { margin-bottom: 0; }
+.gt-step-row.is-done { background: rgba(52,211,153,0.03); border-color: rgba(52,211,153,0.07); }
+.gt-step-row.is-running { background: rgba(251,191,36,0.04); border-color: rgba(251,191,36,0.12); animation: sp 2s infinite; }
+.gt-step-row:not(.is-done):not(.is-running):hover { background: var(--gt-surface2); }
+@keyframes sp { 0%,100%{border-color:rgba(251,191,36,0.12);} 50%{border-color:rgba(251,191,36,0.3);} }
+.gt-step-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+  border: 1.5px solid var(--gt-text-dim); background: transparent;
+}
+.is-done .gt-step-dot { background: var(--gt-green); border-color: var(--gt-green); box-shadow: 0 0 4px var(--gt-green); }
+.is-running .gt-step-dot { background: var(--gt-amber); border-color: var(--gt-amber); animation: blk 0.9s infinite; box-shadow: 0 0 4px var(--gt-amber); }
+@keyframes blk { 0%,100%{opacity:1;} 50%{opacity:0.15;} }
+.gt-step-name { flex: 1; font-size: 0.67rem; font-weight: 500; color: var(--gt-text-mid); font-family: var(--gt-mono); }
+.is-done .gt-step-name { color: var(--gt-text-dim); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.12); }
+.is-running .gt-step-name { color: var(--gt-amber); }
+.gt-step-tag { font-size: 0.5rem; font-weight: 700; padding: 2px 5px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--gt-mono); }
+.tag-done { background: rgba(52,211,153,0.1); color: var(--gt-green); }
+.tag-live { background: rgba(251,191,36,0.1); color: var(--gt-amber); }
+
+/* ══ FINDINGS ═══════════════════════════════════════════════ */
+.gt-findings-toolbar { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--gt-border); display: flex; gap: 0.45rem; align-items: center; }
+.gt-search {
+  flex: 1; background: var(--gt-surface2); border: 1px solid var(--gt-border-mid);
+  border-radius: var(--gt-radius-sm); padding: 0.38rem 0.7rem; color: var(--gt-text);
+  font-size: 0.73rem; font-family: var(--gt-sans); outline: none; transition: var(--gt-t);
+}
+.gt-search::placeholder { color: var(--gt-text-dim); }
+.gt-search:focus { border-color: var(--gt-cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.07); }
+.gt-findings-list { padding: 0.6rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.gt-finding {
+  background: var(--gt-surface2); border: 1px solid var(--gt-border);
+  border-radius: var(--gt-radius); padding: 0.8rem 0.95rem;
+  transition: var(--gt-t); border-left: 3px solid transparent;
+}
+.gt-finding:hover { border-color: var(--gt-border-mid); transform: translateX(2px); }
+.gt-finding.is-confirmed { border-left-color: var(--gt-red); }
+.gt-finding.is-info { border-left-color: var(--gt-cyan); }
+.gt-finding-hdr { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.45rem; gap: 0.7rem; }
+.gt-badge { font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 20px; flex-shrink: 0; font-family: var(--gt-mono); border: 1px solid; }
+.badge-confirmed { background: rgba(248,113,113,0.1); color: var(--gt-red); border-color: rgba(248,113,113,0.2); }
+.badge-info { background: rgba(56,189,248,0.1); color: var(--gt-cyan); border-color: rgba(56,189,248,0.2); }
+.gt-finding-actions { display: flex; gap: 0.28rem; }
+.gt-chip { font-size: 0.56rem; cursor: pointer; font-family: var(--gt-mono); padding: 2px 6px; border-radius: 4px; border: 1px solid; transition: var(--gt-t); }
+.gt-chip-loc { color: var(--gt-text-dim); border-color: var(--gt-border-mid); background: var(--gt-surface); }
+.gt-chip-loc:hover { color: var(--gt-cyan); border-color: var(--gt-cyan); }
+.gt-chip-ai { color: var(--gt-purple); border-color: rgba(167,139,250,0.25); background: rgba(167,139,250,0.06); }
+.gt-chip-ai:hover { background: rgba(167,139,250,0.18); }
+.gt-finding-val { font-family: var(--gt-mono); font-size: 0.73rem; color: var(--gt-text); word-break: break-all; margin-bottom: 0.3rem; line-height: 1.5; }
+.gt-finding-desc { font-size: 0.68rem; color: var(--gt-text-mid); line-height: 1.5; }
+.gt-empty { padding: 2.5rem 1rem; text-align: center; color: var(--gt-text-dim); }
+.gt-empty-icon { font-size: 1.8rem; margin-bottom: 0.5rem; opacity: 0.25; }
+.gt-empty-title { font-size: 0.75rem; font-weight: 700; color: var(--gt-text-mid); margin-bottom: 0.2rem; }
+.gt-empty-sub { font-size: 0.62rem; opacity: 0.55; }
+
+/* ══ IDE ════════════════════════════════════════════════════ */
+.ide-wrap {
+  border: 1px solid var(--gt-border-mid); border-radius: var(--gt-radius);
+  overflow: hidden; background: var(--gt-bg); display: flex; flex-direction: column;
+  box-shadow: 0 0 0 1px rgba(56,189,248,0.03), 0 24px 64px rgba(0,0,0,0.7);
+  position: relative;
+  min-height: 70%;
+}
+.ide-wrap::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; z-index: 2;
+  background: linear-gradient(90deg, transparent 8%, var(--gt-cyan) 35%, rgba(56,189,248,0.5) 50%, var(--gt-cyan) 65%, transparent 92%);
+  opacity: 0.45;
+}
+
+/* Titlebar */
+.ide-titlebar {
+  height: 40px; background: var(--gt-surface);
+  border-bottom: 1px solid var(--gt-border);
+  display: flex; align-items: center; padding: 0 0.8rem; gap: 0.55rem; flex-shrink: 0; user-select: none;
+}
+.ide-traffic { display: flex; gap: 5px; align-items: center; }
+.ide-dot { width: 10px; height: 10px; border-radius: 50%; cursor: pointer; transition: filter 0.15s, transform 0.15s; }
+.ide-dot:hover { filter: brightness(1.4); transform: scale(1.15); }
+.d-red    { background: #ff5f57; }
+.d-yellow { background: #febc2e; }
+.d-green  { background: #28c840; }
+.ide-title-mid { flex: 1; text-align: center; font-family: var(--gt-mono); font-size: 0.58rem; color: var(--gt-text-dim); letter-spacing: 0.04em; pointer-events: none; }
+.ide-toolbar { display: flex; gap: 0.28rem; align-items: center; }
+
+/* Explorer toggle (mobile) */
+.ide-expl-btn {
+  display: none; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 5px;
+  background: var(--gt-surface2); border: 1px solid var(--gt-border-mid);
+  color: var(--gt-text-mid); cursor: pointer; transition: var(--gt-t); font-size: 0.8rem; flex-shrink: 0;
+}
+.ide-expl-btn:hover { color: var(--gt-cyan); border-color: var(--gt-cyan); }
+
+/* Tab bar */
+.ide-tabbar {
+  height: 33px; background: rgba(6,8,12,0.97); border-bottom: 1px solid var(--gt-border);
+  display: flex; align-items: flex-end; overflow-x: auto; overflow-y: hidden; flex-shrink: 0;
+  -webkit-overflow-scrolling: touch; scrollbar-width: none;
+}
+.ide-tabbar::-webkit-scrollbar { display: none; }
+.ide-filetab {
+  display: flex; align-items: center; gap: 5px; padding: 0 11px; height: 31px;
+  font-family: var(--gt-mono); font-size: 0.6rem; color: var(--gt-text-dim);
+  cursor: pointer; border-right: 1px solid var(--gt-border);
+  white-space: nowrap; transition: var(--gt-t); background: transparent;
+  border-top: 2px solid transparent; flex-shrink: 0;
+}
+.ide-filetab:hover { color: var(--gt-text-mid); background: rgba(255,255,255,0.018); }
+.ide-filetab.active-tab { color: var(--gt-text); background: var(--gt-bg); border-top-color: var(--gt-cyan); }
+.ide-filetab.tab-exploit { border-top-color: var(--gt-red) !important; }
+.ide-filetab.tab-exploit.active-tab { color: var(--gt-red); }
+.tab-dot-mod { width: 5px; height: 5px; border-radius: 50%; background: var(--gt-amber); display: none; flex-shrink: 0; }
+.tab-modified .tab-dot-mod { display: block; }
+.tab-x { width: 13px; height: 13px; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 0.52rem; opacity: 0; transition: var(--gt-t); margin-left: 1px; flex-shrink: 0; }
+.ide-filetab:hover .tab-x, .ide-filetab.active-tab .tab-x { opacity: 0.45; }
+.tab-x:hover { opacity: 1 !important; background: rgba(248,113,113,0.22); color: var(--gt-red); }
+
+/* Body */
+.ide-body { display: grid; grid-template-columns: 195px 1fr; flex: 1; overflow: hidden; }
+
+/* Explorer */
+.ide-explorer {
+  background: var(--gt-surface); border-right: 1px solid var(--gt-border);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+
+.ide-panel-tabs { display: flex; border-bottom: 1px solid var(--gt-border); flex-shrink: 0; background: rgba(6,8,12,0.5); }
+.ide-panel-tab {
+  flex: 1; padding: 0.42rem; font-size: 0.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--gt-text-dim); cursor: pointer; text-align: center;
+  border-bottom: 2px solid transparent; transition: var(--gt-t);
+  background: transparent; border-top: none; border-left: none; border-right: none; font-family: var(--gt-mono);
+}
+.ide-panel-tab:hover { color: var(--gt-text-mid); }
+.ide-panel-tab.active { color: var(--gt-cyan); border-bottom-color: var(--gt-cyan); }
+
+.ide-expl-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.ide-expl-pane.hidden { display: none; }
+.ide-srch-pane { display: none; flex-direction: column; flex: 1; min-height: 0; }
+.ide-srch-pane.open { display: flex; }
+
+.ide-tree-hdr {
+  padding: 0.38rem 0.6rem; font-size: 0.48rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em;
+  color: var(--gt-text-dim); display: flex; justify-content: space-between; align-items: center;
+  flex-shrink: 0; font-family: var(--gt-mono);
+}
+.ide-refresh { background: none; border: none; color: var(--gt-text-dim); cursor: pointer; font-size: 0.78rem; padding: 2px 3px; border-radius: 3px; transition: var(--gt-t); line-height: 1; }
+.ide-refresh:hover { color: var(--gt-cyan); transform: rotate(180deg); }
+
+.ide-tree-scroll { flex: 1; overflow-y: auto; padding: 0.2rem; -webkit-overflow-scrolling: touch; }
+.ide-tree-scroll::-webkit-scrollbar { width: 2px; }
+.ide-tree-scroll::-webkit-scrollbar-thumb { background: var(--gt-border-mid); }
+
+.tree-section { padding: 0.48rem 0.38rem 0.12rem; font-size: 0.46rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.15em; color: var(--gt-text-dim); display: flex; align-items: center; gap: 0.3rem; font-family: var(--gt-mono); }
+.tree-section::after { content: ''; flex: 1; height: 1px; background: var(--gt-border); }
+
+.tree-item {
+  padding: 4px 6px; cursor: pointer; border-radius: 4px;
+  font-family: var(--gt-mono); font-size: 0.62rem;
+  display: flex; align-items: center; gap: 4px; color: var(--gt-text-dim);
+  transition: var(--gt-t); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-left: 2px solid transparent; user-select: none;
+}
+.tree-item:hover { background: var(--gt-surface2); color: var(--gt-text-mid); }
+.tree-item.active { background: rgba(56,189,248,0.08) !important; color: var(--gt-cyan) !important; border-left-color: var(--gt-cyan); }
+.tree-item.exploit-file { color: rgba(248,113,113,0.6); }
+.tree-item.exploit-file:hover { color: var(--gt-red); background: rgba(248,113,113,0.05); }
+.tree-item.exploit-file.active { color: var(--gt-red) !important; border-left-color: var(--gt-red); background: rgba(248,113,113,0.07) !important; }
+.folder-children { margin-left: 9px; border-left: 1px solid var(--gt-border); padding-left: 2px; }
+
+.ide-srch-input {
+  margin: 0.38rem 0.45rem; padding: 0.32rem 0.5rem;
+  background: var(--gt-surface2); border: 1px solid var(--gt-border-mid);
+  border-radius: 5px; color: var(--gt-text); font-family: var(--gt-mono); font-size: 0.63rem;
+  outline: none; transition: var(--gt-t);
+}
+.ide-srch-input:focus { border-color: var(--gt-cyan); }
+.ide-srch-results { flex: 1; overflow-y: auto; padding: 0.18rem; }
+.srch-hit { padding: 4px 7px; border-radius: 4px; cursor: pointer; font-family: var(--gt-mono); font-size: 0.58rem; color: var(--gt-text-dim); transition: var(--gt-t); border-left: 2px solid transparent; }
+.srch-hit:hover { background: rgba(56,189,248,0.06); color: var(--gt-text); border-left-color: var(--gt-cyan); }
+.srch-hit mark { background: rgba(56,189,248,0.22); color: var(--gt-cyan); border-radius: 2px; padding: 0 1px; }
+.srch-hit-sub { color: var(--gt-text-dim); font-size: 0.52rem; margin-top: 1px; opacity: 0.6; }
+
+/* Editor column */
+.editor-col { display: flex; flex-direction: column; overflow: hidden; position: relative; background: var(--gt-bg); }
+
+.ide-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--gt-text-dim); gap: 0.55rem; font-family: var(--gt-mono); }
+.ide-welcome.hidden { display: none; }
+.ide-welcome-icon { font-size: 2.2rem; opacity: 0.12; }
+.ide-welcome-title { font-size: 0.72rem; font-weight: 700; color: var(--gt-text-mid); }
+.ide-welcome-sub { font-size: 0.6rem; opacity: 0.45; }
+
+#monaco-container { flex: 1; min-height: 0; display: none; }
+#monaco-container.visible { display: block; }
+
+/* Terminal */
+.ide-term {
+  background: #040608; border-top: 1px solid var(--gt-border);
+  display: flex; flex-direction: column; flex-shrink: 0;
+  height: 33px; transition: height 0.28s var(--gt-ease); overflow: hidden;
+}
+.ide-term.open { height: 195px; }
+.ide-term-bar {
+  height: 33px; display: flex; align-items: center; padding: 0 0.6rem; gap: 0.4rem;
+  cursor: pointer; flex-shrink: 0; border-bottom: 1px solid transparent; transition: var(--gt-t);
+}
+.ide-term-bar:hover { background: rgba(255,255,255,0.012); }
+.ide-term.open .ide-term-bar { border-bottom-color: var(--gt-border); }
+.ide-term-label {
+  display: flex; align-items: center; gap: 4px;
+  font-family: var(--gt-mono); font-size: 0.56rem; font-weight: 700;
+  color: var(--gt-green); padding: 2px 6px; border-radius: 3px;
+  background: rgba(52,211,153,0.07); border: 1px solid rgba(52,211,153,0.12);
+}
+.ide-term-pip { width: 4px; height: 4px; border-radius: 50%; background: var(--gt-green); animation: blk 2s infinite; }
+.ide-term-spacer { flex: 1; }
+.ide-term-btn { background: none; border: none; color: var(--gt-text-dim); cursor: pointer; font-size: 0.68rem; padding: 2px 5px; border-radius: 3px; transition: var(--gt-t); }
+.ide-term-btn:hover { color: var(--gt-text); background: rgba(255,255,255,0.06); }
+.ide-term-body {
+  flex: 1; margin: 0; padding: 0.5rem 0.85rem;
+  color: #39ff14; font-family: var(--gt-mono); font-size: 0.66rem;
+  overflow-y: auto; line-height: 1.7; display: none; -webkit-overflow-scrolling: touch;
+}
+.ide-term-body::-webkit-scrollbar { width: 2px; }
+.ide-term-body::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.12); }
+.ide-term.open .ide-term-body { display: block; }
+
+/* Statusbar */
+.ide-status { height: 20px; display: flex; align-items: center; padding: 0 0.6rem; gap: 0.7rem; flex-shrink: 0; background: var(--gt-cyan); font-family: var(--gt-mono); transition: background 0.3s; }
+.ide-status.exploit { background: var(--gt-red); }
+.ide-status.saved { background: var(--gt-green); }
+.sitem { font-size: 0.54rem; color: rgba(0,0,0,0.7); display: flex; align-items: center; gap: 0.22rem; white-space: nowrap; font-weight: 600; }
+.sitem.ml { margin-left: auto; }
+.ssep { opacity: 0.28; color: rgba(0,0,0,0.5); }
+
+/* IDE badge */
+.ide-badge { font-size: 0.52rem; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em; background: rgba(255,255,255,0.06); color: var(--gt-text-dim); border: 1px solid var(--gt-border-mid); font-family: var(--gt-mono); }
+.ide-badge.exploit { background: rgba(248,113,113,0.1); color: var(--gt-red); border-color: rgba(248,113,113,0.25); }
+.ide-badge.source  { background: rgba(56,189,248,0.1); color: var(--gt-cyan); border-color: rgba(56,189,248,0.25); }
+.ide-badge.saved   { background: rgba(52,211,153,0.1); color: var(--gt-green); border-color: rgba(52,211,153,0.25); }
+
+/* Fullscreen */
+.ide-fullscreen { position: fixed !important; top: 0; left: 0; right: 0; bottom: 0; z-index: 9999; border-radius: 0 !important; }
+
+/* Line highlight */
+.line-highlight { background: rgba(251,191,36,0.07) !important; }
+
+/* ══ LOG TAB ════════════════════════════════════════════════ */
+.gt-log-wrap { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: hidden; }
+.gt-log-hdr { padding: 0.55rem 0.95rem; border-bottom: 1px solid var(--gt-border); display: flex; justify-content: space-between; align-items: center; }
+.gt-log-title { font-size: 0.6rem; font-weight: 700; color: var(--gt-text-mid); display: flex; align-items: center; gap: 0.4rem; font-family: var(--gt-mono); }
+.log-pip { width: 5px; height: 5px; border-radius: 50%; background: var(--gt-green); box-shadow: 0 0 5px var(--gt-green); animation: blk 1.5s infinite; }
+#log-pre { height: 520px; padding: 0.95rem; margin: 0; background: var(--gt-bg); color: #39ff14; font-family: var(--gt-mono); font-size: 0.66rem; overflow-y: auto; line-height: 1.75; -webkit-overflow-scrolling: touch; }
+#log-pre::-webkit-scrollbar { width: 3px; }
+#log-pre::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.1); }
+
+/* ══ AI PANEL ═══════════════════════════════════════════════ */
+.ai-overlay {
+  position: fixed; inset: 0; z-index: 10000;
+  background: rgba(0,0,0,0.5); backdrop-filter: blur(5px);
+  display: flex; align-items: stretch; justify-content: flex-end;
+  pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
+}
+.ai-overlay.open { opacity: 1; pointer-events: all; }
+.ai-panel {
+  width: min(460px, 100vw); background: var(--gt-surface);
+  border-left: 1px solid rgba(167,139,250,0.18);
+  display: flex; flex-direction: column;
+  transform: translateX(100%); transition: transform 0.3s var(--gt-ease);
+  box-shadow: -20px 0 60px rgba(0,0,0,0.7); position: relative;
+}
+.ai-panel::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--gt-purple), transparent); opacity: 0.45; }
+.ai-overlay.open .ai-panel { transform: translateX(0); }
+
+.ai-head { padding: 0.8rem 0.95rem; border-bottom: 1px solid rgba(167,139,250,0.1); background: rgba(167,139,250,0.04); display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+.ai-icon-box { width: 28px; height: 28px; background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.25); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; }
+.ai-head-info { flex: 1; }
+.ai-head-info h3 { font-size: 0.78rem; font-weight: 800; color: var(--gt-text); margin: 0 0 0.08rem; }
+.ai-head-info p { font-size: 0.56rem; color: rgba(167,139,250,0.65); margin: 0; font-family: var(--gt-mono); }
+.ai-close-btn { background: rgba(255,255,255,0.05); border: 1px solid var(--gt-border-mid); color: var(--gt-text-dim); cursor: pointer; font-size: 0.8rem; padding: 3px 7px; border-radius: 5px; transition: var(--gt-t); }
+.ai-close-btn:hover { color: var(--gt-text); background: rgba(255,255,255,0.1); }
+
+.ai-ctx { padding: 0.38rem 0.8rem; background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--gt-border); display: flex; align-items: center; gap: 0.38rem; flex-shrink: 0; }
+.ai-ctx-lbl { font-size: 0.5rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gt-text-dim); font-weight: 700; white-space: nowrap; font-family: var(--gt-mono); }
+.ai-ctx-file { font-family: var(--gt-mono); font-size: 0.58rem; color: rgba(167,139,250,0.75); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(167,139,250,0.06); padding: 1px 6px; border-radius: 3px; border: 1px solid rgba(167,139,250,0.15); }
+.ai-ctx-lines { font-family: var(--gt-mono); font-size: 0.52rem; color: var(--gt-text-dim); white-space: nowrap; }
+
+.ai-history { flex: 1; overflow-y: auto; padding: 0.8rem; display: flex; flex-direction: column; gap: 0.8rem; -webkit-overflow-scrolling: touch; }
+.ai-history::-webkit-scrollbar { width: 2px; }
+.ai-history::-webkit-scrollbar-thumb { background: rgba(167,139,250,0.18); }
+
+.ai-msg { display: flex; flex-direction: column; gap: 0.22rem; }
+.ai-msg-who { font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--gt-mono); }
+.ai-msg.user .ai-msg-who { color: rgba(56,189,248,0.55); text-align: right; }
+.ai-msg.assistant .ai-msg-who { color: rgba(167,139,250,0.55); }
+.ai-bubble { padding: 0.62rem 0.75rem; border-radius: 8px; font-size: 0.7rem; line-height: 1.65; max-width: 93%; }
+.ai-msg.user .ai-bubble { background: rgba(56,189,248,0.07); border: 1px solid rgba(56,189,248,0.14); color: var(--gt-text); align-self: flex-end; border-bottom-right-radius: 3px; }
+.ai-msg.assistant .ai-bubble { background: rgba(167,139,250,0.06); border: 1px solid rgba(167,139,250,0.12); color: var(--gt-text); align-self: flex-start; border-bottom-left-radius: 3px; font-family: var(--gt-sans); }
+.ai-msg.assistant .ai-bubble h1,.ai-msg.assistant .ai-bubble h2,.ai-msg.assistant .ai-bubble h3 { color: var(--gt-purple); font-size: 0.74rem; margin: 0.4rem 0 0.18rem; }
+.ai-msg.assistant .ai-bubble code { font-family: var(--gt-mono); font-size: 0.63rem; background: rgba(0,0,0,0.3); padding: 1px 4px; border-radius: 3px; color: var(--gt-green); }
+.ai-msg.assistant .ai-bubble pre { background: rgba(0,0,0,0.4); border: 1px solid var(--gt-border); border-radius: 5px; padding: 0.5rem; overflow-x: auto; margin: 0.35rem 0; -webkit-overflow-scrolling: touch; }
+.ai-msg.assistant .ai-bubble pre code { background: none; padding: 0; font-size: 0.62rem; }
+.ai-msg.assistant .ai-bubble ul,.ai-msg.assistant .ai-bubble ol { padding-left: 1rem; margin: 0.2rem 0; }
+.ai-msg.assistant .ai-bubble p { margin: 0.2rem 0; }
+.ai-msg.assistant .ai-bubble strong { color: #e2e8f0; }
+.ai-via { font-size: 0.52rem; color: rgba(167,139,250,0.35); font-family: var(--gt-mono); margin-top: 0.12rem; }
+
+.ai-typing-row { display: flex; gap: 4px; align-items: center; padding: 0.5rem 0.7rem; background: rgba(167,139,250,0.06); border: 1px solid rgba(167,139,250,0.12); border-radius: 8px; border-bottom-left-radius: 3px; width: fit-content; }
+.ai-typing-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(167,139,250,0.55); animation: aib 1.2s infinite; }
+.ai-typing-dot:nth-child(2){animation-delay:.17s;} .ai-typing-dot:nth-child(3){animation-delay:.34s;}
+@keyframes aib { 0%,60%,100%{transform:translateY(0);opacity:.35;} 30%{transform:translateY(-5px);opacity:1;} }
+
+.ai-quickbar { padding: 0.45rem 0.7rem; border-top: 1px solid var(--gt-border); display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 0; background: rgba(0,0,0,0.14); }
+.ai-qbtn { font-size: 0.53rem; padding: 2px 6px; background: rgba(167,139,250,0.06); border: 1px solid rgba(167,139,250,0.14); color: rgba(167,139,250,0.65); border-radius: 20px; cursor: pointer; font-family: var(--gt-mono); transition: var(--gt-t); white-space: nowrap; user-select: none; }
+.ai-qbtn:hover { background: rgba(167,139,250,0.16); color: var(--gt-purple); }
+.ai-qbtn:active { transform: scale(0.93); }
+
+.ai-inputbar { padding: 0.6rem 0.7rem; border-top: 1px solid rgba(167,139,250,0.14); display: flex; gap: 0.38rem; align-items: flex-end; flex-shrink: 0; background: rgba(0,0,0,0.1); }
+.ai-textarea { flex: 1; background: var(--gt-surface2); border: 1px solid rgba(167,139,250,0.2); border-radius: var(--gt-radius-sm); color: var(--gt-text); font-family: var(--gt-mono); font-size: 0.68rem; outline: none; resize: none; padding: 0.42rem 0.6rem; min-height: 33px; max-height: 85px; transition: var(--gt-t); line-height: 1.5; }
+.ai-textarea::placeholder { color: var(--gt-text-dim); }
+.ai-textarea:focus { border-color: rgba(167,139,250,0.45); box-shadow: 0 0 0 2px rgba(167,139,250,0.07); }
+.ai-sendbtn { width: 33px; height: 33px; flex-shrink: 0; background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.28); border-radius: var(--gt-radius-sm); color: var(--gt-purple); cursor: pointer; font-size: 0.82rem; display: flex; align-items: center; justify-content: center; transition: var(--gt-t); }
+.ai-sendbtn:hover { background: rgba(167,139,250,0.28); color: white; }
+.ai-sendbtn:disabled { opacity: 0.3; cursor: not-allowed; }
+.ai-sendbtn:active { transform: scale(0.92); }
+
+/* ══ MOBILE RESPONSIVE ══════════════════════════════════════ */
+@media (max-width: 900px) {
+  .gt-layout { grid-template-columns: 1fr; gap: 0; }
+
+  /* Sidebar → fixed bottom nav */
+  .gt-sidebar {
+    position: fixed; bottom: 0; left: 0; right: 0; top: auto; z-index: 500;
+    flex-direction: row; gap: 0; border-radius: 0;
+    background: var(--gt-surface); border-top: 1px solid var(--gt-border-mid);
+  }
+  .gt-sidebar .gt-card:first-child {
+    display: flex; flex-direction: row; overflow-x: auto; overflow-y: hidden;
+    width: 100%; background: transparent; border: none; border-radius: 0;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .gt-sidebar .gt-card:first-child::-webkit-scrollbar { display: none; }
+  .gt-sidebar .gt-card:first-child::before { display: none; }
+  .gt-sidebar .gt-card:nth-child(2) { display: none; }
+  .gt-sec-label { display: none; }
+  .gt-nav-link {
+    flex-direction: column; align-items: center; gap: 0.18rem;
+    padding: 0.45rem 0.7rem; font-size: 0.5rem;
+    border-left: none; border-bottom: 2px solid transparent;
+    min-width: 58px; text-align: center;
+  }
+  .gt-nav-link.active { border-left: none; border-bottom-color: var(--gt-cyan); background: rgba(56,189,248,0.05); }
+  .gt-nav-link .nav-icon { font-size: 1.05rem; width: auto; }
+  .gt-nav-badge { margin-left: 0; margin-top: 0.08rem; }
+  .gt-main { padding-bottom: 68px; }
+
+  /* IDE mobile: hide explorer by default, slide in as drawer */
+  .ide-body { grid-template-columns: 1fr; position: relative; }
+  .ide-explorer {
+    position: absolute; top: 0; left: 0; bottom: 0;
+    width: min(82vw, 290px); z-index: 100;
+    box-shadow: 4px 0 20px rgba(0,0,0,0.65);
+    transform: translateX(-100%); transition: transform 0.26s var(--gt-ease);
+  }
+  .ide-explorer.drawer-open { transform: translateX(0); }
+  .ide-expl-btn { display: flex; }
+  .tree-item { padding: 6px 7px; font-size: 0.7rem; }
+  .ide-filetab { padding: 0 12px; height: 33px; }
+  .tab-x { opacity: 0.45; }
+  .gt-stats { grid-template-columns: repeat(3,1fr); gap: 0.42rem; }
+  .gt-stat-val { font-size: 1.3rem; }
+  .ai-panel { width: 100vw; }
+}
+
+@media (max-width: 480px) {
+  .gt-stats { grid-template-columns: repeat(2,1fr); }
+  .gt-header { padding: 0.7rem 0.85rem; }
+  .gt-header-title { font-size: 0.88rem; }
+  .gt-pipeline-grid { grid-template-columns: 1fr; }
+}
+
+/* ══ GLOBAL SCROLLBAR ═══════════════════════════════════════ */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--gt-border-mid); border-radius: 2px; }
 </style>
 
-<div class="emmu-layout">
+<!-- ═══ AI OVERLAY ═══════════════════════════════════════════ -->
+<div class="ai-overlay" id="ai-overlay" onclick="handleAiBg(event)">
+  <div class="ai-panel">
+    <div class="ai-head">
+      <div class="ai-icon-box">🤖</div>
+      <div class="ai-head-info">
+        <h3>AI Code Auditor</h3>
+        <p id="ai-agent-label">Ready to analyze</p>
+      </div>
+      <button class="ai-close-btn" onclick="closeAi()">✕</button>
+    </div>
+    <div class="ai-ctx">
+      <span class="ai-ctx-lbl">ctx</span>
+      <span class="ai-ctx-file" id="ai-ctx-file">No file selected</span>
+      <span class="ai-ctx-lines" id="ai-ctx-lines"></span>
+    </div>
+    <div class="ai-history" id="ai-history">
+      <div class="ai-msg assistant">
+        <div class="ai-msg-who">🤖 AI Auditor</div>
+        <div class="ai-bubble">Open a file and I'll audit it for vulnerabilities, secrets, auth flaws and more. Select specific lines or let me review the whole file.</div>
+      </div>
+    </div>
+    <div class="ai-quickbar">
+      <button class="ai-qbtn" onclick="aiQuick('Review for security vulnerabilities')">🔍 Security</button>
+      <button class="ai-qbtn" onclick="aiQuick('Find hardcoded secrets or credentials')">🔑 Secrets</button>
+      <button class="ai-qbtn" onclick="aiQuick('Check auth and authorization flaws')">🛡️ Auth</button>
+      <button class="ai-qbtn" onclick="aiQuick('Identify injection vulnerabilities')">💉 Injections</button>
+      <button class="ai-qbtn" onclick="aiQuick('Analyze insecure data storage or transmission')">📦 Data</button>
+      <button class="ai-qbtn" onclick="aiQuick('Write a PoC exploit for any vulnerabilities found')">⚡ PoC</button>
+    </div>
+    <div class="ai-inputbar">
+      <textarea class="ai-textarea" id="ai-textarea" rows="1"
+        placeholder="Ask about the code… (Enter to send)"
+        onkeydown="aiKeydown(event)" oninput="aiResize(this)"></textarea>
+      <button class="ai-sendbtn" id="ai-sendbtn" onclick="aiSend()">➤</button>
+    </div>
+  </div>
+</div>
 
-  <!-- ── Sidebar ─────────────────────────────────────────── -->
-  <aside class="emmu-sidebar">
+<!-- Mobile drawer backdrop -->
+<div id="drawer-backdrop" onclick="closeMobileDrawer()"
+  style="display:none;position:fixed;inset:0;z-index:99;background:rgba(0,0,0,0.5);backdrop-filter:blur(2px);transition:opacity 0.22s;"></div>
 
-    <div class="sidebar-section">
-      <div class="sidebar-label">Navigation</div>
-      <button onclick="switchTab('pipeline')" id="tab-btn-pipeline" class="nav-link active">
-        <span class="nav-icon">⚡</span> Pipeline
+<!-- ═══ MAIN LAYOUT ══════════════════════════════════════════ -->
+<div class="gt-layout">
+
+  <!-- SIDEBAR / BOTTOM NAV -->
+  <aside class="gt-sidebar">
+    <div class="gt-card">
+      <div class="gt-sec-label">Navigation</div>
+      <button onclick="switchTab('pipeline')" id="tab-btn-pipeline" class="gt-nav-link active">
+        <span class="nav-icon">⚡</span><span>Pipeline</span>
       </button>
-      <button onclick="switchTab('source_code')" id="tab-btn-source_code" class="nav-link">
-        <span class="nav-icon">💻</span> Code Editor
+      <button onclick="switchTab('source_code')" id="tab-btn-source_code" class="gt-nav-link">
+        <span class="nav-icon">💻</span><span>Code</span>
       </button>
       {% for cat_id, cat in mobile_categories.items() %}
-      <button onclick="switchTab('mobile_{{ cat_id }}')" id="tab-btn-mobile_{{ cat_id }}" class="nav-link">
-        <span class="nav-icon">{{ cat.icon }}</span> {{ cat.label }}
-        <span class="nav-badge" id="nav-count-{{ cat_id }}">{{ target.mobile_findings.get(cat_id, [])|length }}</span>
+      <button onclick="switchTab('mobile_{{ cat_id }}')" id="tab-btn-mobile_{{ cat_id }}" class="gt-nav-link">
+        <span class="nav-icon">{{ cat.icon }}</span>
+        <span>{{ cat.label }}</span>
+        <span class="gt-nav-badge" id="nav-count-{{ cat_id }}">{{ target.mobile_findings.get(cat_id, [])|length }}</span>
       </button>
       {% endfor %}
-      <button onclick="switchTab('logs')" id="tab-btn-logs" class="nav-link">
-        <span class="nav-icon">📟</span> Logs
+      <button onclick="switchTab('logs')" id="tab-btn-logs" class="gt-nav-link">
+        <span class="nav-icon">📟</span><span>Logs</span>
       </button>
     </div>
-
-    <div class="sidebar-section">
-      <div class="sidebar-label" style="display:flex; justify-content:space-between;">
-        <span>Recent Activity</span>
-      </div>
-      <div class="mini-log" id="mini-log">{{ (target.logs|default('')).splitlines()[-10:]|join('\n') }}</div>
+    <div class="gt-card">
+      <div class="gt-sec-label">Activity</div>
+      <div class="gt-mini-log" id="mini-log">{{ (target.logs|default('')).splitlines()[-10:]|join('\n') }}</div>
     </div>
-
   </aside>
 
-  <!-- ── Main ───────────────────────────────────────────── -->
-  <main class="emmu-main">
+  <!-- MAIN CONTENT -->
+  <main class="gt-main">
 
     <!-- Header -->
-    <div class="emmu-header">
+    <div class="gt-header">
       <div>
-        <h1 class="header-title">{{ target.package_name }}</h1>
-        <div class="header-sub" id="phase-label">{{ target.current_phase or 'Idle' }} &nbsp;/&nbsp; {{ target.current_step or 'Ready' }}</div>
+        <h1 class="gt-header-title">{{ target.package_name }}</h1>
+        <div class="gt-header-sub" id="phase-label">{{ target.current_phase or 'Idle' }} · {{ target.current_step or 'Ready' }}</div>
       </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" onclick="resumeScan()">▶ &nbsp;Start Scan</button>
+      <div class="gt-header-actions">
+        <button class="btn btn-primary btn-sm" onclick="resumeScan()">▶ Scan</button>
         <form method="POST" action="{{ url_for('target_relaunch', target_id=target.id, full='true') }}" style="margin:0;">
-          <button class="btn btn-outline btn-sm">↺ &nbsp;Full Reset</button>
+          <button class="btn btn-ghost btn-sm">↺ Reset</button>
         </form>
       </div>
     </div>
 
-    <!-- Stat Cards -->
-    <div class="stats-row">
+    <!-- Stats -->
+    <div class="gt-stats">
       {% for cat_id, cat in mobile_categories.items() %}
-      <div class="stat-card" style="--cat-color: {{ cat.color }};" onclick="switchTab('mobile_{{ cat_id }}')" title="View {{ cat.label }}">
-        <div class="stat-icon">{{ cat.icon }}</div>
-        <div class="stat-label">{{ cat.label }}</div>
-        <div class="stat-value" id="stat-mobile_{{ cat_id }}_count" style="color: {{ cat.color }};">{{ target.mobile_findings.get(cat_id, [])|length }}</div>
+      <div class="gt-stat" style="--cat-color:{{ cat.color }};" onclick="switchTab('mobile_{{ cat_id }}')">
+        <div class="gt-stat-icon">{{ cat.icon }}</div>
+        <div class="gt-stat-label">{{ cat.label }}</div>
+        <div class="gt-stat-val" id="stat-mobile_{{ cat_id }}_count" style="color:{{ cat.color }};">{{ target.mobile_findings.get(cat_id, [])|length }}</div>
       </div>
       {% endfor %}
     </div>
 
-    <!-- ── Pipeline Tab ───────────────────────────────────── -->
+    <!-- ── PIPELINE ── -->
     <div id="tab-pipeline" class="tab-pane">
-      <div class="pipeline-grid">
+      <div class="gt-pipeline-grid">
         {% for phase_name, steps in phases %}
-        <div class="phase-card">
-          <div class="phase-header">
-            <div class="phase-num">{{ loop.index }}</div>
-            <div class="phase-name">{{ phase_name }}</div>
+        <div class="gt-phase-card">
+          <div class="gt-phase-header">
+            <div class="gt-phase-num">{{ loop.index }}</div>
+            <div class="gt-phase-name">{{ phase_name }}</div>
           </div>
-          <div class="phase-body">
+          <div class="gt-phase-body">
             {% for step in steps %}
             {% set done = step in target.completed_steps %}
             {% set running = target.status == 'Scanning' and target.current_step == step %}
-            <div class="step-row {{ 'is-done' if done }} {{ 'is-running' if running }}">
-              <div class="step-dot"></div>
-              <div class="step-name">{{ step.replace('_',' ') }}</div>
-              {% if done %}
-                <span class="step-tag tag-done">✓ Done</span>
-              {% elif running %}
-                <span class="step-tag tag-live">● Live</span>
+            <div class="gt-step-row {{ 'is-done' if done }} {{ 'is-running' if running }}">
+              <div class="gt-step-dot"></div>
+              <div class="gt-step-name">{{ step.replace('_',' ') }}</div>
+              {% if done %}<span class="gt-step-tag tag-done">✓</span>
+              {% elif running %}<span class="gt-step-tag tag-live">● Live</span>
               {% elif target.status != 'Scanning' %}
-                <button class="btn btn-outline btn-sm" onclick="runStep('{{ step }}')">Run</button>
+                <button class="btn btn-ghost btn-xs" onclick="runStep('{{ step }}')">Run</button>
               {% endif %}
               {% if running %}
-                <button class="btn btn-danger btn-sm" onclick="skipStep('{{ step }}')">Skip</button>
+                <button class="btn btn-danger btn-xs" onclick="skipStep('{{ step }}')">Skip</button>
               {% endif %}
             </div>
             {% endfor %}
@@ -873,135 +702,113 @@
       </div>
     </div>
 
-    <!-- ══ IDE Tab ══════════════════════════════════════════ -->
+    <!-- ── IDE ── -->
     <div id="tab-source_code" class="tab-pane" style="display:none;">
-      <div class="ide-shell" id="ide-main-container">
+      <div class="ide-wrap" id="ide-wrap">
 
-        <!-- Title bar -->
+        <!-- Titlebar -->
         <div class="ide-titlebar">
-          <div class="ide-dots">
-            <div class="ide-dot d-red" title="Close" onclick="switchTab('pipeline')"></div>
-            <div class="ide-dot d-yellow" title="Minimize"></div>
-            <div class="ide-dot d-green" title="Fullscreen" onclick="toggleIDEFullscreen()"></div>
+          <div class="ide-traffic">
+            <div class="ide-dot d-red" onclick="switchTab('pipeline')"></div>
+            <div class="ide-dot d-yellow"></div>
+            <div class="ide-dot d-green" onclick="toggleFullscreen()"></div>
           </div>
-          <div class="ide-title-center">EMMU — Code Explorer</div>
-          <div class="ide-titlebar-actions">
-            <span id="readonly-badge" class="ide-badge">READ-ONLY</span>
-            <button onclick="toggleReadOnlyMode()" id="readonly-toggle" class="btn btn-outline btn-sm">🔓 Unlock</button>
-            <button onclick="saveCurrentFile()" class="btn btn-outline btn-sm" style="color:#10b981;">💾 Save</button>
-            <button onclick="runCurrentScript()" id="btn-run-script" class="btn btn-success btn-sm" style="display:none;">▶ Run</button>
+          <button class="ide-expl-btn" id="expl-btn" onclick="toggleDrawer()">☰</button>
+          <div class="ide-title-mid">EMMU · Code Explorer</div>
+          <div class="ide-toolbar">
+            <span id="ide-badge" class="ide-badge">READ-ONLY</span>
+            <button onclick="toggleRO()" id="ro-btn" class="btn btn-ghost btn-xs">🔓</button>
+            <button onclick="saveFile()" class="btn btn-ghost btn-xs" style="color:var(--gt-green);">💾</button>
+            <button onclick="openAi()" class="btn btn-ai btn-xs">🤖 AI</button>
+            <button onclick="runScript()" id="btn-run" class="btn btn-success btn-xs" style="display:none;">▶ Run</button>
           </div>
         </div>
 
-        <!-- Open file tab bar -->
-        <div class="ide-tabbar" id="ide-tabbar">
-          <!-- tabs injected by JS -->
-        </div>
+        <!-- File tabs -->
+        <div class="ide-tabbar" id="ide-tabbar"></div>
 
-        <!-- Main body: sidebar + editor -->
-        <div class="ide-body" style="height: 580px;">
+        <!-- Body -->
+        <div class="ide-body" style="height:555px;">
 
-          <!-- Sidebar (Explorer + Search) -->
-          <div class="ide-sidebar-panel">
-            <div class="panel-tabs">
-              <button class="panel-tab active-panel-tab" onclick="switchPanel('explorer', this)">Explorer</button>
-              <button class="panel-tab" onclick="switchPanel('search', this)">Search</button>
+          <!-- Explorer drawer -->
+          <div class="ide-explorer" id="ide-explorer">
+            <div class="ide-panel-tabs">
+              <button class="ide-panel-tab active" onclick="switchPanel('explorer', this)">Files</button>
+              <button class="ide-panel-tab" onclick="switchPanel('search', this)">Search</button>
             </div>
-
-            <!-- Explorer -->
-            <div class="ide-explorer-panel" id="panel-explorer">
-              <div class="file-panel-header">
-                <span>Files</span>
-                <button class="file-refresh-btn" onclick="loadFiles()" title="Refresh">↺</button>
+            <div class="ide-expl-pane" id="pane-explorer">
+              <div class="ide-tree-hdr">
+                <span>Workspace</span>
+                <button class="ide-refresh" onclick="loadFiles()">↺</button>
               </div>
-              <div id="file-tree" class="file-tree-scroll">
-                <div style="padding:1rem; color:rgba(255,255,255,0.2); font-size:0.65rem; font-family:'Space Mono',monospace;">Loading...</div>
+              <div class="ide-tree-scroll" id="file-tree">
+                <div style="padding:.8rem .6rem;color:var(--gt-text-dim);font-size:.6rem;font-family:var(--gt-mono);">Loading…</div>
               </div>
             </div>
-
-            <!-- Search -->
-            <div class="ide-search-panel" id="panel-search">
-              <input type="text" class="ide-search-input" id="ide-search-input" placeholder="Search in files..." oninput="searchInFiles(this.value)">
-              <div class="ide-search-results" id="ide-search-results">
-                <div style="padding:0.75rem; color:rgba(255,255,255,0.2); font-size:0.62rem; font-family:'Space Mono',monospace; text-align:center;">Type to search...</div>
+            <div class="ide-srch-pane" id="pane-search">
+              <input type="text" class="ide-srch-input" id="srch-input" placeholder="Search files…" oninput="searchFiles(this.value)">
+              <div class="ide-srch-results" id="srch-results">
+                <div style="padding:.6rem;color:var(--gt-text-dim);font-size:.58rem;font-family:var(--gt-mono);text-align:center;">Type to search…</div>
               </div>
             </div>
           </div>
 
-          <!-- Editor column -->
-          <div class="editor-column" id="editor-column">
-
-            <!-- Welcome -->
+          <!-- Editor -->
+          <div class="editor-col">
             <div class="ide-welcome" id="ide-welcome">
               <div class="ide-welcome-icon">⚡</div>
               <div class="ide-welcome-title">EMMU Code Explorer</div>
-              <div class="ide-welcome-sub">Select a file from the explorer to begin</div>
+              <div class="ide-welcome-sub">Select a file to begin</div>
             </div>
-
-            <!-- Monaco -->
             <div id="monaco-container"></div>
-
-            <!-- Terminal panel (bottom) -->
-            <div class="ide-terminal-panel" id="ide-terminal-container">
-              <div class="terminal-tabbar" onclick="toggleIdeTerminal()">
-                <div class="term-tab">
-                  <span class="term-pip"></span>
-                  Terminal
-                </div>
-                <div class="terminal-spacer"></div>
-                <button class="term-toggle-btn" id="term-toggle-icon">▲</button>
+            <div class="ide-term" id="ide-term">
+              <div class="ide-term-bar" onclick="toggleTerm()">
+                <div class="ide-term-label"><span class="ide-term-pip"></span>Terminal</div>
+                <div class="ide-term-spacer"></div>
+                <button class="ide-term-btn" id="term-icon">▲</button>
               </div>
-              <pre id="ide-terminal-pre" class="term-body"></pre>
+              <pre class="ide-term-body" id="ide-term-pre"></pre>
             </div>
-
           </div>
         </div>
 
-        <!-- Status bar -->
-        <div class="ide-statusbar" id="ide-statusbar">
-          <span class="status-item">⚡ EMMU</span>
-          <span class="status-sep">|</span>
-          <span class="status-item" id="status-lang">—</span>
-          <span class="status-sep">|</span>
-          <span class="status-item" id="status-filepath" style="opacity:0.6; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">No file open</span>
-          <span class="status-item right" id="status-cursor">Ln 1, Col 1</span>
-          <span class="status-sep">|</span>
-          <span class="status-item" id="status-mode">READ-ONLY</span>
+        <!-- Statusbar -->
+        <div class="ide-status" id="ide-status">
+          <span class="sitem">⚡ EMMU</span>
+          <span class="ssep">|</span>
+          <span class="sitem" id="s-lang">—</span>
+          <span class="ssep">|</span>
+          <span class="sitem" id="s-path" style="opacity:.6;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">No file open</span>
+          <span class="sitem ml" id="s-cursor">Ln 1, Col 1</span>
+          <span class="ssep">|</span>
+          <span class="sitem" id="s-mode">READ-ONLY</span>
         </div>
-
       </div>
     </div>
 
-    <!-- ── Findings Tabs ──────────────────────────────────── -->
+    <!-- ── FINDINGS ── -->
     {% for cat_id, cat in mobile_categories.items() %}
     <div id="tab-mobile_{{ cat_id }}" class="tab-pane" style="display:none;">
-      <div class="glass-card">
-        <div class="findings-toolbar">
-          <span style="font-size:1rem;">{{ cat.icon }}</span>
-          <input
-            type="text"
-            placeholder="Search {{ cat.label }}..."
-            class="search-box filter-input"
-            data-pane="mobile_{{ cat_id }}"
-            oninput="updatePaneView('mobile_{{ cat_id }}')"
-          >
+      <div class="gt-card">
+        <div class="gt-findings-toolbar">
+          <span style="font-size:.95rem;">{{ cat.icon }}</span>
+          <input type="text" placeholder="Search {{ cat.label }}…"
+            class="gt-search filter-input" data-pane="mobile_{{ cat_id }}"
+            oninput="updatePane('mobile_{{ cat_id }}')">
         </div>
-        <div id="list-mobile_{{ cat_id }}" class="findings-list"></div>
+        <div id="list-mobile_{{ cat_id }}" class="gt-findings-list"></div>
       </div>
     </div>
     {% endfor %}
 
-    <!-- ── Logs Tab ───────────────────────────────────────── -->
+    <!-- ── LOGS ── -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
-      <div class="log-container">
-        <div class="log-header">
-          <div class="log-header-title">
-            <span class="log-pip"></span>
-            EMMU Engine Logs
-          </div>
-          <button class="btn btn-outline btn-sm" onclick="copyLogs()">Copy All</button>
+      <div class="gt-log-wrap">
+        <div class="gt-log-hdr">
+          <div class="gt-log-title"><span class="log-pip"></span>EMMU Engine Logs</div>
+          <button class="btn btn-ghost btn-sm" onclick="copyLogs()">Copy</button>
         </div>
-        <pre id="log-pre">{{ target.logs or '(Initializing...)' }}</pre>
+        <pre id="log-pre">{{ target.logs or '(Initializing…)' }}</pre>
       </div>
     </div>
 
@@ -1009,503 +816,499 @@
 </div>
 
 <script>
-  const TARGET_ID = {{ target.id | tojson }};
-  const TOTAL_STEPS = {{ total_steps }};
+  const TARGET_ID   = {{ target.id | tojson }};
+  const TARGET_PKG  = {{ target.package_name | tojson }};
   const MOBILE_CATS = {{ mobile_categories.keys() | list | tojson }};
-  let currentTab = 'pipeline';
-  let isScanning = {{ 'true' if target.status == 'Scanning' else 'false' }};
-  let editor = null;
-  let currentLineDecoration = null;
-  let filesLoaded = false;
-  let paneState = {};
 
+  let currentTab = 'pipeline', editor = null, lineDec = null;
+  let filesLoaded = false, paneState = {}, aiHistory = [], aiOpen = false, drawerOpen = false;
+
+  // ── Tab ──────────────────────────────────────────────────
   function switchTab(name) {
     currentTab = name;
     document.querySelectorAll('.tab-pane').forEach(p => p.style.display = 'none');
-    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+    document.querySelectorAll('.gt-nav-link').forEach(l => l.classList.remove('active'));
     const pane = document.getElementById('tab-' + name);
     if (pane) pane.style.display = 'block';
     document.getElementById('tab-btn-' + name)?.classList.add('active');
     if (name === 'source_code') { if (!filesLoaded) loadFiles(); initMonaco(); }
     if (name.startsWith('mobile_')) renderPane(name);
-    // stat card highlight
-    document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active-stat'));
+    document.querySelectorAll('.gt-stat').forEach(c => c.classList.remove('is-active'));
     if (name.startsWith('mobile_')) {
-      const cid = name.replace('mobile_', '');
-      document.querySelector(`.stat-card[onclick*="${cid}"]`)?.classList.add('active-stat');
+      const cid = name.replace('mobile_','');
+      document.querySelector(`.gt-stat[onclick*="${cid}"]`)?.classList.add('is-active');
     }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  // ── Monaco ────────────────────────────────────────────────
+  // ── Monaco ───────────────────────────────────────────────
   function initMonaco() {
     if (editor) return;
     require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs' } });
-    require(['vs/editor/editor.main'], function () {
+    require(['vs/editor/editor.main'], () => {
+      monaco.editor.defineTheme('ghost', {
+        base: 'vs-dark', inherit: true,
+        rules: [
+          { token: 'comment', foreground: '3d5166', fontStyle: 'italic' },
+          { token: 'string',  foreground: '34d399' },
+          { token: 'keyword', foreground: '38bdf8' },
+          { token: 'number',  foreground: 'fbbf24' },
+          { token: 'type',    foreground: 'a78bfa' },
+          { token: 'annotation', foreground: 'f87171' },
+        ],
+        colors: {
+          'editor.background': '#080b0f',
+          'editor.foreground': '#e2e8f0',
+          'editor.lineHighlightBackground': '#0d1117',
+          'editorLineNumber.foreground': '#273a4a',
+          'editorLineNumber.activeForeground': '#38bdf8',
+          'editor.selectionBackground': '#1e3a5f',
+          'editorCursor.foreground': '#38bdf8',
+          'minimap.background': '#05080c',
+          'scrollbarSlider.background': '#1a2a38',
+          'scrollbarSlider.hoverBackground': '#253c52',
+          'editorIndentGuide.background1': '#111820',
+          'editorIndentGuide.activeBackground1': '#1e3052',
+        }
+      });
       editor = monaco.editor.create(document.getElementById('monaco-container'), {
-        theme: 'vs-dark',
-        automaticLayout: true,
-        fontSize: 13,
-        fontFamily: "'Space Mono', 'Fira Code', monospace",
-        readOnly: true,
-        minimap: { enabled: true },
-        scrollBeyondLastLine: false,
-        lineNumbers: 'on',
-        renderLineHighlight: 'line',
-        smoothScrolling: true,
-        cursorBlinking: 'smooth',
-        padding: { top: 12, bottom: 12 },
+        theme: 'ghost', automaticLayout: true,
+        fontSize: 13, fontFamily: "'JetBrains Mono','Fira Code',monospace",
+        fontLigatures: true, readOnly: true,
+        minimap: { enabled: window.innerWidth > 900 },
+        scrollBeyondLastLine: false, lineNumbers: 'on',
+        renderLineHighlight: 'all', smoothScrolling: true,
+        cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'on',
+        padding: { top: 12, bottom: 12 }, wordWrap: 'off',
+        bracketPairColorization: { enabled: true },
+        guides: { bracketPairs: true, indentation: true },
       });
-
-      // Cursor position → status bar
       editor.onDidChangeCursorPosition(e => {
-        document.getElementById('status-cursor').textContent =
-          `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+        document.getElementById('s-cursor').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+        if (aiOpen) updateAiCtx();
       });
-
-      // Mark file as modified
-      editor.onDidChangeModelContent(() => {
-        if (window.currentTabId) markTabModified(window.currentTabId, true);
+      editor.onDidChangeModelContent(() => { if (window._tabId) markMod(window._tabId, true); });
+      window.addEventListener('resize', () => {
+        editor?.updateOptions({ minimap: { enabled: window.innerWidth > 900 } });
+        if (drawerOpen && window.innerWidth > 900) closeMobileDrawer();
       });
     });
   }
 
-  // ── Open-file Tab Management ──────────────────────────────
-  let openTabs = []; // { id, label, path, isExploit, lang }
-  let activeTabId = null;
+  // ── File tabs ─────────────────────────────────────────────
+  let openTabs = [], activeTabId = null;
+  const ICONS = { java:'☕',py:'🐍',js:'🟨',ts:'🔷',kt:'🟣',xml:'📋',json:'📦',smali:'⚙️',sh:'📜',md:'📝',txt:'📄',html:'🌐',css:'🎨',gradle:'🔧' };
+  const LANGS = { java:'java',py:'python',js:'javascript',ts:'typescript',kt:'kotlin',xml:'xml',json:'json',sh:'shell',md:'markdown',html:'html',css:'css' };
+  const ficon = p => ICONS[p.split('.').pop().toLowerCase()] || '📄';
+  const flang = p => LANGS[p.split('.').pop().toLowerCase()] || 'text';
+  const isExp = p => p.startsWith('pocs/') || p.startsWith('pocs\\');
 
-  function getFileIcon(path) {
-    const ext = path.split('.').pop().toLowerCase();
-    const icons = {
-      java: '☕', py: '🐍', js: '🟨', ts: '🔷', kt: '🟣',
-      xml: '📋', json: '📦', smali: '⚙️', sh: '📜', md: '📝',
-      txt: '📄', html: '🌐', css: '🎨',
-    };
-    return icons[ext] || '📄';
+  function openTab(id, label, path, exploit, lang) {
+    if (!openTabs.find(t => t.id === id)) openTabs.push({ id, label, path, exploit, lang, modified: false });
+    activeTabId = id; window._tabId = id; renderTabs();
   }
-
-  function getFileLang(path) {
-    const ext = path.split('.').pop().toLowerCase();
-    const langs = { java:'java', py:'python', js:'javascript', ts:'typescript',
-      kt:'kotlin', xml:'xml', json:'json', sh:'shell', md:'markdown', html:'html', css:'css' };
-    return langs[ext] || 'text';
+  function markMod(id, v) { const t = openTabs.find(t=>t.id===id); if(t){t.modified=v;renderTabs();} }
+  function renderTabs() {
+    document.getElementById('ide-tabbar').innerHTML = openTabs.map(t => `
+      <div class="ide-filetab ${t.id===activeTabId?'active-tab':''} ${t.exploit?'tab-exploit':''} ${t.modified?'tab-modified':''}"
+           onclick="switchToTab('${t.id}')">
+        <span class="tab-dot-mod"></span><span>${ficon(t.label)}</span><span>${t.label}</span>
+        <span class="tab-x" onclick="closeTab('${t.id}',event)">✕</span>
+      </div>`).join('');
   }
-
-  function openTab(id, label, path, isExploit, lang) {
-    const existing = openTabs.find(t => t.id === id);
-    if (!existing) {
-      openTabs.push({ id, label, path, isExploit, lang, modified: false });
-    }
-    setActiveTab(id);
-    renderTabBar();
-  }
-
-  function setActiveTab(id) {
-    activeTabId = id;
-    renderTabBar();
-  }
-
   function closeTab(id, e) {
     e.stopPropagation();
-    const idx = openTabs.findIndex(t => t.id === id);
-    if (idx === -1) return;
-    openTabs.splice(idx, 1);
-    if (activeTabId === id) {
-      const next = openTabs[Math.min(idx, openTabs.length - 1)];
-      if (next) {
-        activeTabId = next.id;
-        loadFileOrPoc(next);
-      } else {
-        activeTabId = null;
+    const idx = openTabs.findIndex(t=>t.id===id);
+    if(idx<0) return;
+    openTabs.splice(idx,1);
+    if (activeTabId===id) {
+      const nxt = openTabs[Math.min(idx, openTabs.length-1)];
+      if (nxt) { activeTabId=nxt.id; window._tabId=nxt.id; loadByPath(nxt.path); }
+      else {
+        activeTabId=null; window._tabId=null; window._path=null;
         editor?.setValue('');
         document.getElementById('ide-welcome').classList.remove('hidden');
         document.getElementById('monaco-container').classList.remove('visible');
-        setStatusBar({ lang: '—', path: 'No file open', mode: 'READ-ONLY', type: 'default' });
+        setStatus({lang:'—',path:'No file open',mode:'READ-ONLY',type:'default'});
+        if(aiOpen) updateAiCtx();
       }
     }
-    renderTabBar();
+    renderTabs();
   }
-
-  function renderTabBar() {
-    const bar = document.getElementById('ide-tabbar');
-    bar.innerHTML = openTabs.map(t => `
-      <div class="ide-filetab ${t.id === activeTabId ? 'active-tab' : ''} ${t.isExploit ? 'tab-exploit' : ''} ${t.modified ? 'tab-modified' : ''}"
-           onclick="switchToTab('${t.id}')">
-        <span class="tab-dot-modified"></span>
-        <span>${getFileIcon(t.label)}</span>
-        <span>${t.label}</span>
-        <span class="tab-close-btn" onclick="closeTab('${t.id}', event)">✕</span>
-      </div>
-    `).join('');
-  }
-
-  function markTabModified(id, val) {
-    const t = openTabs.find(t => t.id === id);
-    if (t) { t.modified = val; renderTabBar(); }
-  }
-
   function switchToTab(id) {
-    const t = openTabs.find(t => t.id === id);
+    const t = openTabs.find(t=>t.id===id);
     if (!t) return;
-    activeTabId = id;
-    renderTabBar();
-    loadFileOrPoc(t);
+    activeTabId=id; window._tabId=id; renderTabs(); loadByPath(t.path);
   }
 
-  async function loadFileOrPoc(tab) {
-    if (tab.isExploit) await _loadPocContent(tab.label);
-    else await _loadFileContent(tab.path);
-  }
-
-  // ── Panel switching (Explorer / Search) ───────────────────
+  // ── Panel ────────────────────────────────────────────────
   function switchPanel(name, btn) {
-    document.querySelectorAll('.panel-tab').forEach(b => b.classList.remove('active-panel-tab'));
-    btn.classList.add('active-panel-tab');
-    document.getElementById('panel-explorer').classList.toggle('hidden', name !== 'explorer');
-    const sp = document.getElementById('panel-search');
-    if (name === 'search') { sp.classList.add('visible'); document.getElementById('ide-search-input').focus(); }
-    else sp.classList.remove('visible');
+    document.querySelectorAll('.ide-panel-tab').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('pane-explorer').classList.toggle('hidden', name!=='explorer');
+    const sp = document.getElementById('pane-search');
+    if (name==='search') { sp.classList.add('open'); document.getElementById('srch-input').focus(); }
+    else sp.classList.remove('open');
+  }
+
+  // ── Mobile drawer ─────────────────────────────────────────
+  function toggleDrawer() { drawerOpen ? closeMobileDrawer() : openMobileDrawer(); }
+  function openMobileDrawer() {
+    if (window.innerWidth > 900) return;
+    document.getElementById('ide-explorer').classList.add('drawer-open');
+    document.getElementById('drawer-backdrop').style.display = 'block';
+    drawerOpen = true;
+  }
+  function closeMobileDrawer() {
+    document.getElementById('ide-explorer').classList.remove('drawer-open');
+    document.getElementById('drawer-backdrop').style.display = 'none';
+    drawerOpen = false;
   }
 
   // ── File search ───────────────────────────────────────────
-  function searchInFiles(query) {
-    const results = document.getElementById('ide-search-results');
-    if (!query || query.length < 2) {
-      results.innerHTML = '<div style="padding:0.75rem; color:rgba(255,255,255,0.2); font-size:0.62rem; font-family:\'Space Mono\',monospace; text-align:center;">Type to search...</div>';
-      return;
-    }
-    // search through open tabs' content (simple demo — real search would call backend)
-    const q = query.toLowerCase();
-    const allItems = document.querySelectorAll('.tree-item.file-item');
+  function searchFiles(q) {
+    const res = document.getElementById('srch-results');
+    if (!q||q.length<2) { res.innerHTML='<div style="padding:.6rem;color:var(--gt-text-dim);font-size:.58rem;font-family:var(--gt-mono);text-align:center;">Type to search…</div>'; return; }
+    const ql = q.toLowerCase();
     const matches = [];
-    allItems.forEach(el => {
-      const path = el.dataset.path || '';
-      if (path.toLowerCase().includes(q) || el.textContent.toLowerCase().includes(q)) {
-        matches.push({ name: el.textContent.trim(), path });
-      }
+    document.querySelectorAll('.tree-item.fnode').forEach(el => {
+      const path = el.dataset.path||'';
+      if (path.toLowerCase().includes(ql)||el.textContent.toLowerCase().includes(ql))
+        matches.push({ name:el.textContent.trim(), path });
     });
-    if (matches.length === 0) {
-      results.innerHTML = '<div style="padding:0.75rem; color:rgba(255,255,255,0.2); font-size:0.62rem; font-family:\'Space Mono\',monospace; text-align:center;">No matches found</div>';
-      return;
-    }
-    results.innerHTML = matches.map(m => {
-      const hl = m.name.replace(new RegExp(query, 'gi'), s => `<mark>${s}</mark>`);
-      return `<div class="search-result-item" onclick="loadFileContent('${m.path}'); switchPanel('explorer', document.querySelector('.panel-tab'))">${hl}<div class="search-result-line">${m.path}</div></div>`;
+    if (!matches.length) { res.innerHTML='<div style="padding:.6rem;color:var(--gt-text-dim);font-size:.58rem;font-family:var(--gt-mono);text-align:center;">No matches</div>'; return; }
+    res.innerHTML = matches.map(m=>{
+      const hl = m.name.replace(new RegExp(q,'gi'),s=>`<mark>${s}</mark>`);
+      return `<div class="srch-hit" onclick="loadFile('${m.path}');switchPanel('explorer',document.querySelector('.ide-panel-tab'))">${hl}<div class="srch-hit-sub">${m.path}</div></div>`;
     }).join('');
   }
 
-  // ── File Loading ──────────────────────────────────────────
+  // ── Unified file loading ──────────────────────────────────
   async function loadFiles() {
-    const treeEl = document.getElementById('file-tree');
-    treeEl.innerHTML = '<div style="padding:1rem; opacity:0.3; font-size:0.65rem; font-family:\'Space Mono\',monospace;">Loading...</div>';
+    const tree = document.getElementById('file-tree');
+    tree.innerHTML = '<div style="padding:.8rem .6rem;color:var(--gt-text-dim);font-size:.6rem;font-family:var(--gt-mono);">Loading…</div>';
     try {
-      const [src_r, poc_r] = await Promise.all([
-        fetch(`/api/targets/${TARGET_ID}/files?path=`),
-        fetch(`/api/targets/${TARGET_ID}/pocs`)
-      ]);
-      const src_data = await src_r.json();
-      const poc_data = await poc_r.json();
-      let html = '';
-      if (poc_data.pocs?.length > 0) {
-        html += '<div class="tree-section-label">🧨 Exploits</div>';
-        poc_data.pocs.forEach(p => {
-          html += `<div class="tree-item exploit-file file-item" data-path="pocs/${p.name}" onclick="loadPocContent('${p.name}')">⚡ ${p.name}</div>`;
-        });
-      }
-      html += '<div class="tree-section-label">📁 Source</div>';
-      (src_data.files || []).forEach(f => { html += renderFileItem(f, 0); });
-      treeEl.innerHTML = html;
+      const r = await fetch(`/api/targets/${TARGET_ID}/files?path=`);
+      const d = await r.json();
+      tree.innerHTML = (d.files||[]).map(f=>renderNode(f)).join('');
       filesLoaded = true;
-    } catch (e) { treeEl.innerHTML = '<div style="padding:1rem;color:#ef4444;font-size:0.65rem;font-family:\'Space Mono\',monospace;">Error loading files</div>'; }
+    } catch {
+      tree.innerHTML = '<div style="padding:.8rem;color:var(--gt-red);font-size:.6rem;font-family:var(--gt-mono);">Error loading files</div>';
+    }
   }
 
-  function renderFileItem(file, depth) {
-    const safePath = file.path.replace(/\//g, '_').replace(/\./g, '_');
-    if (file.type === 'folder') {
-      return `<div class="tree-item" onclick="toggleFolder(this)" data-path="${file.path}" data-depth="${depth}"><span class="folder-icon">📁</span>${file.name}</div><div id="folder-${safePath}" class="folder-content" style="display:none;"></div>`;
+  function renderNode(f) {
+    const safe = f.path.replace(/[\\/\.]/g,'_');
+    const exp = isExp(f.path);
+    const ec = exp ? ' exploit-file' : '';
+    if (f.type==='folder') {
+      const ic = exp ? '🧨' : '📁';
+      return `<div class="tree-item${ec}" onclick="toggleFolder(this)" data-path="${f.path}"><span class="fi">${ic}</span>${f.name}</div><div id="fd-${safe}" class="folder-children" style="display:none;"></div>`;
     }
-    const icon = getFileIcon(file.name);
-    return `<div class="tree-item file-item" data-path="${file.path}" onclick="loadFileContent('${file.path}')">${icon} ${file.name}</div>`;
+    const ic = exp ? '⚡' : ficon(f.name);
+    return `<div class="tree-item fnode${ec}" data-path="${f.path}" onclick="loadFile('${f.path}')">${ic} ${f.name}</div>`;
   }
 
   async function toggleFolder(el) {
     const path = el.dataset.path;
-    const depth = parseInt(el.dataset.depth);
-    const safePath = path.replace(/\//g, '_').replace(/\./g, '_');
-    const content = document.getElementById(`folder-${safePath}`);
-    const icon = el.querySelector('.folder-icon');
-    if (content.style.display === 'none') {
-      content.style.display = 'block'; icon.textContent = '📂';
-      if (!content.innerHTML) {
+    const safe = path.replace(/[\\/\.]/g,'_');
+    const box = document.getElementById(`fd-${safe}`);
+    const fi = el.querySelector('.fi');
+    if (box.style.display==='none') {
+      box.style.display='block'; fi.textContent = isExp(path)?'🧨':'📂';
+      if (!box.innerHTML.trim()) {
         const r = await fetch(`/api/targets/${TARGET_ID}/files?path=${encodeURIComponent(path)}`);
         const d = await r.json();
-        content.innerHTML = (d.files || []).map(f => renderFileItem(f, depth + 1)).join('');
+        box.innerHTML = (d.files||[]).map(f=>renderNode(f)).join('');
       }
-    } else { content.style.display = 'none'; icon.textContent = '📁'; }
+    } else { box.style.display='none'; fi.textContent = isExp(path)?'🧨':'📁'; }
   }
 
-  async function loadFileContent(path) {
-    showEditor();
-    document.querySelectorAll('.tree-item').forEach(i => i.classList.remove('active-file'));
-    document.querySelector(`.tree-item[data-path="${path}"]`)?.classList.add('active-file');
+  async function loadFile(path) {
+    showEd();
+    document.querySelectorAll('.tree-item').forEach(i=>i.classList.remove('active'));
+    document.querySelector(`.tree-item[data-path="${path}"]`)?.classList.add('active');
+    if (drawerOpen) closeMobileDrawer();
+    const exp = isExp(path);
     try {
       const r = await fetch(`/api/targets/${TARGET_ID}/file-content?path=${encodeURIComponent(path)}`);
       const d = await r.json();
-      const lang = getFileLang(path);
-      const label = path.split('/').pop();
-      editor.setValue(d.content);
+      const lang = flang(path), label = path.split('/').pop();
+      editor.setValue(d.content||'');
       monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window.currentScriptPath = 'source/' + path;
-      document.getElementById('btn-run-script').style.display = 'none';
-      const badge = document.getElementById('readonly-badge');
-      badge.textContent = 'SOURCE FILE'; badge.className = 'ide-badge badge-source';
-      setStatusBar({ lang, path, mode: editor.getRawOptions().readOnly ? 'READ-ONLY' : 'EDITABLE', type: 'source' });
-      openTab('src_' + path, label, path, false, lang);
-      markTabModified('src_' + path, false);
-    } catch (e) { showToast('Error loading file', 'error'); }
+      window._path = path; window._scriptPath = path;
+      updateAiCtx();
+      document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
+      const badge = document.getElementById('ide-badge');
+      badge.textContent = exp ? 'EXPLOIT' : 'SOURCE';
+      badge.className = 'ide-badge ' + (exp ? 'exploit' : 'source');
+      setStatus({ lang, path, mode: editor.getRawOptions().readOnly?'READ-ONLY':'EDITABLE', type: exp?'exploit':'source' });
+      const tid = 'f_' + path.replace(/[\\/\.]/g,'_');
+      openTab(tid, label, path, exp, lang);
+      markMod(tid, false); window._tabId = tid;
+    } catch { toast('Error loading file', 'error'); }
   }
 
-  async function _loadFileContent(path) {
-    // internal call (from tab switch)
-    showEditor();
+  async function loadByPath(path) {
+    showEd();
+    const exp = isExp(path);
     try {
       const r = await fetch(`/api/targets/${TARGET_ID}/file-content?path=${encodeURIComponent(path)}`);
       const d = await r.json();
-      const lang = getFileLang(path);
-      editor.setValue(d.content);
+      const lang = flang(path);
+      editor.setValue(d.content||'');
       monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window.currentScriptPath = 'source/' + path;
-      document.getElementById('btn-run-script').style.display = 'none';
-      setStatusBar({ lang, path, mode: editor.getRawOptions().readOnly ? 'READ-ONLY' : 'EDITABLE', type: 'source' });
-    } catch (e) {}
+      window._path = path; window._scriptPath = path;
+      updateAiCtx();
+      document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
+      setStatus({ lang, path, mode: editor.getRawOptions().readOnly?'READ-ONLY':'EDITABLE', type: exp?'exploit':'source' });
+    } catch {}
   }
 
-  async function loadPocContent(filename) {
-    showEditor();
-    document.querySelectorAll('.tree-item').forEach(i => i.classList.remove('active-file'));
-    document.querySelector(`.tree-item[data-path="pocs/${filename}"]`)?.classList.add('active-file');
-    try {
-      const r = await fetch(`/api/targets/${TARGET_ID}/poc-content?filename=${filename}`);
-      const d = await r.json();
-      const lang = filename.endsWith('.py') ? 'python' : 'shell';
-      editor.setValue(d.content);
-      monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window.currentScriptPath = `pocs/${filename}`;
-      document.getElementById('btn-run-script').style.display = 'flex';
-      const badge = document.getElementById('readonly-badge');
-      badge.textContent = 'EXPLOIT'; badge.className = 'ide-badge badge-exploit';
-      setStatusBar({ lang, path: `exploits/${filename}`, mode: 'EXPLOIT', type: 'exploit' });
-      openTab('poc_' + filename, filename, filename, true, lang);
-      markTabModified('poc_' + filename, false);
-    } catch (e) { showToast('Load error', 'error'); }
-  }
-
-  async function _loadPocContent(filename) {
-    showEditor();
-    try {
-      const r = await fetch(`/api/targets/${TARGET_ID}/poc-content?filename=${filename}`);
-      const d = await r.json();
-      const lang = filename.endsWith('.py') ? 'python' : 'shell';
-      editor.setValue(d.content);
-      monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window.currentScriptPath = `pocs/${filename}`;
-      document.getElementById('btn-run-script').style.display = 'flex';
-      setStatusBar({ lang, path: `exploits/${filename}`, mode: 'EXPLOIT', type: 'exploit' });
-    } catch (e) {}
-  }
-
-  function showEditor() {
+  function showEd() {
     document.getElementById('ide-welcome').classList.add('hidden');
     document.getElementById('monaco-container').classList.add('visible');
   }
 
-  function setStatusBar({ lang, path, mode, type }) {
-    document.getElementById('status-lang').textContent = lang.toUpperCase();
-    document.getElementById('status-filepath').textContent = path;
-    document.getElementById('status-mode').textContent = mode;
-    const bar = document.getElementById('ide-statusbar');
-    bar.className = 'ide-statusbar';
-    if (type === 'exploit') bar.classList.add('statusbar-exploit');
+  function setStatus({ lang, path, mode, type }) {
+    document.getElementById('s-lang').textContent = lang.toUpperCase();
+    document.getElementById('s-path').textContent = path;
+    document.getElementById('s-mode').textContent = mode;
+    const bar = document.getElementById('ide-status');
+    bar.className = 'ide-status'; if (type==='exploit') bar.classList.add('exploit');
   }
 
-  // ── Toast notification ────────────────────────────────────
-  function showToast(msg, type = 'info') {
-    const t = document.createElement('div');
-    t.style.cssText = `position:fixed;bottom:2rem;right:2rem;z-index:99999;padding:0.6rem 1.2rem;border-radius:8px;font-family:'Space Mono',monospace;font-size:0.7rem;font-weight:700;animation:fadeIn 0.2s ease;backdrop-filter:blur(10px);`;
-    t.style.background = type === 'error' ? 'rgba(239,68,68,0.9)' : type === 'success' ? 'rgba(16,185,129,0.9)' : 'rgba(59,130,246,0.9)';
-    t.style.color = 'white';
-    t.textContent = msg;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), 2500);
+  // ── Toast ─────────────────────────────────────────────────
+  function toast(msg, type='info') {
+    const c = { error:'rgba(248,113,113,0.92)', success:'rgba(52,211,153,0.92)', info:'rgba(56,189,248,0.92)' };
+    const el = document.createElement('div');
+    el.style.cssText = `position:fixed;bottom:5rem;right:1rem;z-index:99999;padding:.45rem .9rem;border-radius:6px;font-family:var(--gt-mono);font-size:.66rem;font-weight:600;background:${c[type]};color:#000;animation:tfade .18s ease;`;
+    el.textContent = msg; document.body.appendChild(el);
+    setTimeout(()=>el.remove(), 2300);
   }
 
   // ── Save ──────────────────────────────────────────────────
-  async function saveCurrentFile() {
-    if (!window.currentScriptPath) return;
+  async function saveFile() {
+    if (!window._scriptPath) return;
     await fetch(`/api/targets/${TARGET_ID}/save-file`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: window.currentScriptPath, content: editor.getValue() })
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ path:window._scriptPath, content:editor.getValue() })
     });
-    if (window.currentTabId) markTabModified(window.currentTabId, false);
-    const b = document.getElementById('readonly-badge');
-    const oldClass = b.className; const old = b.textContent;
-    b.textContent = 'SAVED ✓'; b.className = 'ide-badge badge-saved';
-    const bar = document.getElementById('ide-statusbar');
-    bar.classList.add('statusbar-saved');
-    setTimeout(() => {
-      b.textContent = old; b.className = oldClass;
-      bar.classList.remove('statusbar-saved');
-    }, 2000);
-    showToast('File saved', 'success');
+    if (window._tabId) markMod(window._tabId, false);
+    const b = document.getElementById('ide-badge'); const pc=b.className, pt=b.textContent;
+    b.textContent='SAVED ✓'; b.className='ide-badge saved';
+    const bar = document.getElementById('ide-status'); bar.classList.add('saved');
+    setTimeout(()=>{ b.textContent=pt; b.className=pc; bar.classList.remove('saved'); }, 2000);
+    toast('Saved','success');
   }
 
   // ── Run ───────────────────────────────────────────────────
-  async function runCurrentScript() {
-    await saveCurrentFile();
-    const container = document.getElementById('ide-terminal-container');
-    if (!container.classList.contains('expanded')) toggleIdeTerminal();
-    const pre = document.getElementById('ide-terminal-pre');
-    pre.textContent = `$ emmu run ${window.currentScriptPath}\n`;
+  async function runScript() {
+    await saveFile();
+    const t = document.getElementById('ide-term');
+    if (!t.classList.contains('open')) toggleTerm();
+    document.getElementById('ide-term-pre').textContent = `$ emmu run ${window._scriptPath}\n`;
     await fetch(`/api/targets/${TARGET_ID}/run-script`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: window.currentScriptPath })
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ path:window._scriptPath })
     });
     setTimeout(poll, 500);
   }
 
   // ── Terminal ──────────────────────────────────────────────
-  function toggleIdeTerminal() {
-    const c = document.getElementById('ide-terminal-container');
-    const icon = document.getElementById('term-toggle-icon');
-    const isExpanded = c.classList.toggle('expanded');
-    icon.textContent = isExpanded ? '▼' : '▲';
-    setTimeout(() => editor?.layout(), 290);
+  function toggleTerm() {
+    const t = document.getElementById('ide-term'), ic = document.getElementById('term-icon');
+    const open = t.classList.toggle('open'); ic.textContent = open ? '▼' : '▲';
+    setTimeout(()=>editor?.layout(), 300);
   }
 
-  // ── Read-only toggle ──────────────────────────────────────
-  function toggleReadOnlyMode() {
-    const isRO = editor.getRawOptions().readOnly;
-    editor.updateOptions({ readOnly: !isRO });
-    const badge = document.getElementById('readonly-badge');
-    const btn = document.getElementById('readonly-toggle');
-    const statusMode = document.getElementById('status-mode');
-    badge.textContent = !isRO ? 'READ-ONLY' : 'EDITABLE';
-    badge.className = 'ide-badge';
-    btn.textContent = !isRO ? '🔓 Unlock' : '🔒 Lock';
-    statusMode.textContent = !isRO ? 'READ-ONLY' : 'EDITABLE';
+  // ── Read-only ─────────────────────────────────────────────
+  function toggleRO() {
+    const ro = editor.getRawOptions().readOnly;
+    editor.updateOptions({ readOnly: !ro });
+    const b = document.getElementById('ide-badge'), btn = document.getElementById('ro-btn'), sm = document.getElementById('s-mode');
+    b.textContent = !ro ? 'READ-ONLY' : 'EDITABLE';
+    b.className = 'ide-badge' + (!ro ? '' : ' source');
+    btn.textContent = !ro ? '🔓' : '🔒';
+    sm.textContent = !ro ? 'READ-ONLY' : 'EDITABLE';
   }
 
   // ── Fullscreen ────────────────────────────────────────────
-  function toggleIDEFullscreen() {
-    document.getElementById('ide-main-container').classList.toggle('ide-fullscreen');
-    setTimeout(() => editor?.layout(), 100);
+  function toggleFullscreen() {
+    document.getElementById('ide-wrap').classList.toggle('ide-fullscreen');
+    setTimeout(()=>editor?.layout(), 100);
   }
 
-  // Keyboard shortcut: Ctrl+S to save
   document.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-      e.preventDefault();
-      saveCurrentFile();
-    }
+    if ((e.ctrlKey||e.metaKey)&&e.key==='s') { e.preventDefault(); saveFile(); }
+    if (e.key==='Escape'&&aiOpen) closeAi();
   });
 
-  // ── Findings ──────────────────────────────────────────────
-  function updatePaneView(paneId) {
-    if (!paneState[paneId]) paneState[paneId] = { filter: '' };
+  // ══ AI ═══════════════════════════════════════════════════
+
+  function openAi() {
+    document.getElementById('ai-overlay').classList.add('open'); aiOpen = true;
+    updateAiCtx(); setTimeout(()=>document.getElementById('ai-textarea').focus(), 300);
+  }
+  function closeAi() { document.getElementById('ai-overlay').classList.remove('open'); aiOpen = false; }
+  function handleAiBg(e) { if (e.target===document.getElementById('ai-overlay')) closeAi(); }
+
+  function updateAiCtx() {
+    const fc = document.getElementById('ai-ctx-file'), lc = document.getElementById('ai-ctx-lines'), al = document.getElementById('ai-agent-label');
+    if (window._path) {
+      fc.textContent = window._path;
+      if (editor) {
+        const sel = editor.getSelection(), has = sel&&!sel.isEmpty();
+        lc.textContent = has ? `${sel.endLineNumber-sel.startLineNumber+1}L sel` : `${editor.getModel()?.getLineCount()||0} lines`;
+      }
+      al.textContent = `Analyzing: ${window._path.split('/').pop()}`;
+    } else { fc.textContent='No file selected'; lc.textContent=''; al.textContent='Ready to analyze'; }
+  }
+
+  function getChunk() {
+    if (!editor) return '';
+    const m = editor.getModel(); if (!m) return '';
+    const sel = editor.getSelection();
+    if (sel&&!sel.isEmpty()) return m.getValueInRange(sel);
+    const f = m.getValue(); return f.length>15000 ? f.slice(0,15000)+'\n\n…[truncated]' : f;
+  }
+
+  function addAiMsg(role, content, agent) {
+    const hist = document.getElementById('ai-history');
+    const who = role==='user' ? '👤 You' : '🤖 AI Auditor';
+    const div = document.createElement('div'); div.className=`ai-msg ${role}`;
+    const bubble = document.createElement('div'); bubble.className='ai-bubble';
+    if (role==='assistant') bubble.innerHTML = marked.parse ? marked.parse(content) : content;
+    else bubble.textContent = content;
+    div.innerHTML = `<div class="ai-msg-who">${who}</div>`;
+    div.appendChild(bubble);
+    if (role==='assistant'&&agent) { const v=document.createElement('div'); v.className='ai-via'; v.textContent=`via ${agent}`; div.appendChild(v); }
+    hist.appendChild(div); hist.scrollTop = hist.scrollHeight;
+  }
+
+  function showTyping() {
+    const hist = document.getElementById('ai-history');
+    const div = document.createElement('div'); div.className='ai-msg assistant'; div.id='ai-typing';
+    div.innerHTML=`<div class="ai-msg-who">🤖 AI Auditor</div><div class="ai-typing-row"><div class="ai-typing-dot"></div><div class="ai-typing-dot"></div><div class="ai-typing-dot"></div></div>`;
+    hist.appendChild(div); hist.scrollTop=hist.scrollHeight;
+  }
+  function rmTyping() { document.getElementById('ai-typing')?.remove(); }
+
+  async function aiSend(custom) {
+    const ta = document.getElementById('ai-textarea');
+    const prompt = custom||ta.value.trim();
+    if (!prompt) return;
+    if (!window._path) { toast('Open a file first','error'); return; }
+    const chunk = getChunk();
+    if (!chunk) { toast('No code to review','error'); return; }
+    if (!custom) { ta.value=''; aiResize(ta); }
+    document.getElementById('ai-sendbtn').disabled=true;
+    addAiMsg('user',prompt); aiHistory.push({role:'user',content:prompt}); showTyping();
+    try {
+      const resp = await fetch('/api/ai/review',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ chunk, prompt, target:TARGET_PKG, file_path:window._path, history:aiHistory.slice(-8) })
+      });
+      rmTyping(); const data = await resp.json();
+      if (data.error) addAiMsg('assistant',`❌ ${data.error}`);
+      else {
+        addAiMsg('assistant', data.review||'', data.agent);
+        aiHistory.push({role:'assistant',content:data.review||''});
+        if (data.agent) document.getElementById('ai-agent-label').textContent=`via ${data.agent}`;
+      }
+    } catch(e) { rmTyping(); addAiMsg('assistant',`❌ ${e.message}`); }
+    finally { document.getElementById('ai-sendbtn').disabled=false; }
+  }
+  function aiQuick(t) { aiSend(t); }
+  function aiKeydown(e) { if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();aiSend();} }
+  function aiResize(el) { el.style.height='auto'; el.style.height=Math.min(el.scrollHeight,85)+'px'; }
+
+  // ══ FINDINGS ═════════════════════════════════════════════
+
+  function updatePane(paneId) {
+    if (!paneState[paneId]) paneState[paneId]={filter:''};
     paneState[paneId].filter = document.querySelector(`.filter-input[data-pane="${paneId}"]`).value.toLowerCase();
     renderPane(paneId);
   }
 
   function renderPane(paneId) {
-    if (!paneState[paneId]) paneState[paneId] = { filter: '' };
-    const cat = paneId.replace('mobile_', '');
-    const items = (window.mobile_findings || {})[cat] || [];
-    const state = paneState[paneId];
-    let filtered = items.filter(it =>
-      it.value.toLowerCase().includes(state.filter) ||
-      it.description.toLowerCase().includes(state.filter)
-    );
-    const listEl = document.getElementById('list-' + paneId);
-    if (!listEl) return;
-
-    if (filtered.length === 0) {
-      listEl.innerHTML = `
-        <div class="empty-state">
-          <div class="es-icon">🔍</div>
-          <div class="es-title">${state.filter ? 'No results found' : 'No findings yet'}</div>
-          <div class="es-sub">${state.filter ? 'Try a different search term' : 'Run the scan to discover findings'}</div>
-        </div>`;
+    if (!paneState[paneId]) paneState[paneId]={filter:''};
+    const cat=paneId.replace('mobile_',''), items=(window.mobile_findings||{})[cat]||[], f=paneState[paneId].filter;
+    const filtered = items.filter(it=>it.value.toLowerCase().includes(f)||it.description.toLowerCase().includes(f));
+    const el = document.getElementById('list-'+paneId); if (!el) return;
+    if (!filtered.length) {
+      el.innerHTML=`<div class="gt-empty"><div class="gt-empty-icon">🔍</div><div class="gt-empty-title">${f?'No results':'No findings yet'}</div><div class="gt-empty-sub">${f?'Try different terms':'Run the scan first'}</div></div>`;
       return;
     }
-
-    listEl.innerHTML = filtered.map(it => `
-      <div class="finding-card ${it.status === 'CONFIRMED' ? 'is-confirmed' : 'is-info'}">
-        <div class="finding-header">
-          <span class="finding-badge ${it.status === 'CONFIRMED' ? 'badge-confirmed' : 'badge-info'}">
-            ${it.status === 'CONFIRMED' ? '🔥 Confirmed' : 'ℹ Info'}
-          </span>
-          ${it.file ? `<span class="finding-location" onclick="jumpToSource('${it.file}', ${it.line})" title="Jump to source">${it.file}:${it.line}</span>` : ''}
+    el.innerHTML = filtered.map(it=>`
+      <div class="gt-finding ${it.status==='CONFIRMED'?'is-confirmed':'is-info'}">
+        <div class="gt-finding-hdr">
+          <span class="gt-badge ${it.status==='CONFIRMED'?'badge-confirmed':'badge-info'}">${it.status==='CONFIRMED'?'🔥 Confirmed':'ℹ Info'}</span>
+          <div class="gt-finding-actions">
+            ${it.file?`
+              <span class="gt-chip gt-chip-loc" onclick="jumpToSrc('${it.file}',${it.line})">${it.file}:${it.line}</span>
+              <span class="gt-chip gt-chip-ai" onclick="jumpAndReview('${it.file}',${it.line},${JSON.stringify(it.value)},${JSON.stringify(it.description)})">🤖 AI</span>
+            `:''}
+          </div>
         </div>
-        <div class="finding-value">${it.value}</div>
-        <div class="finding-desc">${it.description}</div>
-      </div>
-    `).join('');
+        <div class="gt-finding-val">${it.value}</div>
+        <div class="gt-finding-desc">${it.description}</div>
+      </div>`).join('');
   }
 
-  async function jumpToSource(file, line) {
-    switchTab('source_code');
-    await loadFileContent(file);
-    if (editor && line) {
-      setTimeout(() => {
-        editor.revealLineInCenter(line);
-        editor.setPosition({ lineNumber: line, column: 1 });
-        highlightLine(line);
-      }, 200);
-    }
+  async function jumpToSrc(file, line) {
+    switchTab('source_code'); await loadFile(file);
+    if (editor&&line) setTimeout(()=>{
+      editor.revealLineInCenter(line); editor.setPosition({lineNumber:line,column:1});
+      const decs = editor.deltaDecorations(lineDec?[lineDec]:[], [{range:new monaco.Range(line,1,line,1),options:{isWholeLine:true,className:'line-highlight'}}]);
+      lineDec = decs[0];
+    }, 220);
   }
 
-  function highlightLine(lineNumber) {
-    if (!editor) return;
-    const newDecs = editor.deltaDecorations(
-      currentLineDecoration ? [currentLineDecoration] : [],
-      [{ range: new monaco.Range(lineNumber, 1, lineNumber, 1), options: { isWholeLine: true, className: 'line-highlight' } }]
-    );
-    currentLineDecoration = newDecs[0];
+  async function jumpAndReview(file, line, val, desc) {
+    await jumpToSrc(file, line);
+    setTimeout(()=>{ openAi(); aiSend(`Line ${line}: ${val}\n\nDescription: ${desc}\n\nAnalyze this finding and suggest exploitation and remediation.`); }, 450);
   }
 
-  // ── Poll ──────────────────────────────────────────────────
+  // ══ POLL ═════════════════════════════════════════════════
+
   async function poll() {
     try {
       const r = await fetch(`/api/targets/${TARGET_ID}/refresh`);
       const t = await r.json();
-      document.getElementById('phase-label').textContent = `${t.current_phase || 'Idle'} / ${t.current_step || 'Ready'}`;
-      window.mobile_findings = t.mobile_findings || {};
+      document.getElementById('phase-label').textContent = `${t.current_phase||'Idle'} · ${t.current_step||'Ready'}`;
+      window.mobile_findings = t.mobile_findings||{};
       if (t.logs) {
-        const logPre = document.getElementById('log-pre');
-        logPre.textContent = t.logs;
-        logPre.scrollTop = logPre.scrollHeight;
+        const lp = document.getElementById('log-pre'); lp.textContent=t.logs; lp.scrollTop=lp.scrollHeight;
         document.getElementById('mini-log').textContent = t.logs.split('\n').slice(-12).join('\n');
-        if (window.currentScriptPath && document.getElementById('ide-terminal-container').classList.contains('expanded')) {
-          const lines = t.logs.split('\n').filter(l => l.includes(`[${window.currentScriptPath}]`));
-          document.getElementById('ide-terminal-pre').textContent = lines.join('\n');
+        const tp = document.getElementById('ide-term-pre');
+        if (window._scriptPath&&document.getElementById('ide-term').classList.contains('open')) {
+          tp.textContent = t.logs.split('\n').filter(l=>l.includes(`[${window._scriptPath}]`)).join('\n');
+          tp.scrollTop = tp.scrollHeight;
         }
       }
-      MOBILE_CATS.forEach(c => {
-        const count = (t.mobile_findings[c] || []).length;
-        const el = document.getElementById('stat-mobile_' + c + '_count');
-        if (el) el.textContent = count;
-        const nb = document.getElementById('nav-count-' + c);
-        if (nb) nb.textContent = count;
+      MOBILE_CATS.forEach(c=>{
+        const count=(t.mobile_findings[c]||[]).length;
+        const sv=document.getElementById(`stat-mobile_${c}_count`); if(sv) sv.textContent=count;
+        const nb=document.getElementById(`nav-count-${c}`); if(nb) nb.textContent=count;
       });
       if (currentTab.startsWith('mobile_')) renderPane(currentTab);
-    } catch (e) {}
+      if (aiOpen) updateAiCtx();
+    } catch {}
   }
 
-  async function resumeScan() { await fetch(`/api/targets/${TARGET_ID}/resume`, { method: 'POST' }); poll(); }
-  async function runStep(step) { await fetch(`/api/targets/${TARGET_ID}/run-step/${step}`, { method: 'POST' }); poll(); }
-  async function skipStep(step) { await fetch(`/api/targets/${TARGET_ID}/skip-step/${step}`, { method: 'POST' }); poll(); }
+  async function resumeScan() { await fetch(`/api/targets/${TARGET_ID}/resume`,{method:'POST'}); poll(); }
+  async function runStep(s)   { await fetch(`/api/targets/${TARGET_ID}/run-step/${s}`,{method:'POST'}); poll(); }
+  async function skipStep(s)  { await fetch(`/api/targets/${TARGET_ID}/skip-step/${s}`,{method:'POST'}); poll(); }
   function copyLogs() { navigator.clipboard.writeText(document.getElementById('log-pre').textContent); }
 
   setInterval(poll, 5000);
-  window.onload = poll;
+  window.onload = () => {
+    poll();
+    // On mobile, IDE explorer starts closed
+    if (window.innerWidth <= 900) {
+      document.getElementById('ide-explorer').classList.remove('drawer-open');
+    }
+  };
 </script>
 {% endblock %}

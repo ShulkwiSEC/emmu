@@ -795,7 +795,7 @@ def api_target_files(target_id):
     if not target or target.get("target_type") != "mobile":
         return jsonify({"error": "Mobile target not found"}), 404
     
-    source_root = os.path.join(BASE_DIR, "workspace", "targets", target_id, "source")
+    source_root = os.path.join(BASE_DIR, "workspace", "targets", target_id) # all files are under the target's main folder, not just "source", to allow access to pocs and other files as well
     if not os.path.exists(source_root):
         return jsonify({"files": []})
 
@@ -841,9 +841,9 @@ def api_target_file_content(target_id):
     if not target:
         return jsonify({"error": "Target not found"}), 404
         
-    abs_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "source", file_path))
-    # Security check: ensure path is within target source dir
-    if not abs_path.startswith(os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, "source"))):
+    abs_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, file_path))
+    # Security check: ensure path is within target source dir , UPDATED to allow access to any file under the target's main folder, not just "source"
+    if not abs_path.startswith(os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))):
         return jsonify({"error": "Invalid path"}), 403
         
     if not os.path.exists(abs_path):

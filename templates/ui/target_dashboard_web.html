@@ -1276,7 +1276,7 @@
     if (paneId === 'parameters') {
       const val = typeof item === 'string' ? item : (item.value || item.name || '?');
       return `<div class="mono-list-item">
-        <span style="color:var(--primary-color); font-size:0.7rem; flex-shrink:0;">?</span>${val}
+        <span style="color:var(--primary-color); font-size:0.7rem; flex-shrink:0;">?</span><a href="${val}" target="_blank" rel="noopener">${val}</a>
       </div>`;
     }
 
