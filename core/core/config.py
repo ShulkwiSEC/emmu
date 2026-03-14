@@ -51,8 +51,11 @@ class Config:
     GEMINI_MODEL = os.getenv("GEMINI_MODEL") # Added GEMINI_MODEL
     GEMINI_BASE_URL = os.getenv("GEMINI_BASE_URL")
 
+    # ANTHROPIC
+    ANTHROPIC_API_KEY= os.getenv("ANTHROPIC_API_KEY")
+
     # Go Bin Path
-    GO_BIN_PATH = os.getenv("EMMU_GO_BIN_PATH", "/usr/local/go/bin:/root/go/bin")
+    GO_BIN_PATH = os.getenv("EMMU_GO_BIN_PATH", "/usr/local/.go/bin:/root/.go/bin:/home/shulkwisec/.go/bin")
 
     # UI Password
     UI_PASSWORD = os.getenv("EMMU_UI_PASSWORD", "shulkiwsec")
@@ -146,7 +149,8 @@ class Config:
     ATTACHMENTS_DIR = os.path.join(WORKSPACE_DIR, "attachments")
     DATA_DIR = os.path.join(os.getcwd(), "data")
     OUTPUT_DIR = os.path.join(os.getcwd(), "output")
-    TOOLS_DIR = os.path.join(os.getcwd(), "Tools")
+    TOOLS_DIR = os.path.join(os.getcwd(), "core/bugbounty/utils/tools/")
+    WORDLISTS_DIR = os.path.join(os.getcwd(), "core/bugbounty/custom-wordlists/")
     LOGS_DIR = os.path.join(os.getcwd(), "emmu_logs")
     UNIT_TESTS_DIR = os.path.join(os.getcwd(), "unit_tests")
 

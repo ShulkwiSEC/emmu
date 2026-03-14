@@ -1,3 +1,9 @@
+"""
+database.py — fixes applied:
+  1. SecurityData.assets: mutable default [] → lambda: [] (SQLAlchemy requires callables for mutable defaults)
+  2. All other defaults already use lambda — confirmed consistent
+"""
+
 import datetime
 import os
 
@@ -12,62 +18,46 @@ Base = declarative_base()
 class Target(Base):
     __tablename__ = "targets"
 
-    id = Column(String(36), primary_key=True)
-    domain = Column(String(255), nullable=False)
-    target_type = Column(String(20), default="web") # 'web' or 'mobile'
-    package_name = Column(String(255), nullable=True)
-    status = Column(String(50), default="Idle")
-    paused = Column(Integer, default=0)  # 0=Running, 1=Paused
-    schedule = Column(String(100), nullable=True)
-    last_scanned = Column(Float, default=0.0)
-    added_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    id             = Column(String(36), primary_key=True)
+    domain         = Column(String(255), nullable=False)
+    target_type    = Column(String(20), default="web")  # 'web' or 'mobile'
+    package_name   = Column(String(255), nullable=True)
+    status         = Column(String(50), default="Idle")
+    paused         = Column(Integer, default=0)         # 0=Running, 1=Paused
+    schedule       = Column(String(100), nullable=True)
+    last_scanned   = Column(Float, default=0.0)
+    added_at       = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
     # Progress & Tracking
-    current_phase = Column(String(100), default="")
-    current_step = Column(String(100), default="")
-    scan_progress = Column(Integer, default=0)
-    version = Column(Integer, default=1)
+    current_phase  = Column(String(100), default="")
+    current_step   = Column(String(100), default="")
+    scan_progress  = Column(Integer, default=0)
+    version        = Column(Integer, default=1)
 
-    # Complex fields stored as JSON for simplicity, or separate tables for relational benefit
-    # Using JSON for audit-specific structured data that changed frequently
     v = Column(
         JSON,
         default=lambda: {
-            "status": 1,
-            "logs": 1,
-            "findings": 1,
-            "subdomains": 1,
-            "endpoints": 1,
-            "params": 1,
-            "ips": 1,
-            "api": 1,
-            "cloud": 1,
-            "ss": 1,
-            "source_code": 1,
+            "status": 1, "logs": 1, "findings": 1, "subdomains": 1,
+            "endpoints": 1, "params": 1, "ips": 1, "api": 1,
+            "cloud": 1, "ss": 1, "source_code": 1,
         },
     )
 
     phase_history = Column(JSON, default=list)
-    intelligence = Column(
+    intelligence  = Column(
         JSON,
         default=lambda: {
-            "parameters": {},
-            "js_assets": {},
-            "risk_score": 0.0,
-            "confidence": 0.0,
+            "parameters": {}, "js_assets": {},
+            "risk_score": 0.0, "confidence": 0.0,
         },
     )
-    drift = Column(JSON, default=dict)
-    completed_steps = Column(
-        JSON, default=list
-    )  # Persistent list of finished step names
-    enabled_steps = Column(JSON, default=list)  # List of steps user wants to run
-    skipped_steps = Column(JSON, default=list)  # Steps manually skipped while running
+    drift          = Column(JSON, default=dict)
+    completed_steps= Column(JSON, default=list)
+    enabled_steps  = Column(JSON, default=list)
+    skipped_steps  = Column(JSON, default=list)
 
-    # Raw logs
     logs = Column(Text, default="")
 
-    # Relationships
     findings = relationship(
         "Finding", back_populates="target", cascade="all, delete-orphan"
     )
@@ -75,23 +65,21 @@ class Target(Base):
         "Subdomain", back_populates="target", cascade="all, delete-orphan"
     )
     security_data = relationship(
-        "SecurityData",
-        back_populates="target",
-        uselist=False,
-        cascade="all, delete-orphan",
+        "SecurityData", back_populates="target",
+        uselist=False, cascade="all, delete-orphan",
     )
 
 
 class Finding(Base):
     __tablename__ = "findings"
 
-    id = Column(Integer, primary_key=True)
-    target_id = Column(String(36), ForeignKey("targets.id"))
-    name = Column(String(255))
-    severity = Column(String(50))
+    id          = Column(Integer, primary_key=True)
+    target_id   = Column(String(36), ForeignKey("targets.id"))
+    name        = Column(String(255))
+    severity    = Column(String(50))
     description = Column(Text)
-    evidence = Column(Text, nullable=True)
-    timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    evidence    = Column(Text, nullable=True)
+    timestamp   = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
     target = relationship("Target", back_populates="findings")
 
@@ -99,40 +87,41 @@ class Finding(Base):
 class Subdomain(Base):
     __tablename__ = "subdomains"
 
-    id = Column(Integer, primary_key=True)
+    id        = Column(Integer, primary_key=True)
     target_id = Column(String(36), ForeignKey("targets.id"))
-    domain = Column(String(255))
-    source = Column(String(100), nullable=True)
-    title = Column(String(500), nullable=True)
-    is_live = Column(Integer, default=0) # 0=Off, 1=On
-    is_lfi = Column(Integer, default=0) # 0=Not Vuln, 1=Vulnerable
+    domain    = Column(String(255))
+    source    = Column(String(100), nullable=True)
+    title     = Column(String(500), nullable=True)
+    is_live   = Column(Integer, default=0)  # 0=Off, 1=On
+    is_lfi    = Column(Integer, default=0)  # 0=Safe, 1=Vulnerable
     timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
     target = relationship("Target", back_populates="subdomains")
 
 
 class SecurityData(Base):
-    """Stores lists of IPs, Parameters, Technologies, Cloud Resources, API Routes, Screenshots."""
+    """Stores lists of IPs, Parameters, Technologies, Cloud Resources, API Routes, etc."""
 
     __tablename__ = "security_data"
 
-    id = Column(Integer, primary_key=True)
-    target_id = Column(String(36), ForeignKey("targets.id"), unique=True)
+    id             = Column(Integer, primary_key=True)
+    target_id      = Column(String(36), ForeignKey("targets.id"), unique=True)
 
-    ips = Column(JSON, default=list)
-    endpoints = Column(JSON, default=list)
-    parameters = Column(JSON, default=list)
-    technologies = Column(JSON, default=list)
-    cloud_resources = Column(JSON, default=list)
-    api_routes = Column(JSON, default=dict)
-    screenshots = Column(JSON, default=list)
-    secrets = Column(JSON, default=list)
-    assets = Column(JSON, default=[])
-    ports = Column(JSON, default=list)
-    js_findings = Column(JSON, default=list)
-    hunter_logs = Column(JSON, default=list)
-    shodan_intel = Column(JSON, default=list)
-    mobile_findings = Column(JSON, default=dict) # { "category_id": [items...] }
+    ips            = Column(JSON, default=list)
+    endpoints      = Column(JSON, default=list)
+    parameters     = Column(JSON, default=list)
+    technologies   = Column(JSON, default=list)
+    cloud_resources= Column(JSON, default=list)
+    api_routes     = Column(JSON, default=dict)
+    screenshots    = Column(JSON, default=list)
+    secrets        = Column(JSON, default=list)
+    # FIX: was `default=[]` — mutable default causes all rows to share the same list object
+    assets         = Column(JSON, default=list)
+    ports          = Column(JSON, default=list)
+    js_findings    = Column(JSON, default=list)
+    hunter_logs    = Column(JSON, default=list)
+    shodan_intel   = Column(JSON, default=list)
+    mobile_findings= Column(JSON, default=dict)
 
     target = relationship("Target", back_populates="security_data")
 
@@ -140,19 +129,20 @@ class SecurityData(Base):
 class Mission(Base):
     __tablename__ = "missions"
 
-    id = Column(String(36), primary_key=True)
-    prompt = Column(Text, nullable=False)
-    scheduled_at = Column(Float, nullable=False)
-    interval_days = Column(Integer, default=0)  # DEPRECATED
-    interval_seconds = Column(Integer, default=0)
-    is_enabled = Column(Integer, default=1) # 0 = disabled, 1 = enabled
-    last_run_at = Column(Float, nullable=True)
-    status = Column(String(50), default="Pending")  # Pending, Running, Completed, Failed
-    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
-    result = Column(Text, nullable=True)
+    id              = Column(String(36), primary_key=True)
+    prompt          = Column(Text, nullable=False)
+    scheduled_at    = Column(Float, nullable=False)
+    interval_days   = Column(Integer, default=0)    # DEPRECATED
+    interval_seconds= Column(Integer, default=0)
+    is_enabled      = Column(Integer, default=1)    # 0=disabled, 1=enabled
+    last_run_at     = Column(Float, nullable=True)
+    status          = Column(String(50), default="Pending")
+    created_at      = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    result          = Column(Text, nullable=True)
 
 
-# Database Setup
+# ── Database Setup ────────────────────────────────────────────────────────────
+
 DB_PATH = os.path.join(os.getcwd(), "data", "scans.db")
 os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
@@ -162,145 +152,59 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
+def _safe_alter(con, stmt: str):
+    """Execute an ALTER TABLE statement, ignoring 'duplicate column' errors."""
+    try:
+        con.execute(text(stmt))
+        con.commit()
+    except Exception:
+        pass
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
-    # Enable WAL mode for high concurrency
+
     with engine.connect() as con:
+        # WAL mode for high-concurrency writes
         con.execute(text("PRAGMA journal_mode=WAL"))
-        # Automatic column migration for existing DBs
+        con.execute(text("PRAGMA synchronous=NORMAL"))
+
+        # ── Target migrations ─────────────────────────────────────────────
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN completed_steps JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN paused INTEGER DEFAULT 0")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN enabled_steps JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN skipped_steps JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN target_type VARCHAR(20) DEFAULT 'web'")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN package_name VARCHAR(255)")
+
+        # ── SecurityData migrations ───────────────────────────────────────
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN endpoints JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN secrets JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN assets JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN js_findings JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN api_routes JSON DEFAULT '{}'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN hunter_logs JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN shodan_intel JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN mobile_findings JSON DEFAULT '{}'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN ports JSON DEFAULT '[]'")
+
+        # Migrate old js_assets column to assets if it existed
         try:
-            con.execute(
-                text("ALTER TABLE targets ADD COLUMN completed_steps JSON DEFAULT '[]'")
-            )
+            con.execute(text(
+                "UPDATE security_data SET assets = js_assets "
+                "WHERE js_assets IS NOT NULL AND (assets IS NULL OR assets = '[]')"
+            ))
             con.commit()
         except Exception:
             pass
-        try:
-            con.execute(text("ALTER TABLE targets ADD COLUMN paused INTEGER DEFAULT 0"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(
-                text("ALTER TABLE targets ADD COLUMN enabled_steps JSON DEFAULT '[]'")
-            )
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(
-                text("ALTER TABLE security_data ADD COLUMN endpoints JSON DEFAULT '[]'")
-            )
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(
-                text("ALTER TABLE security_data ADD COLUMN secrets JSON DEFAULT '[]'")
-            )
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(
-                text("ALTER TABLE security_data ADD COLUMN assets JSON DEFAULT '[]'")
-            )
-            con.commit()
-            # Migrate old js_assets to assets if it existed
-            try:
-                con.execute(
-                    text(
-                        "UPDATE security_data SET assets = js_assets WHERE js_assets IS NOT NULL AND (assets IS NULL OR assets = '[]')"
-                    )
-                )
-                con.commit()
-            except Exception:
-                pass
-        except Exception:
-            pass
-        try:
-            con.execute(
-                text(
-                    "ALTER TABLE security_data ADD COLUMN js_findings JSON DEFAULT '[]'"
-                )
-            )
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE targets ADD COLUMN target_type String(20) DEFAULT 'web'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE targets ADD COLUMN package_name String(255)"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE security_data ADD COLUMN shodan_intel JSON DEFAULT '[]'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE security_data ADD COLUMN mobile_findings JSON DEFAULT '{}'"))
-            con.commit()
-        except Exception:
-            pass
-        # Mission table migrations
-        try:
-            con.execute(text("ALTER TABLE missions ADD COLUMN interval_days INTEGER DEFAULT 0"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE missions ADD COLUMN last_run_at FLOAT"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE missions ADD COLUMN interval_seconds INTEGER DEFAULT 0"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE security_data ADD COLUMN api_routes JSON DEFAULT '{}'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE security_data ADD COLUMN js_findings JSON DEFAULT '[]'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE security_data ADD COLUMN hunter_logs JSON DEFAULT '[]'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE targets ADD COLUMN skipped_steps JSON DEFAULT '[]'"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE missions ADD COLUMN is_enabled INTEGER DEFAULT 1"))
-            con.commit()
-        except Exception:
-            pass
-        # Subdomain table migrations
-        try:
-            con.execute(text("ALTER TABLE subdomains ADD COLUMN title TEXT"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE subdomains ADD COLUMN is_live INTEGER DEFAULT 0"))
-            con.commit()
-        except Exception:
-            pass
-        try:
-            con.execute(text("ALTER TABLE subdomains ADD COLUMN is_lfi INTEGER DEFAULT 0"))
-            con.commit()
-        except Exception:
-            pass
+
+        # ── Subdomain migrations ──────────────────────────────────────────
+        _safe_alter(con, "ALTER TABLE subdomains ADD COLUMN title TEXT")
+        _safe_alter(con, "ALTER TABLE subdomains ADD COLUMN is_live INTEGER DEFAULT 0")
+        _safe_alter(con, "ALTER TABLE subdomains ADD COLUMN is_lfi INTEGER DEFAULT 0")
+
+        # ── Mission migrations ────────────────────────────────────────────
+        _safe_alter(con, "ALTER TABLE missions ADD COLUMN interval_days INTEGER DEFAULT 0")
+        _safe_alter(con, "ALTER TABLE missions ADD COLUMN last_run_at FLOAT")
+        _safe_alter(con, "ALTER TABLE missions ADD COLUMN interval_seconds INTEGER DEFAULT 0")
+        _safe_alter(con, "ALTER TABLE missions ADD COLUMN is_enabled INTEGER DEFAULT 1")

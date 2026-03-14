@@ -66,7 +66,7 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     _GO_PATHS = Config.GO_BIN_PATH
     prefix = f"export PATH=$PATH:{_GO_PATHS}; "
     cmd_str = prefix + " ".join(shlex.quote(str(p)) for p in parts)
-    return ["kali", "run", cmd_str]
+    return [cmd_str]
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
     """Helper to run subprocess and handle logging/errors with forceful cancellation support."""

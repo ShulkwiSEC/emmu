@@ -311,7 +311,12 @@
                     style="cursor:pointer; font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em; padding:0.4rem 0; user-select:none; opacity:0.8; hover:opacity:1;">
                     ⚙ Advanced Pipeline Configuration
                 </summary>
+            
+                <button type="button" id="loadLastPipelineBtn" class="btn btn-outline"
+                    style="margin-bottom:0.8rem; font-size:0.7rem; padding:0.3rem 0.6rem;">Load Last Pipeline</button>
+            
                 <div
+                    id="pipelineStepsContainer"
                     style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:1rem; margin-top:0.9rem; padding:1rem; background:rgba(0,0,0,0.15); border-radius:8px;">
                     {% for phase_name, steps in phases %}
                     <div style="margin-bottom:0.5rem;">
@@ -320,6 +325,7 @@
                             {{ phase_name }}</div>
                         {% for step in steps %}
                         <label
+                            class="pipeline-step-label"
                             style="display:flex; align-items:center; gap:8px; font-size:0.78rem; margin-bottom:6px; cursor:pointer;">
                             <input type="checkbox" name="steps" value="{{ step }}" checked
                                 style="width:auto; margin:0; accent-color:var(--primary-color);">
@@ -541,6 +547,37 @@
 
     pollTargets();
     setInterval(pollTargets, 5000);
+
+    // ======== PIPELINE LAST SELECTION ========
+
+    const addForm = document.getElementById('addForm');
+    const loadLastBtn = document.getElementById('loadLastPipelineBtn');
+    const pipelineSteps = document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
+    
+    // Load saved pipeline from localStorage
+    function loadLastPipeline() {
+        const last = localStorage.getItem('lastPipelineSteps');
+        if (!last) return;
+    
+        const stepsArr = JSON.parse(last);
+        pipelineSteps.forEach(cb => {
+            cb.checked = stepsArr.includes(cb.value);
+        });
+    }
+    
+    // Save current pipeline selection to localStorage
+    function savePipeline() {
+        const selected = Array.from(pipelineSteps)
+            .filter(cb => cb.checked)
+            .map(cb => cb.value);
+        localStorage.setItem('lastPipelineSteps', JSON.stringify(selected));
+    }
+    
+    // Hook the button
+    loadLastBtn.addEventListener('click', loadLastPipeline);
+    
+    // Save on form submit
+    addForm.addEventListener('submit', savePipeline);
 </script>
 
 <style>

@@ -8,12 +8,10 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
 <style>
-/* ═══════════════════════════════════════════════════════════
-   GHOST TERMINAL — Design System
-   Refined dark glass · cyan pulse accents · touch-first IDE
-═══════════════════════════════════════════════════════════ */
-
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+/* Global containment — nothing escapes the viewport width */
+html, body { max-width: 100%; overflow-x: hidden; }
 body { font-family: var(--gt-sans); background: var(--gt-bg); }
 
 /* subtle scanlines */
@@ -30,6 +28,8 @@ body::before {
   gap: 1.1rem;
   min-height: calc(100vh - 100px);
   align-items: start;
+  max-width: 100%;
+  overflow: clip;
 }
 
 /* ══ SIDEBAR ════════════════════════════════════════════════ */
@@ -43,6 +43,7 @@ body::before {
   border: 1px solid var(--gt-border);
   border-radius: var(--gt-radius);
   overflow: hidden; position: relative;
+  min-width: 0; max-width: 100%;
 }
 .gt-card::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
@@ -89,14 +90,14 @@ body::before {
 .gt-mini-log::-webkit-scrollbar-thumb { background: var(--gt-border-mid); }
 
 /* ══ MAIN ═══════════════════════════════════════════════════ */
-.gt-main { display: flex; flex-direction: column; gap: 0.8rem; }
+.gt-main { display: flex; flex-direction: column; gap: 0.8rem; min-width: 0; max-width: 100%; overflow: clip; }
 
 /* ── Header ── */
 .gt-header {
   background: var(--gt-surface); border: 1px solid var(--gt-border);
   border-radius: var(--gt-radius); padding: 0.9rem 1.15rem;
   display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-  position: relative; overflow: hidden;
+  position: relative; overflow: hidden; min-width: 0;
 }
 .gt-header::after {
   content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
@@ -105,17 +106,19 @@ body::before {
 .gt-header-title {
   font-size: 0.95rem; font-weight: 800; color: var(--gt-text); margin: 0 0 0.12rem;
   letter-spacing: -0.02em; font-family: var(--gt-sans);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
 .gt-header-sub {
   font-size: 0.6rem; color: var(--gt-cyan-dim); font-family: var(--gt-mono);
   display: flex; align-items: center; gap: 0.35rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
 .gt-header-sub::before {
   content: ''; width: 5px; height: 5px; border-radius: 50%;
   background: var(--gt-green); box-shadow: 0 0 5px var(--gt-green); animation: p-dot 2s infinite;
 }
 @keyframes p-dot { 0%,100%{opacity:1;} 50%{opacity:0.25;} }
-.gt-header-actions { display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0; }
+.gt-header-actions { display: flex; gap: 0.35rem; align-items: center; flex-shrink: 0; flex-wrap: wrap; }
 
 /* ── Buttons ── */
 .btn {
@@ -140,7 +143,7 @@ body::before {
 .btn-xs { padding: 0.2rem 0.5rem; font-size: 0.6rem; border-radius: 5px; }
 
 /* ── Stats ── */
-.gt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(95px,1fr)); gap: 0.55rem; }
+.gt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(95px,100%),1fr)); gap: 0.55rem; }
 .gt-stat {
   background: var(--gt-surface); border: 1px solid var(--gt-border);
   border-radius: var(--gt-radius); padding: 0.8rem 0.85rem;
@@ -161,12 +164,14 @@ body::before {
 .gt-stat-val { font-size: 1.5rem; font-weight: 800; font-family: var(--gt-mono); line-height: 1; }
 
 /* ── Tab fade ── */
-.tab-pane { animation: tfade 0.18s ease; }
+.tab-pane { animation: tfade 0.18s ease; min-width: 0; max-width: 100%; }
+/* Finding/log panes clip wide content; source_code pane must stay visible for IDE drawer */
+.tab-pane:not(#tab-source_code) { overflow: hidden; }
 @keyframes tfade { from{opacity:0;transform:translateY(3px);} to{opacity:1;transform:translateY(0);} }
 
 /* ══ PIPELINE ═══════════════════════════════════════════════ */
-.gt-pipeline-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 0.7rem; }
-.gt-phase-card { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: hidden; }
+.gt-pipeline-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(250px,100%),1fr)); gap: 0.7rem; }
+.gt-phase-card { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: hidden; min-width: 0; }
 .gt-phase-header {
   padding: 0.65rem 0.95rem; display: flex; align-items: center; gap: 0.5rem;
   border-bottom: 1px solid var(--gt-border); background: rgba(56,189,248,0.02);
@@ -195,7 +200,7 @@ body::before {
 .is-done .gt-step-dot { background: var(--gt-green); border-color: var(--gt-green); box-shadow: 0 0 4px var(--gt-green); }
 .is-running .gt-step-dot { background: var(--gt-amber); border-color: var(--gt-amber); animation: blk 0.9s infinite; box-shadow: 0 0 4px var(--gt-amber); }
 @keyframes blk { 0%,100%{opacity:1;} 50%{opacity:0.15;} }
-.gt-step-name { flex: 1; font-size: 0.67rem; font-weight: 500; color: var(--gt-text-mid); font-family: var(--gt-mono); }
+.gt-step-name { flex: 1; font-size: 0.67rem; font-weight: 500; color: var(--gt-text-mid); font-family: var(--gt-mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .is-done .gt-step-name { color: var(--gt-text-dim); text-decoration: line-through; text-decoration-color: rgba(255,255,255,0.12); }
 .is-running .gt-step-name { color: var(--gt-amber); }
 .gt-step-tag { font-size: 0.5rem; font-weight: 700; padding: 2px 5px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--gt-mono); }
@@ -203,35 +208,51 @@ body::before {
 .tag-live { background: rgba(251,191,36,0.1); color: var(--gt-amber); }
 
 /* ══ FINDINGS ═══════════════════════════════════════════════ */
-.gt-findings-toolbar { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--gt-border); display: flex; gap: 0.45rem; align-items: center; }
+.gt-findings-toolbar { padding: 0.6rem 0.8rem; border-bottom: 1px solid var(--gt-border); display: flex; gap: 0.45rem; align-items: center; min-width: 0; }
 .gt-search {
-  flex: 1; background: var(--gt-surface2); border: 1px solid var(--gt-border-mid);
+  flex: 1; min-width: 0; background: var(--gt-surface2); border: 1px solid var(--gt-border-mid);
   border-radius: var(--gt-radius-sm); padding: 0.38rem 0.7rem; color: var(--gt-text);
   font-size: 0.73rem; font-family: var(--gt-sans); outline: none; transition: var(--gt-t);
 }
 .gt-search::placeholder { color: var(--gt-text-dim); }
 .gt-search:focus { border-color: var(--gt-cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.07); }
-.gt-findings-list { padding: 0.6rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.gt-findings-list { padding: 0.6rem; display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; max-width: 100%; }
 .gt-finding {
   background: var(--gt-surface2); border: 1px solid var(--gt-border);
   border-radius: var(--gt-radius); padding: 0.8rem 0.95rem;
   transition: var(--gt-t); border-left: 3px solid transparent;
+  /* Contain width but allow children to scroll internally */
+  min-width: 0; max-width: 100%;
+  /* Use clip instead of hidden so scrollable children still work */
+  overflow: clip;
 }
 .gt-finding:hover { border-color: var(--gt-border-mid); transform: translateX(2px); }
 .gt-finding.is-confirmed { border-left-color: var(--gt-red); }
 .gt-finding.is-info { border-left-color: var(--gt-cyan); }
-.gt-finding-hdr { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.45rem; gap: 0.7rem; }
-.gt-badge { font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 20px; flex-shrink: 0; font-family: var(--gt-mono); border: 1px solid; }
+.gt-finding-hdr { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.45rem; gap: 0.5rem; min-width: 0; }
+.gt-finding-hdr-left { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1; }
+.gt-finding-name { font-size: 0.78rem; font-weight: 700; color: var(--gt-text); line-height: 1.35; word-break: break-word; overflow-wrap: anywhere; }
+.gt-badge { font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 20px; flex-shrink: 0; font-family: var(--gt-mono); border: 1px solid; align-self: flex-start; }
 .badge-confirmed { background: rgba(248,113,113,0.1); color: var(--gt-red); border-color: rgba(248,113,113,0.2); }
 .badge-info { background: rgba(56,189,248,0.1); color: var(--gt-cyan); border-color: rgba(56,189,248,0.2); }
-.gt-finding-actions { display: flex; gap: 0.28rem; }
-.gt-chip { font-size: 0.56rem; cursor: pointer; font-family: var(--gt-mono); padding: 2px 6px; border-radius: 4px; border: 1px solid; transition: var(--gt-t); }
+.gt-finding-actions { display: flex; gap: 0.28rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.gt-chip { font-size: 0.56rem; cursor: pointer; font-family: var(--gt-mono); padding: 2px 6px; border-radius: 4px; border: 1px solid; transition: var(--gt-t); white-space: nowrap; }
 .gt-chip-loc { color: var(--gt-text-dim); border-color: var(--gt-border-mid); background: var(--gt-surface); }
 .gt-chip-loc:hover { color: var(--gt-cyan); border-color: var(--gt-cyan); }
 .gt-chip-ai { color: var(--gt-purple); border-color: rgba(167,139,250,0.25); background: rgba(167,139,250,0.06); }
 .gt-chip-ai:hover { background: rgba(167,139,250,0.18); }
-.gt-finding-val { font-family: var(--gt-mono); font-size: 0.73rem; color: var(--gt-text); word-break: break-all; margin-bottom: 0.3rem; line-height: 1.5; }
-.gt-finding-desc { font-size: 0.68rem; color: var(--gt-text-mid); line-height: 1.5; }
+.gt-finding-val {
+  font-family: var(--gt-mono); font-size: 0.7rem; color: var(--gt-text);
+  /* Scroll horizontally instead of breaking layout */
+  overflow-x: auto; overflow-y: hidden; white-space: nowrap;
+  margin-bottom: 0.3rem; line-height: 1.5;
+  background: rgba(0,0,0,0.18); padding: 0.3rem 0.5rem; border-radius: 4px;
+  scrollbar-width: thin; scrollbar-color: var(--gt-border-mid) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.gt-finding-val::-webkit-scrollbar { height: 2px; }
+.gt-finding-val::-webkit-scrollbar-thumb { background: var(--gt-border-mid); border-radius: 2px; }
+.gt-finding-desc { font-size: 0.68rem; color: var(--gt-text-mid); line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
 .gt-empty { padding: 2.5rem 1rem; text-align: center; color: var(--gt-text-dim); }
 .gt-empty-icon { font-size: 1.8rem; margin-bottom: 0.5rem; opacity: 0.25; }
 .gt-empty-title { font-size: 0.75rem; font-weight: 700; color: var(--gt-text-mid); margin-bottom: 0.2rem; }
@@ -243,7 +264,8 @@ body::before {
   overflow: hidden; background: var(--gt-bg); display: flex; flex-direction: column;
   box-shadow: 0 0 0 1px rgba(56,189,248,0.03), 0 24px 64px rgba(0,0,0,0.7);
   position: relative;
-  min-height: 70%;
+  /* Fixed height so it doesn't grow infinitely */
+  height: clamp(480px, 70vh, 820px);
 }
 .ide-wrap::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; z-index: 2;
@@ -256,15 +278,16 @@ body::before {
   height: 40px; background: var(--gt-surface);
   border-bottom: 1px solid var(--gt-border);
   display: flex; align-items: center; padding: 0 0.8rem; gap: 0.55rem; flex-shrink: 0; user-select: none;
+  overflow: hidden;
 }
-.ide-traffic { display: flex; gap: 5px; align-items: center; }
+.ide-traffic { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
 .ide-dot { width: 10px; height: 10px; border-radius: 50%; cursor: pointer; transition: filter 0.15s, transform 0.15s; }
 .ide-dot:hover { filter: brightness(1.4); transform: scale(1.15); }
 .d-red    { background: #ff5f57; }
 .d-yellow { background: #febc2e; }
 .d-green  { background: #28c840; }
-.ide-title-mid { flex: 1; text-align: center; font-family: var(--gt-mono); font-size: 0.58rem; color: var(--gt-text-dim); letter-spacing: 0.04em; pointer-events: none; }
-.ide-toolbar { display: flex; gap: 0.28rem; align-items: center; }
+.ide-title-mid { flex: 1; text-align: center; font-family: var(--gt-mono); font-size: 0.58rem; color: var(--gt-text-dim); letter-spacing: 0.04em; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ide-toolbar { display: flex; gap: 0.28rem; align-items: center; flex-shrink: 0; }
 
 /* Explorer toggle (mobile) */
 .ide-expl-btn {
@@ -299,13 +322,13 @@ body::before {
 .ide-filetab:hover .tab-x, .ide-filetab.active-tab .tab-x { opacity: 0.45; }
 .tab-x:hover { opacity: 1 !important; background: rgba(248,113,113,0.22); color: var(--gt-red); }
 
-/* Body */
-.ide-body { display: grid; grid-template-columns: 195px 1fr; flex: 1; overflow: hidden; }
+/* Body — flex row, fills remaining height */
+.ide-body { display: grid; grid-template-columns: 195px 1fr; flex: 1; overflow: hidden; min-height: 0; }
 
 /* Explorer */
 .ide-explorer {
   background: var(--gt-surface); border-right: 1px solid var(--gt-border);
-  display: flex; flex-direction: column; overflow: hidden;
+  display: flex; flex-direction: column; overflow: hidden; min-height: 0;
 }
 
 .ide-panel-tabs { display: flex; border-bottom: 1px solid var(--gt-border); flex-shrink: 0; background: rgba(6,8,12,0.5); }
@@ -365,8 +388,8 @@ body::before {
 .srch-hit mark { background: rgba(56,189,248,0.22); color: var(--gt-cyan); border-radius: 2px; padding: 0 1px; }
 .srch-hit-sub { color: var(--gt-text-dim); font-size: 0.52rem; margin-top: 1px; opacity: 0.6; }
 
-/* Editor column */
-.editor-col { display: flex; flex-direction: column; overflow: hidden; position: relative; background: var(--gt-bg); }
+/* Editor column — must not overflow */
+.editor-col { display: flex; flex-direction: column; overflow: hidden; position: relative; background: var(--gt-bg); min-width: 0; min-height: 0; }
 
 .ide-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--gt-text-dim); gap: 0.55rem; font-family: var(--gt-mono); }
 .ide-welcome.hidden { display: none; }
@@ -374,7 +397,7 @@ body::before {
 .ide-welcome-title { font-size: 0.72rem; font-weight: 700; color: var(--gt-text-mid); }
 .ide-welcome-sub { font-size: 0.6rem; opacity: 0.45; }
 
-#monaco-container { flex: 1; min-height: 0; display: none; }
+#monaco-container { flex: 1; min-height: 0; min-width: 0; display: none; overflow: hidden; }
 #monaco-container.visible { display: block; }
 
 /* Terminal */
@@ -403,14 +426,16 @@ body::before {
 .ide-term-body {
   flex: 1; margin: 0; padding: 0.5rem 0.85rem;
   color: #39ff14; font-family: var(--gt-mono); font-size: 0.66rem;
-  overflow-y: auto; line-height: 1.7; display: none; -webkit-overflow-scrolling: touch;
+  overflow-y: auto; overflow-x: auto; line-height: 1.7; display: none;
+  -webkit-overflow-scrolling: touch; white-space: pre; word-break: normal;
+  max-width: 100%;
 }
 .ide-term-body::-webkit-scrollbar { width: 2px; }
 .ide-term-body::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.12); }
 .ide-term.open .ide-term-body { display: block; }
 
 /* Statusbar */
-.ide-status { height: 20px; display: flex; align-items: center; padding: 0 0.6rem; gap: 0.7rem; flex-shrink: 0; background: var(--gt-cyan); font-family: var(--gt-mono); transition: background 0.3s; }
+.ide-status { height: 20px; display: flex; align-items: center; padding: 0 0.6rem; gap: 0.7rem; flex-shrink: 0; background: var(--gt-cyan); font-family: var(--gt-mono); transition: background 0.3s; overflow: hidden; }
 .ide-status.exploit { background: var(--gt-red); }
 .ide-status.saved { background: var(--gt-green); }
 .sitem { font-size: 0.54rem; color: rgba(0,0,0,0.7); display: flex; align-items: center; gap: 0.22rem; white-space: nowrap; font-weight: 600; }
@@ -424,17 +449,17 @@ body::before {
 .ide-badge.saved   { background: rgba(52,211,153,0.1); color: var(--gt-green); border-color: rgba(52,211,153,0.25); }
 
 /* Fullscreen */
-.ide-fullscreen { position: fixed !important; top: 0; left: 0; right: 0; bottom: 0; z-index: 9999; border-radius: 0 !important; }
+.ide-fullscreen { position: fixed !important; top: 0; left: 0; right: 0; bottom: 0; z-index: 9999; border-radius: 0 !important; height: 100dvh !important; }
 
 /* Line highlight */
 .line-highlight { background: rgba(251,191,36,0.07) !important; }
 
 /* ══ LOG TAB ════════════════════════════════════════════════ */
-.gt-log-wrap { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: hidden; }
+.gt-log-wrap { background: var(--gt-surface); border: 1px solid var(--gt-border); border-radius: var(--gt-radius); overflow: clip; min-width: 0; max-width: 100%; }
 .gt-log-hdr { padding: 0.55rem 0.95rem; border-bottom: 1px solid var(--gt-border); display: flex; justify-content: space-between; align-items: center; }
 .gt-log-title { font-size: 0.6rem; font-weight: 700; color: var(--gt-text-mid); display: flex; align-items: center; gap: 0.4rem; font-family: var(--gt-mono); }
 .log-pip { width: 5px; height: 5px; border-radius: 50%; background: var(--gt-green); box-shadow: 0 0 5px var(--gt-green); animation: blk 1.5s infinite; }
-#log-pre { height: 520px; padding: 0.95rem; margin: 0; background: var(--gt-bg); color: #39ff14; font-family: var(--gt-mono); font-size: 0.66rem; overflow-y: auto; line-height: 1.75; -webkit-overflow-scrolling: touch; }
+#log-pre { height: 520px; padding: 0.95rem; margin: 0; background: var(--gt-bg); color: #39ff14; font-family: var(--gt-mono); font-size: 0.66rem; overflow-y: auto; overflow-x: auto; line-height: 1.75; -webkit-overflow-scrolling: touch; max-width: 100%; white-space: pre; word-break: normal; }
 #log-pre::-webkit-scrollbar { width: 3px; }
 #log-pre::-webkit-scrollbar-thumb { background: rgba(57,255,20,0.1); }
 
@@ -509,6 +534,10 @@ body::before {
 .ai-sendbtn:active { transform: scale(0.92); }
 
 /* ══ MOBILE RESPONSIVE ══════════════════════════════════════ */
+
+/* IDE body grows to fill ide-wrap height */
+.ide-body { flex: 1; }
+
 @media (max-width: 900px) {
   .gt-layout { grid-template-columns: 1fr; gap: 0; }
 
@@ -538,7 +567,12 @@ body::before {
   .gt-nav-badge { margin-left: 0; margin-top: 0.08rem; }
   .gt-main { padding-bottom: 68px; }
 
-  /* IDE mobile: hide explorer by default, slide in as drawer */
+  /* Stats */
+  .gt-stats { grid-template-columns: repeat(3,1fr); gap: 0.42rem; }
+  .gt-stat-val { font-size: 1.3rem; }
+
+  /* IDE: constrained height on mobile, explorer as drawer */
+  .ide-wrap { height: clamp(420px, 65vh, 680px); }
   .ide-body { grid-template-columns: 1fr; position: relative; }
   .ide-explorer {
     position: absolute; top: 0; left: 0; bottom: 0;
@@ -548,12 +582,22 @@ body::before {
   }
   .ide-explorer.drawer-open { transform: translateX(0); }
   .ide-expl-btn { display: flex; }
-  .tree-item { padding: 6px 7px; font-size: 0.7rem; }
-  .ide-filetab { padding: 0 12px; height: 33px; }
+  .tree-item { padding: 7px 8px; font-size: 0.7rem; }
+  .ide-filetab { padding: 0 12px; height: 35px; font-size: 0.62rem; }
   .tab-x { opacity: 0.45; }
-  .gt-stats { grid-template-columns: repeat(3,1fr); gap: 0.42rem; }
-  .gt-stat-val { font-size: 1.3rem; }
+  /* Hide secondary toolbar buttons to keep titlebar tidy */
+  .ide-hide-xs { display: none; }
+  /* Status bar: truncate long items */
+  .ide-status { overflow: hidden; }
+  .sitem:not(.ml):nth-child(n+4) { display: none; }
+
+  /* AI panel full width */
   .ai-panel { width: 100vw; }
+
+  /* Finding cards: ensure they don't overflow */
+  .gt-findings-list { padding: 0.5rem; }
+  .gt-finding { padding: 0.75rem 0.85rem; }
+  .gt-finding-val { font-size: 0.66rem; }
 }
 
 @media (max-width: 480px) {
@@ -561,6 +605,16 @@ body::before {
   .gt-header { padding: 0.7rem 0.85rem; }
   .gt-header-title { font-size: 0.88rem; }
   .gt-pipeline-grid { grid-template-columns: 1fr; }
+
+  /* IDE: shorter on very small screens */
+  .ide-wrap { height: clamp(360px, 60vh, 520px); }
+  .ide-term.open { height: 160px; }
+
+  /* Even tighter finding cards */
+  .gt-finding { padding: 0.65rem 0.75rem; }
+  .gt-finding-name { font-size: 0.74rem; }
+  .gt-finding-val { font-size: 0.62rem; }
+  .gt-chip { font-size: 0.52rem; padding: 2px 5px; }
 }
 
 /* ══ GLOBAL SCROLLBAR ═══════════════════════════════════════ */
@@ -647,7 +701,7 @@ body::before {
 
     <!-- Header -->
     <div class="gt-header">
-      <div>
+      <div style="min-width:0; flex:1;">
         <h1 class="gt-header-title">{{ target.package_name }}</h1>
         <div class="gt-header-sub" id="phase-label">{{ target.current_phase or 'Idle' }} · {{ target.current_step or 'Ready' }}</div>
       </div>
@@ -717,8 +771,8 @@ body::before {
           <div class="ide-title-mid">EMMU · Code Explorer</div>
           <div class="ide-toolbar">
             <span id="ide-badge" class="ide-badge">READ-ONLY</span>
-            <button onclick="toggleRO()" id="ro-btn" class="btn btn-ghost btn-xs">🔓</button>
-            <button onclick="saveFile()" class="btn btn-ghost btn-xs" style="color:var(--gt-green);">💾</button>
+            <button onclick="toggleRO()" id="ro-btn" class="btn btn-ghost btn-xs ide-hide-xs">🔓</button>
+            <button onclick="saveFile()" class="btn btn-ghost btn-xs ide-hide-xs" style="color:var(--gt-green);">💾</button>
             <button onclick="openAi()" class="btn btn-ai btn-xs">🤖 AI</button>
             <button onclick="runScript()" id="btn-run" class="btn btn-success btn-xs" style="display:none;">▶ Run</button>
           </div>
@@ -728,7 +782,7 @@ body::before {
         <div class="ide-tabbar" id="ide-tabbar"></div>
 
         <!-- Body -->
-        <div class="ide-body" style="height:555px;">
+        <div class="ide-body" id="ide-body">
 
           <!-- Explorer drawer -->
           <div class="ide-explorer" id="ide-explorer">
@@ -1144,6 +1198,12 @@ body::before {
     if (e.key==='Escape'&&aiOpen) closeAi();
   });
 
+  // Re-layout editor on resize / orientation change so it never overflows
+  window.addEventListener('resize', () => {
+    editor?.layout();
+    if (window.innerWidth > 900 && drawerOpen) closeMobileDrawer();
+  });
+
   // ══ AI ═══════════════════════════════════════════════════
 
   function openAi() {
@@ -1243,16 +1303,18 @@ body::before {
     el.innerHTML = filtered.map(it=>`
       <div class="gt-finding ${it.status==='CONFIRMED'?'is-confirmed':'is-info'}">
         <div class="gt-finding-hdr">
-          <span class="gt-badge ${it.status==='CONFIRMED'?'badge-confirmed':'badge-info'}">${it.status==='CONFIRMED'?'🔥 Confirmed':'ℹ Info'}</span>
-          <div class="gt-finding-actions">
-            ${it.file?`
-              <span class="gt-chip gt-chip-loc" onclick="jumpToSrc('${it.file}',${it.line})">${it.file}:${it.line}</span>
-              <span class="gt-chip gt-chip-ai" onclick="jumpAndReview('${it.file}',${it.line},${JSON.stringify(it.value)},${JSON.stringify(it.description)})">🤖 AI</span>
-            `:''}
+          <div class="gt-finding-hdr-left">
+            <div class="gt-finding-name">${it.value}</div>
           </div>
+          <span class="gt-badge ${it.status==='CONFIRMED'?'badge-confirmed':'badge-info'}">${it.status==='CONFIRMED'?'🔥 Confirmed':'ℹ Info'}</span>
         </div>
-        <div class="gt-finding-val">${it.value}</div>
-        <div class="gt-finding-desc">${it.description}</div>
+        <div class="gt-finding-val">${it.description}</div>
+        <div class="gt-finding-actions">
+          ${it.file?`
+            <span class="gt-chip gt-chip-loc" onclick="jumpToSrc('${it.file}',${it.line})">📍 ${it.file}:${it.line}</span>
+            <span class="gt-chip gt-chip-ai" onclick="jumpAndReview('${it.file}',${it.line},${JSON.stringify(it.value)},${JSON.stringify(it.description)})">🤖 Review</span>
+          `:''}
+        </div>
       </div>`).join('');
   }
 
