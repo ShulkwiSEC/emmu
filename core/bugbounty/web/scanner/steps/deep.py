@@ -305,6 +305,8 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
 
     FIX: re-fetch validation calls now reuse the already-open per-host session
     instead of creating a new ClientSession per result URL.
+    FIX: deduplicate ffuf results by URL using a set before processing,
+    avoiding redundant re-fetches, duplicate findings, and duplicate endpoints.
     """
     import tempfile
     import uuid
@@ -396,9 +398,6 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
             connector = aiohttp.TCPConnector(ssl=False, limit=20)
             timeout   = aiohttp.ClientTimeout(total=12)
 
-            # FIX: one session for the whole host: liveness + baseline + all
-            # re-fetch validation calls. Previously a new session was opened
-            # for every re-fetch inside the results loop.
             async with aiohttp.ClientSession(
                 connector=connector,
                 timeout=timeout,
@@ -461,15 +460,32 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                     with open(output) as f:
                         data = json.load(f)
 
+                    # ── Deduplicate by URL before any further processing ──────
+                    # ffuf can emit the same URL multiple times (e.g. across
+                    # retries or redirect chains). Using a dict preserves the
+                    # first-seen result record so we keep status/words metadata
+                    # while silently dropping every subsequent duplicate.
+                    seen_urls: dict[str, dict] = {}
                     for r in data.get("results", []):
-                        url    = r.get("url", "")
+                        url = r.get("url", "")
+                        if url and url not in seen_urls:
+                            seen_urls[url] = r
+
+                    skipped = len(data.get("results", [])) - len(seen_urls)
+                    if skipped:
+                        tm.append_log(
+                            ctx.target_id,
+                            f"[surgical_fuzz] deduped {skipped} duplicate URL(s) for {host}",
+                        )
+                    # ─────────────────────────────────────────────────────────
+
+                    for url, r in seen_urls.items():
                         status = r.get("status")
                         words  = r.get("words", 0)
 
-                        if not url or words < MIN_WORDS:
+                        if words < MIN_WORDS:
                             continue
 
-                        # Re-fetch using the already-open session (no new session).
                         actual_len, body_hash, body = await fetch_probe(session, url)
 
                         if is_false_positive(actual_len, body_hash, body, baseline):
