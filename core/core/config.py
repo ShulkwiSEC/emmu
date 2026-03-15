@@ -40,6 +40,17 @@ class Config:
     GROQ_MODEL = os.getenv("GROQ_MODEL", "moonshotai/kimi-k2-instruct-0905")
     GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 
+    # open ai
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL")
+    OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")
+
+    # APIFREELLM
+    APIFREE_API_KEY = os.getenv("APIFREE_API_KEY")
+    APIFREE_MODEL = os.getenv("APIFREE_MODEL")
+    APIFREE_BASE_URL = os.getenv("APIFREE_BASE_URL")
+
+
     # 3. Docker Model (Internal / Containerized)
     DOCKER_MODEL_API_BASE = os.getenv("DOCKER_MODEL_API_BASE", "http://localhost:11434/v1")
     DOCKER_MODEL = os.getenv("DOCKER_MODEL", "phi3:mini")

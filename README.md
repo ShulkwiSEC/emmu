@@ -26,17 +26,18 @@ Management is handled through a sleek **Web UI** featuring a live System Control
 
 # Demonstrations
 
-The table below previews emmu’s key demonstrations. Click the images to view the videos.
+The table below previews emmu’s key demonstrations. Click the videos to play them.
 
 | Demonstration | Preview | Description |
 |---------------|---------|-------------|
 | **Autonomous Mission Execution** | <a href="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34"><img src="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu dynamically coordinates reconnaissance agents, vulnerability scanners, and analysis modules to investigate a target.” |
-| **Challenge Solving & Writeup Generation (DiceCTF ’25)** | <a href="https://github.com/user-attachments/assets/e30e9f6d-aa7f-4d41-828f-5a27ed495452"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu solves a CTF challenge and generates a structured technical write-up.” |
-| **Writing Writeups Automatically** | <a href="https://github.com/user-attachments/assets/43db0d5b-cc89-49a3-9175-129ee6624ddb"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “After solving Dice’25 Slice, emmu automatically generates and publishes a technical report.” |
+| **Challenge Solving & Writeup Generation (DiceCTF ’25)** | <video src="https://github.com/user-attachments/assets/e30e9f6d-aa7f-4d41-828f-5a27ed495452" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | “emmu solves a CTF challenge and generates a structured technical write-up.” |
+| **Writing Writeups Automatically** | <video src="https://github.com/user-attachments/assets/43db0d5b-cc89-49a3-9175-129ee6624ddb" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | “After solving Dice’25 Slice, emmu automatically generates and publishes a technical report.” |
 | **Emmu Integration Interaction** | <a href="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459"><img src="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “emmu interacts with enabled integrations to publish reports or trigger workflows.” |
 | **Mobile Apps Bug Bounty Automation (Web IDE 🏌️)** | <a href="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612"><img src="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “Automated mobile security analysis inside the web-based IDE.” |
-| **Integrated Chatbot (Web Interface)** | <a href="https://github.com/user-attachments/assets/e6d00dc0-ee1e-42cc-a14d-0cf4a6a7bf32"><img src="https://via.placeholder.com/420x240?text=Watch+Demo" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | “Interactive chatbot interface to control missions and retrieve results.” |
-|**poc: emmu integrated to disocrd**|<img width="1917" height="1017" alt="Image" src="https://github.com/user-attachments/assets/f8509d14-9b0a-471f-aec4-1b0d87d133d8" />| “Emmu integrated to discord you could intract with emmu and automate all your tasks and ctf challanges (support upload any files for sure 🏌️) and bug bounty through discord of your chooses (see docs/DISCORD_BOT_INTEGRATION.md for more deatils about setup/run your discord bot)” 
+| **Integrated Chatbot (Web Interface)** | <video src="https://github.com/user-attachments/assets/e6d00dc0-ee1e-42cc-a14d-0cf4a6a7bf32" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | “Interactive chatbot interface to control missions and retrieve results.” |
+| **POC: Emmu Integrated to Discord** | <img width="1917" height="1017" alt="Image" src="https://github.com/user-attachments/assets/f8509d14-9b0a-471f-aec4-1b0d87d133d8" /> | “Emmu integrated to Discord — interact with emmu and automate all your tasks and CTF challenges (supports uploading any files 🏌️). See docs/DISCORD_BOT_INTEGRATION.md for setup/run instructions.” |
+| **How easily to add LLM agent to Emmu** | <video src="https://github.com/user-attachments/assets/b6ee465c-c109-4c21-ab4a-81d5bbe781c2" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | “See how easily to add a new LLM AI agent to Emmu as you wish 🏌️😋” |
 
 ---
 

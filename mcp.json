@@ -17,19 +17,15 @@
             "enabled": true
         },
         "sequential-thinking": {
-            "command": "python3",
+            "command": "npx",
             "args": [
-                "scripts/mcp_shield.py",
-                "npx",
                 "-y",
                 "@modelcontextprotocol/server-everything"
             ]
         },
         "pushover_mcp": {
-            "command": "python3",
+            "command": "npx",
             "args": [
-                "scripts/mcp_shield.py",
-                "npx",
                 "-y",
                 "pushover-mcp@latest",
                 "start",

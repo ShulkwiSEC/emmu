@@ -149,49 +149,75 @@ class AgentFactory:
                 )
             )
 
-        # 3. Docker Model (Internal Containerized Fallback)
-        if Config.DOCKER_MODEL_API_BASE:
-            docker_url = Config.DOCKER_MODEL_API_BASE
-            if docker_url.endswith("/api"):
-                docker_url = docker_url[:-4] + "/v1"
-            elif not docker_url.endswith("/v1") and not docker_url.endswith("/v1/"):
-                docker_url = docker_url.rstrip("/") + "/v1"
+        # # 3. Docker Model (Internal Containerized Fallback)
+        # if Config.DOCKER_MODEL_API_BASE:
+        #     docker_url = Config.DOCKER_MODEL_API_BASE
+        #     if docker_url.endswith("/api"):
+        #         docker_url = docker_url[:-4] + "/v1"
+        #     elif not docker_url.endswith("/v1") and not docker_url.endswith("/v1/"):
+        #         docker_url = docker_url.rstrip("/") + "/v1"
 
-            model = (
-                Config.DOCKER_MODEL
-                if Config.DOCKER_MODEL.startswith("ollama/")
-                else f"ollama/{Config.DOCKER_MODEL}"
-            )
+        #     model = (
+        #         Config.DOCKER_MODEL
+        #         if Config.DOCKER_MODEL.startswith("ollama/")
+        #         else f"ollama/{Config.DOCKER_MODEL}"
+        #     )
+        #     agents.append(
+        #         cls.create_agent(
+        #             "docker-model-agent",
+        #             model,
+        #             "ollama",
+        #             docker_url,
+        #             instructions,
+        #             mcp_servers,
+        #         )
+        #     )
+
+        # # 4. Ollama (Tertiary Local Fallback)
+        # if Config.OLLAMA_API_BASE:
+        #     ollama_url = Config.OLLAMA_API_BASE
+        #     if ollama_url.endswith("/api"):
+        #         ollama_url = ollama_url[:-4] + "/v1"
+        #     elif not ollama_url.endswith("/v1") and not ollama_url.endswith("/v1/"):
+        #         ollama_url = ollama_url.rstrip("/") + "/v1"
+
+        #     model = (
+        #         Config.OLLAMA_MODEL
+        #         if Config.OLLAMA_MODEL.startswith("ollama/")
+        #         else f"ollama/{Config.OLLAMA_MODEL}"
+        #     )
+        #     agents.append(
+        #         cls.create_agent(
+        #             "ollama-agent",
+        #             model,
+        #             "ollama",
+        #             ollama_url,
+        #             instructions,
+        #             mcp_servers,
+        #         )
+        #     )
+        # 5. OpenAI Agent (New)
+        if Config.OPENAI_API_KEY:
+            openai_model = Config.OPENAI_MODEL or "gpt-4"
             agents.append(
                 cls.create_agent(
-                    "docker-model-agent",
-                    model,
-                    "ollama",
-                    docker_url,
+                    "openai-agent",
+                    openai_model,
+                    Config.OPENAI_API_KEY,
+                    Config.OPENAI_BASE_URL or "https://api.openai.com/v1",
                     instructions,
                     mcp_servers,
                 )
             )
-
-        # 4. Ollama (Tertiary Local Fallback)
-        if Config.OLLAMA_API_BASE:
-            ollama_url = Config.OLLAMA_API_BASE
-            if ollama_url.endswith("/api"):
-                ollama_url = ollama_url[:-4] + "/v1"
-            elif not ollama_url.endswith("/v1") and not ollama_url.endswith("/v1/"):
-                ollama_url = ollama_url.rstrip("/") + "/v1"
-
-            model = (
-                Config.OLLAMA_MODEL
-                if Config.OLLAMA_MODEL.startswith("ollama/")
-                else f"ollama/{Config.OLLAMA_MODEL}"
-            )
+        # 6. ApiFreeLLM (Completely Free)
+        if Config.APIFREE_API_KEY:
+            apifree_model = Config.APIFREE_MODEL or "default"
             agents.append(
                 cls.create_agent(
-                    "ollama-agent",
-                    model,
-                    "ollama",
-                    ollama_url,
+                    "apifreellm-agent",
+                    apifree_model,
+                    Config.APIFREE_API_KEY,
+                    Config.APIFREE_BASE_URL or "https://apifreellm.com/api/v1/",
                     instructions,
                     mcp_servers,
                 )
