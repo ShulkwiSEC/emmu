@@ -222,10 +222,19 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
     """
     Fuzz for sensitive files/directories with robust false positive filtering.
 
-    FIX: re-fetch validation calls now reuse the already-open per-host session
-    instead of creating a new ClientSession per result URL.
-    FIX: deduplicate ffuf results by URL using a set before processing,
-    avoiding redundant re-fetches, duplicate findings, and duplicate endpoints.
+    UPGRADES over previous version:
+    1. Root-body fingerprinting  — fetch GET / and store its hash+size; any
+       result whose body matches the root page is guaranteed a soft-404/catch-all.
+    2. Root-size proximity check — reject results whose body size is within 5%
+       of the root page body (catches TikTok-style WAFs that serve the homepage
+       for every 403, giving dynamic but homepage-sized bodies).
+    3. Multi-sample stability    — for every surviving candidate, re-fetch it
+       twice more; if body size varies by >DYNAMIC_LEN_VARIANCE across the three
+       samples, the response is dynamic (session/timestamp injection) and is a FP.
+    4. Improved WAF/generic-403 detection — checks for status-code-only error
+       pages (small body, no meaningful content) and plain HTTP error templates.
+    5. Cross-batch finding dedup — a module-level set prevents the same path
+       being reported multiple times across sequential batches.
     """
     import tempfile
     import uuid
@@ -247,14 +256,35 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
     sem = asyncio.Semaphore(3)
 
     BASELINE_PROBES      = 3
+    STABILITY_PROBES     = 2          # extra fetches for multi-sample check
     DYNAMIC_LEN_VARIANCE = 50
     MIN_BODY_BYTES       = 100
     MIN_WORDS            = 5
+    ROOT_SIZE_TOLERANCE  = 0.05       # 5 % — reject if size ≈ root page size
     WAF_PHRASES = [
         b"access denied", b"forbidden", b"cloudflare", b"you don't have permission",
         b"request blocked", b"security policy", b"waf", b"firewall",
         b"not authorized", b"403 error",
     ]
+    # Generic error-page signals that appear in catch-all / WAF 403 bodies
+    GENERIC_ERROR_PHRASES = [
+        b"<title>403</title>",
+        b"<title>404</title>",
+        b"error 403",
+        b"error 404",
+        b"page not found",
+        b"the page you",
+        b"does not exist",
+        b"nothing to see",
+        b"no content here",
+    ]
+
+    # ── Cross-batch deduplication ─────────────────────────────────────────────
+    # Keyed by (target_id, url) so the same URL is never emitted twice even if
+    # it appears in different streaming batches within the same scan.
+    if not hasattr(ctx, "_fuzz_reported"):
+        ctx._fuzz_reported = set()
+    # ─────────────────────────────────────────────────────────────────────────
 
     async def is_live(session: aiohttp.ClientSession, base_url: str) -> bool:
         for method in ("HEAD", "GET"):
@@ -269,6 +299,7 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
         return False
 
     async def fetch_probe(session: aiohttp.ClientSession, url: str) -> tuple:
+        """Returns (length, sha256_hex, body_bytes). All zeros/empty on failure."""
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as r:
                 body = await r.read()
@@ -277,6 +308,10 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
             return 0, "", b""
 
     async def build_baseline(session: aiohttp.ClientSession, base_url: str) -> dict:
+        """
+        Probe random paths to characterise the server's 404/catch-all behaviour.
+        Also fetch GET / to fingerprint the root page — a common WAF catch-all target.
+        """
         lengths, hashes = [], set()
         for _ in range(BASELINE_PROBES):
             url = f"{base_url}/{uuid.uuid4().hex}/{uuid.uuid4().hex}"
@@ -284,33 +319,109 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
             if l > 0:
                 lengths.append(l)
                 hashes.add(h)
+
+        # Root-page fingerprint
+        root_len, root_hash, _ = await fetch_probe(session, base_url)
+        root_hashes = {root_hash} if root_hash else set()
+
         if not lengths:
-            return {"lengths": [], "hashes": set(), "mean_len": 0, "dynamic": True}
+            return {
+                "lengths": [], "hashes": set(), "mean_len": 0, "dynamic": True,
+                "root_len": root_len, "root_hashes": root_hashes,
+            }
         variance = max(lengths) - min(lengths)
         mean_len = sum(lengths) / len(lengths)
         return {
-            "lengths":  lengths,
-            "hashes":   hashes,
-            "mean_len": mean_len,
-            "dynamic":  variance > DYNAMIC_LEN_VARIANCE,
+            "lengths":    lengths,
+            "hashes":     hashes,
+            "mean_len":   mean_len,
+            "dynamic":    variance > DYNAMIC_LEN_VARIANCE,
+            "root_len":   root_len,
+            "root_hashes": root_hashes,
         }
 
-    def is_false_positive(length, body_hash, body, baseline) -> bool:
+    def _within_pct(a: int, b: int, pct: float) -> bool:
+        """True when |a-b| / max(a,b,1) <= pct."""
+        return abs(a - b) / max(a, b, 1) <= pct
+
+    async def is_false_positive(
+        session: aiohttp.ClientSession,
+        url: str,
+        length: int,
+        body_hash: str,
+        body: bytes,
+        baseline: dict,
+    ) -> tuple[bool, str]:
+        """
+        Returns (is_fp, reason).
+
+        Checks (in order — fast to slow):
+          1. Body too small to be meaningful.
+          2. Body hash matches a known 404/catch-all hash.
+          3. Body hash matches the root page (homepage served as error).
+          4. Body size within ROOT_SIZE_TOLERANCE of the root page.
+          5. Body contains generic error-page phrases.
+          6. Static baseline: size too close to catch-all mean.
+          7. Multi-sample stability: re-fetch twice; high variance → dynamic page.
+        """
         if length < MIN_BODY_BYTES:
-            return True
+            return True, "body-too-small"
+
         if body_hash in baseline["hashes"]:
-            return True
+            return True, "baseline-hash-match"
+
+        # Check 3 & 4: root-page equivalence
+        if baseline["root_hashes"] and body_hash in baseline["root_hashes"]:
+            return True, "root-page-hash-match"
+
+        root_len = baseline.get("root_len", 0)
+        if root_len > 0 and _within_pct(length, root_len, ROOT_SIZE_TOLERANCE):
+            return True, f"root-size-proximity (got {length}b, root {root_len}b)"
+
+        # Check 5: generic error phrases in body
+        lower = body.lower()
+        for phrase in GENERIC_ERROR_PHRASES:
+            if phrase in lower:
+                return True, f"generic-error-phrase ({phrase.decode()})"
+
+        # Check 6: static-baseline size proximity
         if not baseline["dynamic"] and baseline["mean_len"] > 0:
             diff = abs(length - baseline["mean_len"])
             if diff <= max(DYNAMIC_LEN_VARIANCE, baseline["mean_len"] * 0.05):
-                return True
-        return False
+                return True, "static-baseline-proximity"
+
+        # Check 7: multi-sample stability — the most expensive check, run last
+        sizes = [length]
+        for _ in range(STABILITY_PROBES):
+            extra_len, _, _ = await fetch_probe(session, url)
+            if extra_len > 0:
+                sizes.append(extra_len)
+
+        if len(sizes) >= 2:
+            size_variance = max(sizes) - min(sizes)
+            if size_variance > DYNAMIC_LEN_VARIANCE:
+                return True, (
+                    f"multi-sample-dynamic "
+                    f"(sizes={sizes}, variance={size_variance})"
+                )
+
+        return False, ""
 
     def is_waf_block(status: int, body: bytes) -> bool:
+        """
+        Extended WAF/block detection:
+        - Original: 403 + WAF phrase in body.
+        - New: any 403 whose body contains generic error signals.
+        """
         if status != 403:
             return False
         lower = body.lower()
-        return any(phrase in lower for phrase in WAF_PHRASES)
+        if any(phrase in lower for phrase in WAF_PHRASES):
+            return True
+        # A 403 that contains generic "page not found" / "error" copy is still a block
+        if any(phrase in lower for phrase in GENERIC_ERROR_PHRASES):
+            return True
+        return False
 
     async def _fuzz(host: str) -> None:
         async with sem:
@@ -336,8 +447,11 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                 baseline = await build_baseline(session, base_url)
                 tm.append_log(
                     ctx.target_id,
-                    f"[surgical_fuzz] baseline {host}: mean_len={baseline['mean_len']:.0f} "
-                    f"dynamic={baseline['dynamic']} hashes={len(baseline['hashes'])}",
+                    f"[surgical_fuzz] baseline {host}: "
+                    f"mean_len={baseline['mean_len']:.0f} "
+                    f"dynamic={baseline['dynamic']} "
+                    f"hashes={len(baseline['hashes'])} "
+                    f"root_len={baseline['root_len']}",
                 )
 
                 target = f"{base_url}/FUZZ"
@@ -379,11 +493,7 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                     with open(output) as f:
                         data = json.load(f)
 
-                    # ── Deduplicate by URL before any further processing ──────
-                    # ffuf can emit the same URL multiple times (e.g. across
-                    # retries or redirect chains). Using a dict preserves the
-                    # first-seen result record so we keep status/words metadata
-                    # while silently dropping every subsequent duplicate.
+                    # ── Deduplicate by URL ────────────────────────────────────
                     seen_urls: dict[str, dict] = {}
                     for r in data.get("results", []):
                         url = r.get("url", "")
@@ -405,10 +515,25 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                         if words < MIN_WORDS:
                             continue
 
+                        # Cross-batch dedup — skip if already reported this scan
+                        dedup_key = (ctx.target_id, url)
+                        if dedup_key in ctx._fuzz_reported:
+                            tm.append_log(
+                                ctx.target_id,
+                                f"[surgical_fuzz] already-reported {url}",
+                            )
+                            continue
+
                         actual_len, body_hash, body = await fetch_probe(session, url)
 
-                        if is_false_positive(actual_len, body_hash, body, baseline):
-                            tm.append_log(ctx.target_id, f"[surgical_fuzz] fp-filtered {url}")
+                        fp, reason = await is_false_positive(
+                            session, url, actual_len, body_hash, body, baseline
+                        )
+                        if fp:
+                            tm.append_log(
+                                ctx.target_id,
+                                f"[surgical_fuzz] fp-filtered ({reason}) {url}",
+                            )
                             continue
 
                         if is_waf_block(status, body):
@@ -416,7 +541,11 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                             continue
 
                         sev = "critical" if status == 200 else "medium" if status == 403 else "low"
-                        tm.append_log(ctx.target_id, f"[surgical_fuzz] {status} {url} ({actual_len}b) [{sev}]")
+                        tm.append_log(
+                            ctx.target_id,
+                            f"[surgical_fuzz] {status} {url} ({actual_len}b) [{sev}]",
+                        )
+                        ctx._fuzz_reported.add(dedup_key)
                         tm.add_finding(
                             ctx.target_id, sev,
                             "Sensitive File / Directory Exposed",
@@ -433,7 +562,6 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                         pass
 
     await asyncio.gather(*(_fuzz(h) for h in hosts))
-
 
 @register_step("lfi_probe")
 async def step_lfi_probe(ctx: ScanContext, batch: List[str], tm) -> None:
