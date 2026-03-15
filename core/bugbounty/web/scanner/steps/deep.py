@@ -17,13 +17,13 @@ PERFORMANCE FIXES:
 from __future__ import annotations
 
 import aiohttp
-import asyncio
 import logging
 import os
 import re
 import shlex
-import subprocess
 import sys
+import asyncio
+import aiohttp
 import json
 import math
 import time
@@ -35,6 +35,7 @@ from pathlib import Path
 
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
+from core.bugbounty.web.scanner.util import run_subprocess
 from core.core.cortex import CORTEX, Event, EventType
 from core.bugbounty.utils.dataset.api_mapping_patterns import API_MAPPER_PATTERN
 from core.bugbounty.utils.dataset.lfi_dataset import LFI_PATTERNS
@@ -86,90 +87,8 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
     return [cmd_str]
 
 
-async def _run(
-    cmd: List[str],
-    ctx: ScanContext,
-    tm,
-    timeout: int = 600,
-    step_name: str = "",
-) -> str:
-    from core.bugbounty.web.scanner.pipeline import ReconPipeline
-
-    while tm.is_paused(ctx.target_id):
-        await asyncio.sleep(2.0)
-
-    sem_cm = (
-        ReconPipeline._instance._process_sem
-        if getattr(ReconPipeline, "_instance", None)
-        else None
-    )
-
-    if tm:
-        cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
-        tm.append_log(ctx.target_id, f"[$] {cmd_str}")
-
-    async def _execute() -> str:
-        env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-        if sys.platform != "win32":
-            env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
-
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                env=env,
-                cwd=ctx.workspace,
-            )
-
-            async def _communicate_with_skip() -> tuple:
-                comm_task = asyncio.create_task(proc.communicate())
-                while not comm_task.done():
-                    await asyncio.wait([comm_task], timeout=2.0)
-                    if step_name and tm and tm.is_step_skipped(ctx.target_id, step_name):
-                        comm_task.cancel()
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                        if tm:
-                            tm.append_log(
-                                ctx.target_id,
-                                f"    [⏩] Force-terminated '{step_name}' (skipped by user)",
-                            )
-                        return b"", b""
-                if comm_task.cancelled():
-                    return b"", b""
-                return comm_task.result()
-
-            try:
-                stdout, _ = await asyncio.wait_for(_communicate_with_skip(), timeout=timeout)
-                return stdout.decode(errors="ignore") if stdout else ""
-            except asyncio.CancelledError:
-                try:
-                    proc.kill()
-                    await proc.wait()
-                except Exception:
-                    pass
-                raise
-            except asyncio.TimeoutError:
-                try:
-                    proc.kill()
-                    await proc.wait()
-                except Exception:
-                    pass
-                if tm:
-                    tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
-                return ""
-        except Exception as e:
-            if tm:
-                tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
-            return ""
-
-    if sem_cm:
-        async with sem_cm:
-            return await _execute()
-    return await _execute()
+async def _run(cmd: List[str],ctx: ScanContext,tm,timeout: int = 600,step_name: str = "",) -> str:
+    return await run_subprocess(cmd, ctx, tm, timeout, step_name, _GO_PATHS)
 
 
 async def _run_sync_in_thread(func, *args):

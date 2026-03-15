@@ -27,21 +27,38 @@ class MCPUtil:
 
     @classmethod
     async def get_all_function_tools(cls, servers: list["MCPServer"]) -> list[Tool]:
-        """Get all function tools from a list of MCP servers."""
-        tools = []
-        tool_names: set[str] = set()
-        for server in servers:
-            server_tools = await cls.get_function_tools(server)
-            server_tool_names = {tool.name for tool in server_tools}
-            if len(server_tool_names & tool_names) > 0:
-                raise UserError(
-                    f"Duplicate tool names found across MCP servers: "
-                    f"{server_tool_names & tool_names}"
-                )
-            tool_names.update(server_tool_names)
-            tools.extend(server_tools)
+        """Get all function tools from a list of MCP servers in parallel."""
+        if not servers:
+            return []
 
-        return tools
+        # Fetch tools from all servers in parallel to minimize latency
+        results = await asyncio.gather(
+            *[cls.get_function_tools(server) for server in servers],
+            return_exceptions=True
+        )
+
+        all_tools = []
+        tool_names: set[str] = set()
+
+        for i, server_tools in enumerate(results):
+            server_name = servers[i].name
+            
+            if isinstance(server_tools, Exception):
+                logger.error(f"Error fetching tools from MCP server {server_name}: {server_tools}")
+                continue
+
+            # Check for duplicate global tool names
+            server_tool_names = {tool.name for tool in server_tools}
+            duplicates = server_tool_names & tool_names
+            if duplicates:
+                logger.warning(f"Duplicate tool names found in MCP server {server_name}: {duplicates}. Skipping duplicates.")
+                # Filter out duplicates
+                server_tools = [t for t in server_tools if t.name not in tool_names]
+            
+            tool_names.update(t.name for t in server_tools)
+            all_tools.extend(server_tools)
+
+        return all_tools
 
     @classmethod
     async def get_function_tools(cls, server: "MCPServer") -> list[Tool]:

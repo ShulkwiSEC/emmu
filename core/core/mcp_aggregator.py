@@ -32,34 +32,38 @@ class MCPAggregator:
             config = json.load(f)
             servers_config = config.get("mcpServers", {})
 
+        tasks = []
         for name, params in servers_config.items():
             if params.get("enabled") is False or name == "aggregator":
                 continue
+            tasks.append(self._load_server(name, params))
 
-            logger.info(f"Aggregator connecting to: {name}")
-            server = MCPServerStdio(
-                params={
-                    "command": params["command"],
-                    "args": params.get("args", []),
-                    "env": {**os.environ, **params.get("env", {})},
-                },
-                name=name
-            )
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    async def _load_server(self, name: str, params: Dict[str, Any]):
+        logger.info(f"Aggregator connecting to: {name}")
+        server = MCPServerStdio(
+            params={
+                "command": params["command"],
+                "args": params.get("args", []),
+                "env": {**os.environ, **params.get("env", {})},
+            },
+            name=name
+        )
+        
+        try:
+            # We use a long timeout here because this is an internal process
+            await asyncio.wait_for(server.connect(), timeout=120)
+            tools = await server.list_tools()
+            self.servers[name] = server
             
-            try:
-                # We use a long timeout here because this is an internal process
-                await asyncio.wait_for(server.connect(), timeout=120)
-                tools = await server.list_tools()
-                self.servers[name] = server
-                
-                for tool in tools:
-                    # Prefix tool names to avoid collisions if necessary, 
-                    # but here we'll try direct mapping first
-                    self.tool_map[tool.name] = name
-                
-                logger.info(f"✅ Aggregated {name} ({len(tools)} tools)")
-            except Exception as e:
-                logger.error(f"❌ Failed to aggregate {name}: {e}")
+            for tool in tools:
+                self.tool_map[tool.name] = name
+            
+            logger.info(f"✅ Aggregated {name} ({len(tools)} tools)")
+        except Exception as e:
+            logger.error(f"❌ Failed to aggregate {name}: {e}")
 
     async def list_tools(self) -> List[MCPTool]:
         all_tools = []

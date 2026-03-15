@@ -44,18 +44,20 @@ def register_tools():
     
     logger.info(f"Inspecting module '{t.__name__}' for tools...")
 
-    for name, obj in inspect.getmembers(t):
-        obj_module = getattr(obj, '__module__', 'N/A')
-        logger.info(f"Checking: {name} | obj.__module__: {obj_module}")
+    # Define the tool classes we want to register
+    from cai.sdk.agents.tool import FunctionTool
 
-        # This is the key fix: only register members that were *defined* in the tools module.
-        # This prevents us from trying to register imported modules like 'os' or 'json'.
-        if not obj_module == t.__name__:
+    for name, obj in inspect.getmembers(t):
+        # Tools are either decorated with @function_tool (FunctionTool instances)
+        # or they are plain functions (which we might want to register too)
+        is_cai_tool = isinstance(obj, FunctionTool)
+        is_local_func = inspect.isfunction(obj) and getattr(obj, '__module__', '') == t.__name__
+
+        if not (is_cai_tool or is_local_func):
             continue
 
-        # The object is a decorated tool function. Ensure it's callable.
-        if not callable(obj):
-            logger.warning(f"Skipping {name}: not callable.")
+        # Skip private/internal members
+        if name.startswith('_'):
             continue
 
         try:

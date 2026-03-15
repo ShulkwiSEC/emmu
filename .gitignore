@@ -8,6 +8,7 @@ emmu_logs/
 ut/
 output/
 last_chat_id.txt
+mcp.json
 
 # GEMINI-CLI REPO COWORKER
 # gemini-cli settings

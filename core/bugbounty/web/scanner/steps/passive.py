@@ -16,13 +16,15 @@ from __future__ import annotations
 
 import logging
 from typing import Awaitable, Callable, List
+import sys
 import aiohttp
-from core.core.config import Config
-from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
+import asyncio
 import os
 import shlex
-import sys
-import asyncio
+
+from core.core.config import Config
+from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
+from core.bugbounty.web.scanner.util import run_subprocess
 
 logger = logging.getLogger(__name__)
 
@@ -97,88 +99,23 @@ def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
 
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
-    """Helper to run subprocess and handle logging/errors with forceful cancellation support."""
-    from core.bugbounty.web.scanner.pipeline import ReconPipeline
-    import sys
-
+    """Wrapped runner using the centralized robust implementation."""
     try:
         caller_name = sys._getframe(1).f_code.co_name
-        step_name   = caller_name.replace("step_", "").replace("batch_", "")
+        step_name = caller_name.replace("step_", "").replace("batch_", "")
     except Exception:
         step_name = None
 
-    while tm.is_paused(ctx.target_id):
-        await asyncio.sleep(2.0)
-
-    sem_cm = ReconPipeline._instance._process_sem if getattr(ReconPipeline, "_instance", None) else None
-
-    if tm:
-        cmd_str = " ".join(shlex.quote(str(p)) for p in cmd)
-        tm.append_log(ctx.target_id, f"[$] {cmd_str}")
-
     _GO_PATHS = Config.GO_BIN_PATH
-
-    async def _execute():
-        env = {**os.environ, "TERM": "dumb", "NO_COLOR": "1"}
-        if sys.platform != "win32":
-            env["PATH"] = f"{env.get('PATH', '')}:{_GO_PATHS}"
-
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                env=env,
-                cwd=ctx.workspace,
-            )
-            try:
-                async def communicate_with_skip_check():
-                    comm_task = asyncio.create_task(proc.communicate())
-                    while not comm_task.done():
-                        await asyncio.wait([comm_task], timeout=2.0)
-                        if step_name and tm and tm.is_step_skipped(ctx.target_id, step_name):
-                            comm_task.cancel()
-                            try:
-                                proc.kill()
-                            except Exception:
-                                pass
-                            if tm:
-                                tm.append_log(
-                                    ctx.target_id,
-                                    f"    [⏩] Force terminated '{step_name}' process (Skipped by user)",
-                                )
-                            return b"", b""
-                    if comm_task.cancelled():
-                        return b"", b""
-                    return comm_task.result()
-
-                stdout, _ = await asyncio.wait_for(communicate_with_skip_check(), timeout=timeout)
-                return stdout.decode(errors="ignore") if stdout else ""
-            except asyncio.CancelledError:
-                try:
-                    proc.kill()
-                    await proc.wait()
-                except Exception:
-                    pass
-                raise
-            except asyncio.TimeoutError:
-                try:
-                    proc.kill()
-                    await proc.wait()
-                except Exception:
-                    pass
-                if tm:
-                    tm.append_log(ctx.target_id, f"    [!] Timeout running {cmd[0]}")
-                return ""
-        except Exception as e:
-            if tm:
-                tm.append_log(ctx.target_id, f"    [!] Subprocess error: {e}")
-            return ""
-
-    if sem_cm:
-        async with sem_cm:
-            return await _execute()
-    return await _execute()
+    return await run_subprocess(
+        cmd=cmd,
+        target_id=ctx.target_id,
+        workspace=ctx.workspace,
+        tm=tm,
+        step_name=step_name,
+        timeout=timeout,
+        go_paths=_GO_PATHS
+    )
 
 
 # ── Steps ─────────────────────────────────────────────────────────────────────

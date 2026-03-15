@@ -39,27 +39,39 @@ class EmmuManager:
         logger.info(f"✨ Background MCP loading complete. Total active: {len(self.mcp_servers)}")
 
     async def _load_mcp_servers(self):
-        mcp_config_path = "mcp.json"
+        # Use absolute path for mcp.json relative to project root (2 levels up from manager.py)
+        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        mcp_config_path = os.path.join(project_root, "mcp.json")
+        
         if not os.path.exists(mcp_config_path):
-            logger.warning("⚠️ mcp.json not found.")
+            logger.warning(f"⚠️ mcp.json not found at {mcp_config_path}")
             return
 
         try:
             with open(mcp_config_path, "r") as f:
-                content = f.read().strip()
-                if not content:
-                    return
-                config = json.loads(content)
-                servers_config = config.get("mcpServers", {})
+                config = json.load(f)
+            
+            servers_config = config.get("mcpServers", {})
+            if not servers_config:
+                logger.warning("Empty mcpServers in mcp.json")
+                return
 
-                # Load servers sequentially to prevent resource contention (npx stampede)
-                for name, params in servers_config.items():
+            semaphore = asyncio.Semaphore(Config.get("MCP_LOAD_CONCURRENCY", 4))
+            
+            async def _load_with_sem(name, params):
+                async with semaphore:
                     try:
                         await self._load_single_mcp_server(name, params)
-                        # Small pause to let the OS settle between process spawns
-                        await asyncio.sleep(1.5)
                     except Exception as e:
-                        logger.error(f"❌ Failed to load MCP server {name}: {e}")
+                        logger.error(f"❌ Failed to parallel load {name}: {e}")
+
+            tasks = [
+                _load_with_sem(name, params) 
+                for name, params in servers_config.items()
+            ]
+            
+            await asyncio.gather(*tasks)
+            
         except Exception as e:
             logger.error(f"❌ Error loading mcp.json: {e}")
 

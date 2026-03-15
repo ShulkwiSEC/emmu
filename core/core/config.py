@@ -15,6 +15,8 @@ class Config:
     # Server configuration
     LISTEN_PORT = int(os.getenv("LISTEN_PORT", 8765))
     DEBUG_LLM = os.getenv("CAI_DEBUG_LLM", "true").lower() == "true"
+    MCP_LOAD_CONCURRENCY = int(os.getenv("EMMU_MCP_CONCURRENCY", "4"))
+
 
     # Workspace Centralization
     MAIN_WORKSPACE = os.getenv(
@@ -135,6 +137,11 @@ class Config:
             return model, "ollama", ollama_url
         else:
             return "openrouter/auto", "no-key", "https://openrouter.ai/api/v1"
+
+    @classmethod
+    def get(cls, key, default=None):
+        return getattr(cls, key, default)
+
 
     # Instructions
     INSTRUCTIONS = os.getenv(

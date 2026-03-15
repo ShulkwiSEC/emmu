@@ -216,12 +216,21 @@
     backdrop-filter: blur(16px);
     flex-wrap: wrap;
   }
+
+  /* ── Search wrapper (new) ────────────────────────────── */
+  .search-wrap {
+    flex: 1;
+    min-width: 120px;
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
   .search-input {
-    flex: 1; min-width: 120px;
+    width: 100%;
     background: rgba(255,255,255,0.04);
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 0.38rem 0.8rem;
+    padding: 0.38rem 2.4rem 0.38rem 0.8rem; /* right padding for the toggle */
     color: white; font-size: 0.76rem;
     font-family: 'Syne', sans-serif;
     outline: none; transition: all 0.15s;
@@ -229,6 +238,83 @@
   }
   .search-input::placeholder { color: var(--text-secondary); }
   .search-input:focus { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.04); box-shadow: none; }
+  /* regex-active state */
+  .search-input.rx-active { border-color: rgba(139,92,246,0.5); background: rgba(139,92,246,0.04); padding-left: 2.2rem; }
+  .search-input.rx-error  { border-color: rgba(239,68,68,0.5);  background: rgba(239,68,68,0.04); }
+
+  /* leading "/" glyph when regex is active */
+  .search-wrap .rx-prefix {
+    position: absolute;
+    left: 0.6rem;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    color: #a78bfa;
+    pointer-events: none;
+    display: none;
+    user-select: none;
+  }
+  .search-wrap.rx-on .rx-prefix { display: block; }
+
+  /* regex toggle button */
+  .rx-toggle {
+    position: absolute;
+    right: 0.45rem;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.58rem;
+    font-weight: 800;
+    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    transition: all 0.15s;
+    line-height: 1;
+    user-select: none;
+  }
+  .rx-toggle:hover { color: #a78bfa; background: rgba(139,92,246,0.1); }
+  .rx-toggle.rx-on { color: #a78bfa; background: rgba(139,92,246,0.12); border: 1px solid rgba(139,92,246,0.25); }
+
+  /* error tooltip */
+  .rx-err-tip {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0; right: 0;
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.25);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.58rem;
+    color: #f87171;
+    z-index: 20;
+    display: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .search-wrap.rx-err .rx-err-tip { display: block; }
+
+  /* flags dropdown */
+  .rx-flags-select {
+    background: rgba(139,92,246,0.08);
+    border: 1px solid rgba(139,92,246,0.2);
+    border-radius: 6px;
+    padding: 0.3rem 0.45rem;
+    color: #a78bfa;
+    font-size: 0.6rem;
+    font-family: 'Space Mono', monospace;
+    outline: none;
+    cursor: pointer;
+    flex-shrink: 0;
+    margin: 0;
+    display: none;
+    transition: all 0.15s;
+  }
+  .rx-flags-select option { background: #111116; }
+  .rx-flags-select.rx-visible { display: block; }
+
   .sort-select {
     background: rgba(255,255,255,0.04); border: 1px solid var(--border);
     border-radius: 8px; padding: 0.38rem 0.7rem;
@@ -460,126 +546,53 @@
 
   /* ── Responsive ──────────────────────────────────────── */
   @media (max-width: 900px) {
-    /* Sidebar becomes fixed bottom nav bar */
-    .emmu-layout {
-      grid-template-columns: 1fr;
-      gap: 0.75rem;
-    }
+    .emmu-layout { grid-template-columns: 1fr; gap: 0.75rem; }
     .emmu-sidebar {
       position: fixed;
       bottom: 0; left: 0; right: 0; top: auto;
-      max-height: none;
-      flex-direction: row;
-      overflow-x: auto;
-      overflow-y: hidden;
-      z-index: 500;
-      background: var(--bg-secondary, #0a0a0d);
-      border-top: 1px solid var(--border);
-      border-radius: 0;
-      gap: 0;
-      padding: 0;
-      scrollbar-width: none;
+      max-height: none; flex-direction: row;
+      overflow-x: auto; overflow-y: hidden;
+      z-index: 500; background: var(--bg-secondary, #0a0a0d);
+      border-top: 1px solid var(--border); border-radius: 0;
+      gap: 0; padding: 0; scrollbar-width: none;
     }
     .emmu-sidebar::-webkit-scrollbar { display: none; }
-
-    /* Hide the Live Activity mini-log panel on mobile */
     .emmu-sidebar .sidebar-section:last-child { display: none; }
-
-    /* Nav section becomes horizontal strip */
     .emmu-sidebar .sidebar-section:first-child {
-      display: flex;
-      flex-direction: row;
-      width: 100%;
-      background: transparent;
-      border: none;
-      border-radius: 0;
-      padding: 0 0.25rem;
+      display: flex; flex-direction: row; width: 100%;
+      background: transparent; border: none; border-radius: 0; padding: 0 0.25rem;
     }
     .sidebar-label { display: none; }
-
     .sidebar-label .nav-link {
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      padding: 0.5rem 0.6rem;
-      border-left: none;
-      border-bottom: 2px solid transparent;
-      border-radius: 0;
-      min-width: 56px;
-      font-size: 0.55rem;
-      white-space: nowrap;
-      flex-shrink: 0;
-      width: 50%;
+      flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; padding: 0.5rem 0.6rem; border-left: none;
+      border-bottom: 2px solid transparent; border-radius: 0;
+      min-width: 56px; font-size: 0.55rem; white-space: nowrap; flex-shrink: 0; width: 50%;
     }
     .nav-link:hover { background: rgba(255,255,255,0.04); }
-    .nav-link.active {
-      background: rgba(59,130,246,0.05);
-      color: var(--primary-color);
-      border-left: none;
-      border-bottom-color: var(--primary-color);
-    }
+    .nav-link.active { background: rgba(59,130,246,0.05); color: var(--primary-color); border-left: none; border-bottom-color: var(--primary-color); }
     .nav-icon { font-size: 1rem; width: auto; }
-    .nav-badge {
-      position: absolute;
-      top: 4px; right: 4px;
-      font-size: 0.45rem;
-      padding: 1px 4px;
-      min-width: 14px;
-    }
-    /* Make each nav-link relatively positioned for the badge */
+    .nav-badge { position: absolute; top: 4px; right: 4px; font-size: 0.45rem; padding: 1px 4px; min-width: 14px; }
     .nav-link { position: relative; }
-
-    /* Main content: add bottom padding for nav bar */
     .emmu-main { padding-bottom: 72px; }
-
-    /* Header: stack on mobile */
-    .emmu-header {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.75rem;
-      padding: 0.9rem 1rem;
-    }
+    .emmu-header { flex-direction: column; align-items: flex-start; gap: 0.75rem; padding: 0.9rem 1rem; }
     .header-actions { width: 100%; flex-wrap: wrap; }
     .header-actions .btn { flex: 1; justify-content: center; min-width: 0; }
-
-    /* Stats: 3 columns */
     .stats-row { grid-template-columns: repeat(3, 1fr); }
-
-    /* Pipeline grid: single column */
     .pipeline-grid { grid-template-columns: 1fr; }
-
-    /* Infra table: hide less important columns */
-    .infra-table th:nth-child(4),
-    .infra-table td:nth-child(4),
-    .infra-table th:nth-child(6),
-    .infra-table td:nth-child(6) { display: none; }
-
-    /* Pane toolbar: wrap */
+    .infra-table th:nth-child(4), .infra-table td:nth-child(4),
+    .infra-table th:nth-child(6), .infra-table td:nth-child(6) { display: none; }
     .pane-toolbar { flex-wrap: wrap; }
-    .search-input { min-width: 0; width: 100%; flex: none; }
+    .search-wrap { min-width: 0; width: 100%; flex: none; }
   }
-
   @media (max-width: 480px) {
-    /* Stats: 2 columns */
     .stats-row { grid-template-columns: repeat(2, 1fr); }
-
-    /* Hide least-used stat on very small screens */
     .stats-row .stat-card:last-child { display: none; }
-
-    /* Header actions: wrap tightly */
     .header-actions .btn-sm { flex: none; }
-
-    /* Findings: simplify */
     .finding-meta { display: none; }
     .finding-desc { font-size: 0.7rem; }
-
-    /* Log terminal: shorter */
     #log-pre { height: 380px; }
-
-    /* Infra table: hide more columns */
-    .infra-table th:nth-child(5),
-    .infra-table td:nth-child(5) { display: none; }
+    .infra-table th:nth-child(5), .infra-table td:nth-child(5) { display: none; }
   }
 </style>
 
@@ -721,7 +734,18 @@
     <!-- Findings -->
     <div id="tab-findings" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Search findings…" class="search-input" data-pane="findings" oninput="updatePane('findings')">
+        <div class="search-wrap" id="sw-findings">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search findings… (or /regex/flags)" class="search-input" data-pane="findings" oninput="updatePane('findings')">
+          <button class="rx-toggle" data-pane="findings" onclick="toggleRx('findings')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-findings"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-findings" data-pane="findings" onchange="updatePane('findings')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+          <option value="s">s (dotAll)</option>
+        </select>
         <select class="sort-select" data-pane="findings" onchange="updatePane('findings')">
           <option value="severity">Severity</option>
           <option value="newest">Newest</option>
@@ -735,7 +759,17 @@
     <!-- Infrastructure -->
     <div id="tab-infrastructure" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Filter subdomains… (use -word to exclude tech)" class="search-input" data-pane="infrastructure" oninput="updatePane('infrastructure')">
+        <div class="search-wrap" id="sw-infrastructure">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Filter subdomains… (use -word to exclude tech, or /regex/)" class="search-input" data-pane="infrastructure" oninput="updatePane('infrastructure')">
+          <button class="rx-toggle" data-pane="infrastructure" onclick="toggleRx('infrastructure')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-infrastructure"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-infrastructure" data-pane="infrastructure" onchange="updatePane('infrastructure')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+        </select>
         <select class="sort-select" data-pane="infrastructure" onchange="updatePane('infrastructure')">
           <option value="value">A–Z</option>
           <option value="newest">Newest</option>
@@ -755,7 +789,17 @@
     <!-- Endpoints -->
     <div id="tab-endpoints" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Filter endpoints…" class="search-input" data-pane="endpoints" oninput="updatePane('endpoints')">
+        <div class="search-wrap" id="sw-endpoints">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Filter endpoints… (or /regex/)" class="search-input" data-pane="endpoints" oninput="updatePane('endpoints')">
+          <button class="rx-toggle" data-pane="endpoints" onclick="toggleRx('endpoints')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-endpoints"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-endpoints" data-pane="endpoints" onchange="updatePane('endpoints')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+        </select>
         <select class="sort-select" data-pane="endpoints" onchange="updatePane('endpoints')">
           <option value="value">A–Z</option><option value="newest">Newest</option>
         </select>
@@ -767,7 +811,17 @@
     <!-- Parameters -->
     <div id="tab-parameters" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Filter parameters…" class="search-input" data-pane="parameters" oninput="updatePane('parameters')">
+        <div class="search-wrap" id="sw-parameters">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Filter parameters… (or /regex/)" class="search-input" data-pane="parameters" oninput="updatePane('parameters')">
+          <button class="rx-toggle" data-pane="parameters" onclick="toggleRx('parameters')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-parameters"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-parameters" data-pane="parameters" onchange="updatePane('parameters')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+        </select>
       </div>
       <div class="glass-card" style="margin-top:0.65rem;"><div id="list-parameters"></div></div>
       <div id="pager-parameters" class="pagination"></div>
@@ -776,7 +830,17 @@
     <!-- Secrets -->
     <div id="tab-secrets" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Search secrets…" class="search-input" data-pane="secrets" oninput="updatePane('secrets')">
+        <div class="search-wrap" id="sw-secrets">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search secrets… (or /regex/)" class="search-input" data-pane="secrets" oninput="updatePane('secrets')">
+          <button class="rx-toggle" data-pane="secrets" onclick="toggleRx('secrets')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-secrets"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-secrets" data-pane="secrets" onchange="updatePane('secrets')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+        </select>
       </div>
       <div id="list-secrets" style="margin-top:0.65rem;"></div>
       <div id="pager-secrets" class="pagination"></div>
@@ -785,7 +849,16 @@
     <!-- JS Assets -->
     <div id="tab-js_assets" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Search JS libraries…" class="search-input" data-pane="js_assets" oninput="updatePane('js_assets')">
+        <div class="search-wrap" id="sw-js_assets">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search JS libraries… (or /regex/)" class="search-input" data-pane="js_assets" oninput="updatePane('js_assets')">
+          <button class="rx-toggle" data-pane="js_assets" onclick="toggleRx('js_assets')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-js_assets"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-js_assets" data-pane="js_assets" onchange="updatePane('js_assets')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+        </select>
       </div>
       <div class="glass-card" style="margin-top:0.65rem;"><div id="list-js_assets"></div></div>
       <div id="pager-js_assets" class="pagination"></div>
@@ -794,7 +867,16 @@
     <!-- JS Scan -->
     <div id="tab-js_scan" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Search JS findings…" class="search-input" data-pane="js_scan" oninput="updatePane('js_scan')">
+        <div class="search-wrap" id="sw-js_scan">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search JS findings… (or /regex/)" class="search-input" data-pane="js_scan" oninput="updatePane('js_scan')">
+          <button class="rx-toggle" data-pane="js_scan" onclick="toggleRx('js_scan')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-js_scan"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-js_scan" data-pane="js_scan" onchange="updatePane('js_scan')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+        </select>
       </div>
       <div id="list-js_scan" style="margin-top:0.65rem;"></div>
       <div id="pager-js_scan" class="pagination"></div>
@@ -803,7 +885,16 @@
     <!-- Shodan Intel -->
     <div id="tab-shodan_intel" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Filter shodan results…" class="search-input" data-pane="shodan_intel" oninput="updatePane('shodan_intel')">
+        <div class="search-wrap" id="sw-shodan_intel">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Filter shodan results… (or /regex/)" class="search-input" data-pane="shodan_intel" oninput="updatePane('shodan_intel')">
+          <button class="rx-toggle" data-pane="shodan_intel" onclick="toggleRx('shodan_intel')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-shodan_intel"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-shodan_intel" data-pane="shodan_intel" onchange="updatePane('shodan_intel')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+        </select>
         <select class="sort-select" data-pane="shodan_intel" onchange="updatePane('shodan_intel')">
           <option value="severity">Severity</option><option value="newest">Newest</option>
         </select>
@@ -815,7 +906,16 @@
     <!-- API Mapper -->
     <div id="tab-api_mapping" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Filter API routes…" class="search-input" data-pane="api_mapping" oninput="updatePane('api_mapping')">
+        <div class="search-wrap" id="sw-api_mapping">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Filter API routes… (or /regex/)" class="search-input" data-pane="api_mapping" oninput="updatePane('api_mapping')">
+          <button class="rx-toggle" data-pane="api_mapping" onclick="toggleRx('api_mapping')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-api_mapping"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-api_mapping" data-pane="api_mapping" onchange="updatePane('api_mapping')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+        </select>
         <select class="sort-select" data-pane="api_mapping" onchange="updatePane('api_mapping')">
           <option value="value">A–Z</option><option value="newest">Newest</option>
         </select>
@@ -831,7 +931,16 @@
     <!-- Hunter Insights -->
     <div id="tab-hunter_insights" class="tab-pane" style="display:none;">
       <div class="pane-toolbar">
-        <input type="text" placeholder="Search hunter reasoning…" class="search-input" data-pane="hunter_insights" oninput="updatePane('hunter_insights')">
+        <div class="search-wrap" id="sw-hunter_insights">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search hunter reasoning… (or /regex/)" class="search-input" data-pane="hunter_insights" oninput="updatePane('hunter_insights')">
+          <button class="rx-toggle" data-pane="hunter_insights" onclick="toggleRx('hunter_insights')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-hunter_insights"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-hunter_insights" data-pane="hunter_insights" onchange="updatePane('hunter_insights')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+        </select>
       </div>
       <div id="list-hunter_insights" style="margin-top:0.65rem;"></div>
       <div id="pager-hunter_insights" class="pagination"></div>
@@ -865,6 +974,94 @@
 
   const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights','logs'];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights'];
+
+  // ── Regex state per pane ──────────────────────────────
+  // rxMode[id] = { on: bool }
+  // Regex can be activated two ways:
+  //   1. Click the ".*" toggle button → explicit mode
+  //   2. Type /pattern/flags in the input → auto-detected inline syntax
+  const rxMode = {};
+
+  function toggleRx(id) {
+    if (!rxMode[id]) rxMode[id] = { on: false };
+    rxMode[id].on = !rxMode[id].on;
+    applyRxUI(id);
+    updatePane(id);
+  }
+
+  function applyRxUI(id) {
+    const on = rxMode[id]?.on;
+    const wrap = document.getElementById('sw-' + id);
+    const btn  = document.querySelector(`.rx-toggle[data-pane="${id}"]`);
+    const flagsSel = document.getElementById('rx-flags-' + id);
+    if (wrap)    wrap.classList.toggle('rx-on', on);
+    if (btn)     btn.classList.toggle('rx-on', on);
+    if (flagsSel) flagsSel.classList.toggle('rx-visible', on);
+    // update placeholder
+    const inp = document.querySelector(`.search-input[data-pane="${id}"]`);
+    if (inp) inp.classList.toggle('rx-active', on);
+  }
+
+  /**
+   * Build a matcher function for the given pane.
+   * Returns { match: fn(str) -> bool, error: string|null }
+   *
+   * Priority:
+   *  1. If input looks like /pattern/flags  → always parse as regex (ignore mode toggle)
+   *  2. If rxMode[id].on                    → treat raw input as regex pattern, flags from dropdown
+   *  3. Otherwise                           → plain substring (lowercased)
+   */
+  function buildMatcher(id) {
+    const inp = document.querySelector(`.search-input[data-pane="${id}"]`);
+    const raw = inp ? inp.value : '';
+    const errEl = document.getElementById('rx-err-' + id);
+    const wrap  = document.getElementById('sw-' + id);
+
+    const clearErr = () => {
+      if (errEl) errEl.textContent = '';
+      if (wrap)  wrap.classList.remove('rx-err');
+      if (inp)   inp.classList.remove('rx-error');
+    };
+    const setErr = (msg) => {
+      if (errEl) errEl.textContent = '⚠ ' + msg;
+      if (wrap)  wrap.classList.add('rx-err');
+      if (inp)   inp.classList.add('rx-error');
+    };
+
+    // Auto-detect /pattern/flags syntax
+    const slashMatch = raw.match(/^\/(.*)\/([gimsuy]*)$/);
+    if (slashMatch) {
+      clearErr();
+      try {
+        const re = new RegExp(slashMatch[1], slashMatch[2] || 'i');
+        return { match: s => re.test(s), error: null, isRegex: true };
+      } catch(e) {
+        setErr(e.message);
+        return { match: () => false, error: e.message, isRegex: true };
+      }
+    }
+
+    // Explicit regex mode via toggle button
+    if (rxMode[id]?.on) {
+      if (!raw.trim()) { clearErr(); return { match: () => true, error: null, isRegex: true }; }
+      const flagsSel = document.getElementById('rx-flags-' + id);
+      const flags = flagsSel ? flagsSel.value : 'i';
+      try {
+        const re = new RegExp(raw, flags);
+        clearErr();
+        return { match: s => re.test(s), error: null, isRegex: true };
+      } catch(e) {
+        setErr(e.message);
+        return { match: () => false, error: e.message, isRegex: true };
+      }
+    }
+
+    // Plain text
+    clearErr();
+    const q = raw.toLowerCase();
+    if (!q.trim()) return { match: () => true, error: null, isRegex: false };
+    return { match: s => s.includes(q), error: null, isRegex: false, raw: q };
+  }
 
   // ── Tab switching ─────────────────────────────────────
   function switchTab(name) {
@@ -959,22 +1156,37 @@
     else if (id==='api_mapping')     { Object.entries(window.all_api_routes||{}).forEach(([src,routes])=>routes.forEach(r=>items.push({source:src,route:r,value:r}))); }
     else if (id==='hunter_insights') items=window.all_hunter_logs ||[];
 
-    const q=st.filter;
-    let filtered=items.filter(it=>{
-      const txt=(it.value||it.name||it.route||(typeof it==='string'?it:'')).toLowerCase();
-      const desc=(it.description||'').toLowerCase();
-      const src=(it.source||'').toLowerCase();
-      if (!q.trim()) return true;
-      if (id==='infrastructure') {
-        const sub=(it.domain||it.value||'').toLowerCase();
-        const info=(window.subdomain_info||{})[sub]||{techs:[],ips:[]};
-        const techs=info.techs.map(t=>t.toLowerCase());
-        return q.split(' ').filter(s=>s).every(term=>{
-          if (term.startsWith('-')) return !techs.some(t=>t.includes(term.slice(1)));
-          return techs.some(t=>t.includes(term))||txt.includes(term)||desc.includes(term);
-        });
+    // Build regex/plain matcher
+    const matcher = buildMatcher(id);
+
+    let filtered = items.filter(it => {
+      const txt   = (it.value||it.name||it.route||(typeof it==='string'?it:'')).toLowerCase();
+      const desc  = (it.description||'').toLowerCase();
+      const src   = (it.source||'').toLowerCase();
+
+      if (id === 'infrastructure') {
+        const sub  = (it.domain||it.value||'').toLowerCase();
+        const info = (window.subdomain_info||{})[sub]||{techs:[],ips:[]};
+        const techs = info.techs.map(t=>t.toLowerCase());
+        const rawQ  = document.querySelector(`.search-input[data-pane="${id}"]`)?.value || '';
+
+        // When NOT in regex mode and NOT a /regex/ pattern, keep the -word exclusion logic
+        if (!matcher.isRegex && !rawQ.match(/^\/.+\/[gimsuy]*$/)) {
+          const q = rawQ.toLowerCase();
+          if (!q.trim()) return true;
+          return q.split(' ').filter(s=>s).every(term => {
+            if (term.startsWith('-')) return !techs.some(t=>t.includes(term.slice(1)));
+            return techs.some(t=>t.includes(term)) || txt.includes(term) || desc.includes(term);
+          });
+        }
+        // Regex mode: test against full searchable string
+        const combined = [sub, ...techs, ...info.ips].join(' ');
+        return matcher.match(combined) || matcher.match(txt) || matcher.match(desc);
       }
-      return txt.includes(q)||desc.includes(q)||src.includes(q);
+
+      // For all other panes: combine searchable fields and test
+      const combined = [txt, desc, src].filter(Boolean).join(' ');
+      return matcher.match(combined);
     });
 
     filtered.sort((a,b)=>{
@@ -993,11 +1205,11 @@
     if (id==='infrastructure') {
       const tb=document.getElementById('list-infrastructure');
       if (!tb) return;
-      tb.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):`<tr><td colspan="6">${emptyHtml(id,q)}</td></tr>`;
+      tb.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):`<tr><td colspan="6">${emptyHtml(id, matcher.error ? 'Invalid regex' : paneState[id].filter)}</td></tr>`;
     } else {
       const el=document.getElementById('list-'+id);
       if (!el) return;
-      el.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):emptyHtml(id,q);
+      el.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):emptyHtml(id, matcher.error ? 'Invalid regex' : paneState[id].filter);
     }
 
     const pager=document.getElementById('pager-'+id);
@@ -1011,7 +1223,7 @@
 
   function emptyHtml(id,q){
     const ico={findings:'🎯',infrastructure:'🌐',endpoints:'🔗',parameters:'📋',secrets:'🔑',js_assets:'📦',js_scan:'🧪',api_mapping:'🗺️',hunter_insights:'🧠',shodan_intel:'📡'}[id]||'🔍';
-    return `<div class="empty-state"><div class="empty-icon">${ico}</div><div class="empty-title">${q?'No results match your search':'Nothing here yet'}</div><div class="empty-sub">${q?'Try a different keyword':'Run the scan to populate this view'}</div></div>`;
+    return `<div class="empty-state"><div class="empty-icon">${ico}</div><div class="empty-title">${q?'No results match your search':'Nothing here yet'}</div><div class="empty-sub">${q?'Try a different keyword or pattern':'Run the scan to populate this view'}</div></div>`;
   }
 
   // ── Renderers ─────────────────────────────────────────

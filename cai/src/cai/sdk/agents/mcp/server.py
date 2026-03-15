@@ -236,7 +236,7 @@ class MCPServerStdio(_MCPServerWithClientSession):
     def __init__(
         self,
         params: MCPServerStdioParams,
-        cache_tools_list: bool = False,
+        cache_tools_list: bool = True,
         name: str | None = None,
     ):
         """Create a new MCP server based on the stdio transport.
@@ -310,7 +310,7 @@ class MCPServerSse(_MCPServerWithClientSession):
     def __init__(
         self,
         params: MCPServerSseParams,
-        cache_tools_list: bool = False,
+        cache_tools_list: bool = True,
         name: str | None = None,
     ):
         """Create a new MCP server based on the HTTP with SSE transport.

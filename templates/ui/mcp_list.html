@@ -42,13 +42,13 @@
             {% endif %}
 
             {% if tools_by_server[name] %}
-            <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.05);">
+            <div style="max-width: 300px;overflow-y: auto; scrollbar-width: thin; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.05);">
                 <h4 style="font-size: 0.8rem; text-transform: uppercase; color: var(--text-primary); margin-bottom: 0.5rem;">Tools:</h4>
-                <ul style="list-style: none; padding: 0; margin: 0;">
+                <ul style="list-style: none; padding: 0; margin: 0; display: flex; overflow-x: auto; gap: 1rem; scrollbar-width: thin;">
                     {% for tool in tools_by_server[name] %}
-                        <li style="margin-bottom: 0.4rem; font-size: 0.8rem; display: flex; align-items: flex-start;">
-                            <span style="font-weight: 600; color: #60a5fa; margin-right: 0.5rem; white-space: nowrap;">{{ tool.name }}:</span>
-                            <span style="flex: 1; color: var(--text-secondary);">{{ tool.description | truncate(80, true) }}</span>
+                        <li style="margin-bottom: 0.4rem; font-size: 0.8rem; display: flex; align-items: flex-start; flex-shrink: 0; white-space: nowrap;">
+                            <span style="font-weight: 600; color: #60a5fa; margin-right: 0.5rem;">{{ tool.name }}:</span>
+                            <span style="color: var(--text-secondary);">{{ tool.description}}</span>
                         </li>
                     {% endfor %}
                 </ul>
