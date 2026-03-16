@@ -879,12 +879,18 @@ details[open] .wt-chevron { transform: rotate(180deg); }
       } catch (_) {}
     }
 
-    const sid = id => document.getElementById(id);
-    ({ 'stat-total-scanning': scanningCount, 'stat-total-subs': totalSubs,
-       'stat-total-endpoints': totalEndp, 'stat-total-params': totalParams,
-       'stat-total-findings': totalFind, 'stat-total-secrets': totalSecrets,
-       'stat-total-js': totalJs
-    }) |> Object.entries |> (entries => entries.forEach(([id, val]) => { const el = sid(id); if (el) el.textContent = val; }));
+    const statMap = {
+          'stat-total-scanning':  scanningCount,
+          'stat-total-subs':      totalSubs,
+          'stat-total-endpoints': totalEndp,
+          'stat-total-params':    totalParams,
+          'stat-total-findings':  totalFind,
+          'stat-total-secrets':   totalSecrets,
+          'stat-total-js':        totalJs,
+        };
+        for (const [id, val] of Object.entries(statMap)) {
+          const el = sid(id); if (el) el.textContent = val;
+        }
   }
 
   pollTargets();

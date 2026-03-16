@@ -1,7 +1,7 @@
 {
     "mcpServers": {
         "bugbounty_tools": {
-            "command": "/mnt/d/Tools/bugbounty-mcp-server/run.sh",
+            "command": "/mnt/d/Tools/bugbounty-mcp-server/shulkwisec_run.sh",
             "args": [
                 "serve"
             ],
