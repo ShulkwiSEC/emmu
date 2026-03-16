@@ -1,29 +1,28 @@
 {% extends "ui/layout.html" %}
-
 {% block title %}Settings{% endblock %}
 
 {% block content %}
+
+<!-- ACTIVE INTEGRATIONS -->
 <div class="card">
     <h2>Active Integrations</h2>
-    <p style="color: var(--text-secondary); margin-bottom: 2rem;">Manage background services and tool bridges.</p>
+    <p class="section-desc">Manage background services and tool bridges.</p>
 
-    <div style="display: flex; flex-direction: column; gap: 1rem;">
+    <div class="intg-list">
         {% for intg in integrations %}
-        <div class="card"
-            style="background: #111; border: 1px solid #222; display: flex; justify-content: space-between; align-items: center; padding: 1.5rem;">
-            <div>
-                <h3 style="margin: 0;">{{ intg.name }}</h3>
-                <p style="font-size: 0.8rem; color: var(--text-secondary); margin: 0.25rem 0 0 0;">{{ intg.description
-                    }}</p>
+        <div class="card intg-card">
+            <div class="intg-info">
+                <h3 class="intg-name">{{ intg.name }}</h3>
+                <p class="intg-desc">{{ intg.description }}</p>
             </div>
-            <div style="display: flex; align-items: center; gap: 1rem;">
-                <span id="status-{{ intg.id }}" class="badge"
-                    style="border-color: {{ '#22c55e' if intg.running else '#ef4444' }}; color: {{ '#22c55e' if intg.running else '#ef4444' }}">
+            <div class="intg-controls">
+                <span id="status-{{ intg.id }}" class="badge intg-badge {{ 'intg-badge--running' if intg.running else 'intg-badge--stopped' }}">
                     {{ 'RUNNING' if intg.running else 'STOPPED' }}
                 </span>
-                <button onclick="toggleIntegration('{{ intg.id }}', '{{ 'stop' if intg.running else 'start' }}')"
-                    id="btn-{{ intg.id }}" class="btn {{ 'btn-danger' if intg.running else 'btn-outline' }}"
-                    style="min-width: 100px;">
+                <button
+                    onclick="toggleIntegration('{{ intg.id }}', '{{ 'stop' if intg.running else 'start' }}')"
+                    id="btn-{{ intg.id }}"
+                    class="btn {{ 'btn-danger' if intg.running else 'btn-outline' }} intg-btn">
                     {{ 'STOP' if intg.running else 'START' }}
                 </button>
             </div>
@@ -32,57 +31,221 @@
     </div>
 </div>
 
-<div class="card" style="margin-top: 2rem;">
+<!-- ENV CONFIGURATION -->
+<div class="card env-section">
     <h2>Environment Configuration</h2>
-    <p style="color: var(--text-secondary); margin-bottom: 2rem;">Directly manage your .env file. Sensitive keys are
-        masked by default.</p>
+    <p class="section-desc">Directly manage your .env file. Sensitive keys are masked by default.</p>
 
     <form method="POST">
-        <div id="env-container" style="display: flex; flex-direction: column; gap: 0.75rem;">
-            <div
-                style="display: grid; grid-template-columns: 1fr 2fr auto; gap: 1rem; border-bottom: 1px solid #222; padding-bottom: 0.5rem; margin-bottom: 0.5rem;">
-                <span style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase;">Variable
-                    Name</span>
-                <span style="font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase;">Value</span>
+        <div id="env-container">
+            <div class="env-header">
+                <span>Variable Name</span>
+                <span>Value</span>
                 <span></span>
             </div>
             {% for key, value in env.items() %}
-            <div class="env-row"
-                style="display: grid; grid-template-columns: 1fr 2fr auto; gap: 1rem; align-items: center;">
-                <input type="text" name="key_{{ loop.index }}" value="{{ key }}" readonly
-                    style="background: transparent; border: none; color: #888; font-family: monospace; font-size: 0.9rem;">
-                <input type="text" name="{{ key }}" value="{{ value }}"
-                    style="background: #09090b; border: 1px solid #27272a; color: white; padding: 0.5rem; border-radius: 4px; font-family: monospace;">
-                <button type="button" class="btn" style="padding: 0.25rem 0.5rem; color: #ef4444; border: none;"
-                    onclick="this.parentElement.remove()">×</button>
+            <div class="env-row">
+                <input type="text" name="key_{{ loop.index }}" value="{{ key }}" readonly class="env-input env-input--key">
+                <input type="text" name="{{ key }}" value="{{ value }}" class="env-input env-input--value">
+                <button type="button" class="env-delete" onclick="this.parentElement.remove()">×</button>
             </div>
             {% endfor %}
         </div>
 
-        <div style="margin-top: 2rem; display: flex; justify-content: space-between;">
+        <div class="env-actions">
             <button type="button" class="btn btn-outline" onclick="addEnvRow()">+ ADD VARIABLE</button>
             <button type="submit" class="btn">SAVE CHANGES</button>
         </div>
     </form>
 </div>
 
+<style>
+    .section-desc {
+        color: var(--text-secondary);
+        margin-bottom: 2rem;
+    }
+
+    /* INTEGRATIONS */
+    .intg-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .intg-card {
+        background: #111;
+        border: 1px solid #222;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1.5rem;
+        gap: 1rem;
+    }
+
+    .intg-info {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .intg-name {
+        margin: 0;
+    }
+
+    .intg-desc {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        margin: 0.25rem 0 0;
+    }
+
+    .intg-controls {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        flex-shrink: 0;
+    }
+
+    .intg-badge--running {
+        border-color: #22c55e;
+        color: #22c55e;
+    }
+
+    .intg-badge--stopped {
+        border-color: #ef4444;
+        color: #ef4444;
+    }
+
+    .intg-btn {
+        min-width: 100px;
+    }
+
+    /* ENV SECTION */
+    .env-section {
+        margin-top: 2rem;
+    }
+
+    .env-header {
+        display: grid;
+        grid-template-columns: 1fr 2fr auto;
+        gap: 1rem;
+        border-bottom: 1px solid #222;
+        padding-bottom: 0.5rem;
+        margin-bottom: 0.5rem;
+        font-size: 0.7rem;
+        color: var(--text-secondary);
+        text-transform: uppercase;
+    }
+
+    .env-row {
+        display: grid;
+        grid-template-columns: 1fr 2fr auto;
+        gap: 1rem;
+        align-items: center;
+        margin-bottom: 0.75rem;
+    }
+
+    .env-input {
+        background: #09090b;
+        border: 1px solid #27272a;
+        color: white;
+        padding: 0.5rem;
+        border-radius: 4px;
+        font-family: monospace;
+        font-size: 0.9rem;
+        min-width: 0;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .env-input--key {
+        background: transparent;
+        border: none;
+        color: #888;
+    }
+
+    .env-delete {
+        background: none;
+        border: none;
+        color: #ef4444;
+        cursor: pointer;
+        padding: 0.25rem 0.5rem;
+        font-size: 1rem;
+        line-height: 1;
+    }
+
+    .env-actions {
+        margin-top: 2rem;
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    /* RESPONSIVE */
+    @media (max-width: 600px) {
+        .intg-card {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .intg-controls {
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .intg-btn {
+            flex: 1;
+            text-align: center;
+        }
+
+        .env-header {
+            display: none;
+        }
+
+        .env-row {
+            grid-template-columns: 1fr auto;
+            grid-template-rows: auto auto;
+        }
+
+        .env-input--key {
+            grid-column: 1;
+            grid-row: 1;
+        }
+
+        .env-input--value {
+            grid-column: 1;
+            grid-row: 2;
+        }
+
+        .env-delete {
+            grid-column: 2;
+            grid-row: 1 / 3;
+            align-self: center;
+        }
+
+        .env-actions {
+            flex-direction: column-reverse;
+        }
+
+        .env-actions .btn {
+            width: 100%;
+            text-align: center;
+        }
+    }
+</style>
+
 <script>
     function toggleIntegration(id, action) {
         const btn = document.getElementById(`btn-${id}`);
-        const status = document.getElementById(`status-${id}`);
-
         btn.disabled = true;
         btn.textContent = '...';
 
         fetch(`/api/integrations/${id}/${action}`, { method: 'POST' })
             .then(r => r.json())
             .then(data => {
-                if (data.error) {
-                    alert('Error: ' + data.error);
-                }
+                if (data.error) alert('Error: ' + data.error);
                 location.reload();
             })
-            .catch(err => {
+            .catch(() => {
                 alert('Fatal error communicating with server');
                 location.reload();
             });
@@ -92,16 +255,12 @@
         const container = document.getElementById('env-container');
         const div = document.createElement('div');
         div.className = 'env-row';
-        div.style = 'display: grid; grid-template-columns: 1fr 2fr auto; gap: 1rem; align-items: center; margin-top: 0.5rem;';
-
-        const keyId = 'new_' + Date.now();
         div.innerHTML = `
-            <input type="text" placeholder="KEY_NAME" style="background: #09090b; border: 1px solid #27272a; color: white; padding: 0.5rem; border-radius: 4px; font-family: monospace;">
-            <input type="text" placeholder="value" style="background: #09090b; border: 1px solid #27272a; color: white; padding: 0.5rem; border-radius: 4px; font-family: monospace;">
-            <button type="button" class="btn" style="padding: 0.25rem 0.5rem; color: #ef4444; border: none;" onclick="this.parentElement.remove()">×</button>
+            <input type="text" placeholder="KEY_NAME" class="env-input env-input--key" style="background: #09090b; border: 1px solid #27272a; color: white;">
+            <input type="text" placeholder="value" class="env-input env-input--value">
+            <button type="button" class="env-delete" onclick="this.parentElement.remove()">×</button>
         `;
 
-        // Help input binding: find the first input and set its value as name of second input on change
         const inputs = div.querySelectorAll('input');
         inputs[0].addEventListener('input', (e) => {
             inputs[1].name = e.target.value;
@@ -110,4 +269,5 @@
         container.appendChild(div);
     }
 </script>
+
 {% endblock %}

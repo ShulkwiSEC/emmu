@@ -35,23 +35,19 @@
             <h3>System Inventory</h3>
             <span class="badge success">ONLINE</span>
         </div>
-
         <div class="inventory-list">
             <div class="inventory-item">
                 <span>📊 Total Agents</span>
                 <strong>{{ agents_count }}</strong>
             </div>
-
             <div class="inventory-item">
                 <span>🔌 Connected MCPs</span>
                 <strong>{{ mcp_count }}</strong>
             </div>
-
             <div class="inventory-item">
                 <span>📱 Mobile Targets</span>
                 <strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong>
             </div>
-
             <div class="inventory-item">
                 <span>🛡 Reviewer Loop</span>
                 <span class="badge success">ACTIVE</span>
@@ -59,11 +55,9 @@
         </div>
     </div>
 
-
     <!-- SYSTEM RESOURCES -->
     <div class="card dashboard-card">
         <h3>System Resources</h3>
-
         <div class="resource-block">
             <div class="resource-label">
                 <span>CPU Load</span>
@@ -73,7 +67,6 @@
                 <div id="cpu-bar" class="progress-fill"></div>
             </div>
         </div>
-
         <div class="resource-block">
             <div class="resource-label">
                 <span>Memory</span>
@@ -85,28 +78,17 @@
         </div>
     </div>
 
-
     <!-- OPERATIONS -->
     <div class="card dashboard-card">
         <h3>Operations</h3>
-
         <div class="operations">
-            <a href="{{ url_for('template_list') }}" class="btn btn-outline full-btn">
-                PROMPT TEMPLATES
-            </a>
-
-            <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">
-                SCHEDULED MISSIONS
-            </a>
-
-            <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">
-                TOOL CONFIGURATION
-            </a>
+            <a href="{{ url_for('template_list') }}" class="btn btn-outline full-btn">PROMPT TEMPLATES</a>
+            <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">SCHEDULED MISSIONS</a>
+            <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">TOOL CONFIGURATION</a>
         </div>
     </div>
 
 </section>
-
 
 <!-- LIVE ACTIVITY -->
 <section class="log-section">
@@ -115,39 +97,15 @@
             <h3>Live Activity</h3>
             <a href="{{ url_for('view_logs') }}" class="log-link">VIEW ALL →</a>
         </div>
-
         <pre id="log-monitor">Loading log stream...</pre>
     </div>
 </section>
 
-
-
 <style>
-    /* GRID LAYOUT */
-    .dashboard-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: 2rem;
-    }
-
-    .dashboard-card {
-        padding: 2rem;
-        border-radius: 1.5rem;
-        background: transparent;
-        border: 1px solid var(--border-color);
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-        transition: 0.3s ease;
-    }
-
-    .dashboard-card:hover {
-        transform: translateY(-4px);
-        border-color: var(--accent-color);
-    }
-
     /* GLOBAL STATUS */
     .global-status-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
         gap: 1.5rem;
     }
 
@@ -169,7 +127,6 @@
         font-size: 2.2rem;
         font-weight: 800;
         margin-bottom: 0.25rem;
-        font-family: 'Inter', sans-serif;
     }
 
     .status-label {
@@ -180,7 +137,28 @@
         font-weight: 700;
     }
 
-    /* HEADERS */
+    /* DASHBOARD GRID */
+    .dashboard-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 2rem;
+    }
+
+    .dashboard-card {
+        padding: 2rem;
+        border-radius: 1.5rem;
+        background: transparent;
+        border: 1px solid var(--border-color);
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+        transition: 0.3s ease;
+    }
+
+    .dashboard-card:hover {
+        transform: translateY(-4px);
+        border-color: var(--accent-color);
+    }
+
+    /* CARD HEADER */
     .card-header {
         display: flex;
         justify-content: space-between;
@@ -198,6 +176,7 @@
     .inventory-item {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         font-size: 0.9rem;
         color: var(--text-secondary);
     }
@@ -247,6 +226,7 @@
 
     .full-btn {
         width: 100%;
+        text-align: center;
     }
 
     /* LOG SECTION */
@@ -274,19 +254,41 @@
         border: 1px solid rgba(255, 255, 255, 0.05);
         color: #00ff9d;
         font-family: "Courier New", monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
     }
 
-    #log-monitor::-webkit-scrollbar {
-        width: 6px;
-    }
-
+    #log-monitor::-webkit-scrollbar { width: 6px; }
     #log-monitor::-webkit-scrollbar-thumb {
         background: var(--accent-color);
         border-radius: 6px;
     }
+
+    /* RESPONSIVE */
+    @media (max-width: 480px) {
+        .global-status-grid {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .status-val {
+            font-size: 1.6rem;
+        }
+
+        .dashboard-card {
+            padding: 1.25rem;
+        }
+
+        .log-card {
+            padding: 1.25rem;
+        }
+
+        #log-monitor {
+            height: 240px;
+            padding: 1rem;
+            font-size: 0.75rem;
+        }
+    }
 </style>
-
-
 
 <script>
     function refreshStats() {

@@ -31,6 +31,8 @@ from core.core.missions import MISSION_MANAGER
 from core.core.manager import EMMU_MANAGER
 from integrations import INTEGRATIONS
 from utils.issues_template import load_issue_templates
+from core.bugbounty.utils.integration.bugbounty_programs_suggestions import fetch_bugbounty_suggestions
+
 
 # Define paths relative to project root
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -357,8 +359,11 @@ def targets_view():
         targets=targets,
         phases=PIPELINE.PHASES,
         target_type="web",
-        ui_plugins=PLUGIN_REGISTRY.get_ui_plugins()
+        ui_plugins=PLUGIN_REGISTRY.get_ui_plugins(),
+        suggestions=[],
     )
+
+
 
 
 @app.route("/mobile")
@@ -1594,7 +1599,6 @@ def _safe_filename(name) -> str:
     ext  = _re.sub(r"[^\w.]", "", ext)[:16]
     return base + ext
 
-
 @app.route("/api/upload", methods=["POST"])
 def upload_file():
     if "file" not in request.files:
@@ -1625,6 +1629,21 @@ def upload_file():
         original_filename=f.filename,
     ), 200
 
+@app.route("/api/bugbounty/suggestions")
+def api_suggestions():
+    if not session.get("authed"):
+        return jsonify([]), 401
+
+    suggestions = fetch_bugbounty_suggestions(
+        Config,
+        program_type = request.args.get("program_type", "web"),
+        only_private = request.args.get("only_private", "false") == "true",  # ← default false
+        max_reports  = int(request.args.get("max_reports", 500)),
+        only_new     = request.args.get("only_new", "false") == "true",
+        limit        = int(request.args.get("limit", 30)),
+        platform     = request.args.get("platform", "all"),
+    )
+    return jsonify(suggestions)
 
 def run_ui(port=5000):
     from waitress import serve

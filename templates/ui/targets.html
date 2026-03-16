@@ -3,576 +3,908 @@
 
 {% block content %}
 
-<div
-    style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2rem; flex-wrap:wrap; gap:1rem;">
-    <div>
-        <h2 style="margin-bottom:0.25rem;">Web Bug Bounty Targets</h2>
-        <p style="color:var(--text-secondary); font-size:0.82rem; margin:0;">
-            3-phase pipeline · passive → active → deep · concurrent streaming
-        </p>
-    </div>
-    <button class="btn btn-primary" onclick="openModal()" style="box-shadow: 0 4px 14px 0 rgba(255,255,255,0.1);">+ ADD TARGET</button>
+<!-- ── Header ── -->
+<div class="wt-header">
+  <div>
+    <h2 class="wt-title">Web <span class="wt-title-accent">Targets</span></h2>
+    <p class="wt-subtitle">3-phase pipeline · passive → active → deep · concurrent streaming</p>
+  </div>
+  <button class="btn btn-primary wt-add-btn" onclick="openModal()">+ ADD TARGET</button>
 </div>
 
-<!-- Stats bar -->
-{% set total_findings = targets|map(attribute='findings')|map('length')|sum %}
-{% set total_subs = targets|map(attribute='subdomains')|map('length')|sum %}
-{% set total_secrets = targets|map(attribute='secrets')|map('length')|sum %}
-{% set total_js_findings = targets|map(attribute='js_findings')|map('length')|sum %}
-{% set total_shodan = targets|map(attribute='shodan_intel')|map('length')|sum %}
-{% set total_params = targets|map(attribute='parameters')|map('length')|sum %}
-{% set total_eps = targets|map(attribute='endpoints')|map('length')|sum %}
-{% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
+<!-- ── Stats Bar ── -->
+{% set total_findings   = targets|map(attribute='findings')|map('length')|sum %}
+{% set total_subs       = targets|map(attribute='subdomains')|map('length')|sum %}
+{% set total_secrets    = targets|map(attribute='secrets')|map('length')|sum %}
+{% set total_js_findings= targets|map(attribute='js_findings')|map('length')|sum %}
+{% set total_shodan     = targets|map(attribute='shodan_intel')|map('length')|sum %}
+{% set total_params     = targets|map(attribute='parameters')|map('length')|sum %}
+{% set total_eps        = targets|map(attribute='endpoints')|map('length')|sum %}
+{% set active_count     = targets|selectattr('status','equalto','Scanning')|list|length %}
 
-<div style="display:flex; gap:1rem; margin-bottom:2rem; flex-wrap:wrap;">
-    <div class="card"
-        style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px; background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0) 100%);">
-        <div id="stat-total-targets" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ targets|length }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Targets</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-scanning"
-            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ active_count }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Scanning</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-findings"
-            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; {% if total_findings %}color:var(--danger-color);{% endif %}">
-            {{ total_findings }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Findings</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-subs" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ total_subs }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Subdomains</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-endpoints" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#3b82f6;">{{ total_eps }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Endpoints</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-params" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#60a5fa;">{{ total_params }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Params</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-secrets"
-            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#ec4899;">{{ total_secrets }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Leaks</div>
-    </div>
-    {% for plugin in ui_plugins %}
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        {% set plugin_total = targets | map(attribute='plugin_data') | select() | map(attribute=plugin.id) | select() | map('length') | sum %}
-        <div id="stat-total-{{ plugin.id }}" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--{{ plugin.color }});">{{ plugin_total }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">{{ plugin.name }}</div>
-    </div>
-    {% endfor %}
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-js" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ total_js_findings }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">JS Finds</div>
-    </div>
-    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-shodan" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#a78bfa;">{{ total_shodan }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Shodan</div>
-    </div>
+<div class="wt-stats">
+  {% set stats = [
+    ('stat-total-targets',   targets|length,  '',        'Targets'),
+    ('stat-total-scanning',  active_count,    'warning', 'Scanning'),
+    ('stat-total-findings',  total_findings,  'danger',  'Findings'),
+    ('stat-total-subs',      total_subs,      '',        'Subdomains'),
+    ('stat-total-endpoints', total_eps,       'blue',    'Endpoints'),
+    ('stat-total-params',    total_params,    'sky',     'Params'),
+    ('stat-total-secrets',   total_secrets,   'pink',    'Leaks'),
+  ] %}
+  {% for id, val, color, label in stats %}
+  <div class="wt-stat">
+    <div id="{{ id }}" class="wt-stat__val wt-stat--{{ color }}">{{ val }}</div>
+    <div class="wt-stat__lbl">{{ label }}</div>
+  </div>
+  {% endfor %}
+  {% for plugin in ui_plugins %}
+  <div class="wt-stat">
+    {% set plugin_total = targets|map(attribute='plugin_data')|select()|map(attribute=plugin.id)|select()|map('length')|sum %}
+    <div id="stat-total-{{ plugin.id }}" class="wt-stat__val" style="color:var(--{{ plugin.color }})">{{ plugin_total }}</div>
+    <div class="wt-stat__lbl">{{ plugin.name }}</div>
+  </div>
+  {% endfor %}
+  <div class="wt-stat">
+    <div id="stat-total-js" class="wt-stat__val wt-stat--warning">{{ total_js_findings }}</div>
+    <div class="wt-stat__lbl">JS Finds</div>
+  </div>
+  <div class="wt-stat">
+    <div id="stat-total-shodan" class="wt-stat__val wt-stat--purple">{{ total_shodan }}</div>
+    <div class="wt-stat__lbl">Shodan</div>
+  </div>
 </div>
 
-<!-- Filter Tools -->
-<div class="card"
-    style="overflow-x: auto; margin-bottom: 2rem; padding: 1rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; background: rgba(255,255,255,0.02); border: 1px solid var(--border-color);">
-    <div
-        style="display: flex; gap: 0.8rem; align-items: center; padding-right: 1.5rem; border-right: 1px solid rgba(255,255,255,0.05);">
-        <input type="checkbox" id="select-all-targets" onchange="toggleSelectAll(this)"
-            style="width: 1.15rem; height: 1.15rem; cursor: pointer; accent-color: var(--primary-color);">
-        <span
-            style="font-size: 0.72rem; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em;">All</span>
+
+<!-- ── Bug Bounty Suggestions ── -->
+<details class="wt-suggestions card" id="suggestions-details">
+  <summary class="wt-suggestions__summary" onclick="loadSuggestions()">
+    <span class="wt-suggestions__title">🎯 Bug Bounty Suggestions</span>
+    <span class="wt-suggestions__meta">
+      <span id="suggestions-count">click to load</span>
+      <span class="wt-chevron">▾</span>
+    </span>
+  </summary>
+
+  <div class="wt-suggestions__body">
+    <!-- Filters -->
+    <div class="wt-sug-filters">
+      <label class="wt-sug-filter">
+        <span class="wt-sug-filter__lbl">Platform</span>
+        <select id="filter-platform" class="wt-sug-select">
+          <option value="all">ALL</option>
+          <option value="hackerone">HackerOne</option>
+          <option value="intigriti">Intigriti</option>
+        </select>
+      </label>
+      <label class="wt-sug-filter wt-sug-filter--check">
+        <input type="checkbox" id="filter-private"> Private only
+      </label>
+      <label class="wt-sug-filter wt-sug-filter--check">
+        <input type="checkbox" id="filter-new"> New (90d)
+      </label>
+      <label class="wt-sug-filter">
+        <span class="wt-sug-filter__lbl">Max reports</span>
+        <input type="number" id="filter-max-reports" value="500" min="0" step="100" class="wt-sug-num">
+      </label>
+      <button class="btn btn-outline wt-sug-refresh" onclick="loadSuggestions(true)">🔄 Refresh</button>
     </div>
 
-    <div style="flex: 1; min-width: 200px; position: relative;">
-        <span
-            style="position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: var(--text-secondary); pointer-events: none;">🔍</span>
-        <input type="text" id="target-search" placeholder="Search domains..." oninput="filterTargets()"
-            style="padding-left: 2.5rem; margin-bottom: 0; background: rgba(0,0,0,0.2); border-color: rgba(255,255,255,0.05); font-size: 0.85rem;">
-    </div>
+    <div id="suggestions-loading" class="wt-sug-state" style="display:none">⏳ Fetching programs…</div>
+    <div id="suggestions-error"   class="wt-sug-state wt-sug-state--err" style="display:none"></div>
+    <div class="wt-sug-grid" id="suggestions-grid"></div>
+  </div>
+</details>
 
-    <div style="overflow-x: auto; display: flex; gap: 0.5rem;" id="filter-group">
-        <button class="btn btn-outline filter-btn active" onclick="setStatusFilter('all', this)"
-            style="padding: 0.4rem 0.8rem; font-size: 0.72rem;">ALL</button>
-        <button class="btn btn-outline filter-btn" onclick="setStatusFilter('Scanning', this)"
-            style="padding: 0.4rem 0.8rem; font-size: 0.72rem;">SCANNING</button>
-        <button class="btn btn-outline filter-btn" onclick="setStatusFilter('Completed', this)"
-            style="padding: 0.4rem 0.8rem; font-size: 0.72rem;">COMPLETED</button>
-        <button class="btn btn-outline filter-btn" onclick="setStatusFilter('vulnerable', this)"
-            style="padding: 0.4rem 0.8rem; font-size: 0.72rem; color: var(--danger-color); border-color: rgba(239, 68, 68, 0.2);">VULNERABLE</button>
-    </div>
+
+<!-- ── Filter Bar ── -->
+<div class="wt-filterbar card">
+  <div class="wt-filterbar__select">
+    <input type="checkbox" id="select-all-targets" onchange="toggleSelectAll(this)" class="wt-checkbox">
+    <span class="wt-filterbar__all">All</span>
+  </div>
+  <div class="wt-search">
+    <span class="wt-search__icon">🔍</span>
+    <input type="text" id="target-search" placeholder="Search domains…" oninput="filterTargets()" class="wt-search__input">
+  </div>
+  <div class="wt-filter-pills" id="filter-group">
+    <button class="wt-pill wt-pill--active" onclick="setStatusFilter('all', this)">ALL</button>
+    <button class="wt-pill" onclick="setStatusFilter('Scanning', this)">SCANNING</button>
+    <button class="wt-pill" onclick="setStatusFilter('Completed', this)">COMPLETED</button>
+    <button class="wt-pill wt-pill--danger" onclick="setStatusFilter('vulnerable', this)">VULNERABLE</button>
+  </div>
 </div>
+
 
 {% if targets %}
-<div class="grid" id="targets-grid">
-    {% for t in targets %}
-    <div class="card target-card" data-target-id="{{ t.id }}" data-status="{{ t.status }}"
-        data-domain="{{ t.domain|lower }}" data-findings="{{ t.findings|length }}"
-        data-paused="{{ 'true' if t.paused else 'false' }}"
-        style="margin:0; position:relative; overflow:hidden; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-              {% if t.status == 'Scanning' and not t.paused %}border-left:3px solid var(--warning-color);{% elif t.status == 'Completed' %}border-left:3px solid var(--success-color);{% elif t.status == 'Error' %}border-left:3px solid var(--danger-color);{% endif %}">
+<div class="wt-grid" id="targets-grid">
+  {% for t in targets %}
+  <div class="wt-card card
+    {% if t.status == 'Scanning' and not t.paused %}wt-card--scanning
+    {% elif t.status == 'Completed' %}wt-card--done
+    {% elif t.status == 'Error' %}wt-card--error{% endif %}"
+    data-target-id="{{ t.id }}" data-status="{{ t.status }}"
+    data-domain="{{ t.domain|lower }}" data-findings="{{ t.findings|length }}"
+    data-paused="{{ 'true' if t.paused else 'false' }}">
 
-        <input type="checkbox" class="target-checkbox" value="{{ t.id }}" onchange="onTargetSelect(this)"
-            style="position: absolute; top: 1rem; left: 1rem; z-index: 10; width: 1.1rem; height: 1.1rem; cursor: pointer; accent-color: var(--primary-color);">
+    <input type="checkbox" class="target-checkbox wt-checkbox" value="{{ t.id }}" onchange="onTargetSelect(this)">
 
-        <div
-            style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem; padding-left: 2rem;">
-            <div>
-                <div style="font-size:0.95rem; font-weight:700; word-break:break-all; margin-bottom:4px;">{{ t.domain }}</div>
-                <span
-                    class="badge status-badge {% if t.status == 'Completed' %}success{% elif t.status == 'Error' %}error{% elif t.status == 'Scanning' %}warning{% endif %}">
-                    {{ 'PAUSED' if t.paused else t.status|upper }}
-                </span>
-            </div>
-            <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
-                onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0;">
-                <button type="submit" class="btn btn-danger"
-                    style="padding:0.25rem 0.55rem; font-size:0.75rem; border:none; opacity:0.6;">✕</button>
-            </form>
-        </div>
-
-        <!-- Progress section -->
-        <div class="progress-section"
-            style="margin-bottom:0.75rem; overflow-x:auto; {% if t.status != 'Scanning' or t.paused %}display:none;{% endif %}">
-            <div
-                style="background:rgba(255,255,255,0.05); height:3px; border-radius:1px; overflow:hidden; margin-bottom:4px;">
-                <div class="prog-fill"
-                    style="height:100%; width:{{ t.scan_progress or 5 }}%; background:white; transition:width 1s;">
-                </div>
-            </div>
-            <div class="prog-phase" style="font-size:0.7rem; color:var(--text-secondary);">{{ t.current_phase or 'Initializing…' }}</div>
-        </div>
-
-        <div
-            style="overflow-x:auto; display:flex; gap:1.2rem; margin-bottom:1rem; padding:0.5rem 0; border-top:1px solid rgba(255,255,255,0.03); border-bottom:1px solid rgba(255,255,255,0.03);">
-            <div style="text-align:center;">
-                <div class="count-subdomains" style="font-size:1.1rem; font-weight:700;">{{ t.subdomains|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">subs</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-endpoints" style="font-size:1.1rem; font-weight:700;">{{ t.endpoints|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">endpoints</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-shodan" style="font-size:1.1rem; font-weight:700; color:#a78bfa;">{{ t.shodan_intel|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">shodan</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-findings"
-                    style="font-size:1.1rem; font-weight:700; {% if t.findings|length %}color:var(--danger-color);{% endif %}">
-                    {{ t.findings|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">findings</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-params" style="font-size:1.1rem; font-weight:700; color:#60a5fa;">{{ t.parameters|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">params</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-secrets" style="font-size:1.1rem; font-weight:700;">{{ t.secrets|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">secrets</div>
-            </div>
-            <div style="text-align:center;">
-                <div class="count-js-findings" style="font-size:1.1rem; font-weight:700;">{{ t.js_findings|length }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">js finds</div>
-            </div>
-            {% for plugin in ui_plugins %}
-            <div style="text-align:center;">
-                <div class="count-{{ plugin.id }}" style="font-size:1.1rem; font-weight:700; color:var(--{{ plugin.color }});">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
-                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">{{ plugin.name }}</div>
-            </div>
-            {% endfor %}
-        </div>
-
-        <div style="display:flex; gap:0.5rem; align-items:center;">
-            <a href="{{ url_for('target_detail', target_id=t.id) }}" class="btn btn-outline"
-                style="font-size:0.72rem; padding:0.35rem 0.8rem; flex:1; text-align:center;">DASHBOARD →</a>
-            <div class="action-buttons" style="display:flex; gap:0.5rem;">
-                {% if t.status == 'Scanning' %}
-                <button class="btn btn-outline btn-pause"
-                    style="font-size:0.72rem; padding:0.35rem 0.6rem; min-width:65px;"
-                    onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
-                    {{ 'RESUME' if t.paused else 'PAUSE' }}
-                </button>
-                {% else %}
-                <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0;">
-                    <button type="submit" class="btn btn-primary"
-                        style="font-size:0.72rem; padding:0.35rem 0.6rem;">RELAUNCH</button>
-                </form>
-                {% endif %}
-            </div>
-        </div>
-
+    <div class="wt-card__head">
+      <div>
+        <div class="wt-card__domain">{{ t.domain }}</div>
+        <span class="wt-badge status-badge
+          {% if t.status == 'Completed' %}wt-badge--ok
+          {% elif t.status == 'Error' %}wt-badge--err
+          {% elif t.status == 'Scanning' %}wt-badge--live{% endif %}">
+          {{ 'PAUSED' if t.paused else t.status|upper }}
+        </span>
+      </div>
+      <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
+            onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0">
+        <button type="submit" class="wt-del">✕</button>
+      </form>
     </div>
-    {% endfor %}
+
+    <!-- Progress -->
+    <div class="wt-progress progress-section" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
+      <div class="wt-progress__track">
+        <div class="wt-progress__fill prog-fill" style="width:{{ t.scan_progress or 5 }}%"></div>
+      </div>
+      <div class="wt-progress__lbl prog-phase">{{ t.current_phase or 'Initializing…' }}</div>
+    </div>
+
+    <!-- Counts -->
+    <div class="wt-counts">
+      {% set counts = [
+        ('count-subdomains', t.subdomains|length,   '',       'subs'),
+        ('count-endpoints',  t.endpoints|length,    'blue',   'endpoints'),
+        ('count-shodan',     t.shodan_intel|length, 'purple', 'shodan'),
+        ('count-findings',   t.findings|length,     'danger' if t.findings|length else '', 'findings'),
+        ('count-params',     t.parameters|length,   'sky',    'params'),
+        ('count-secrets',    t.secrets|length,      'pink',   'secrets'),
+        ('count-js-findings',t.js_findings|length,  'warning','js finds'),
+      ] %}
+      {% for cls, val, color, lbl in counts %}
+      <div class="wt-count">
+        <div class="{{ cls }} wt-count__val wt-count--{{ color }}">{{ val }}</div>
+        <div class="wt-count__lbl">{{ lbl }}</div>
+      </div>
+      {% endfor %}
+      {% for plugin in ui_plugins %}
+      <div class="wt-count">
+        <div class="count-{{ plugin.id }} wt-count__val" style="color:var(--{{ plugin.color }})">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
+        <div class="wt-count__lbl">{{ plugin.name }}</div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Actions -->
+    <div class="wt-card__actions">
+      <a href="{{ url_for('target_detail', target_id=t.id) }}" class="btn btn-outline wt-btn-dash">DASHBOARD →</a>
+      {% if t.status == 'Scanning' %}
+      <button class="btn btn-outline wt-btn-sm btn-pause"
+              onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
+        {{ 'RESUME' if t.paused else 'PAUSE' }}
+      </button>
+      {% else %}
+      <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
+        <button class="btn btn-primary wt-btn-sm">RELAUNCH</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
 </div>
 
-<!-- Bulk Action Bar -->
-<div id="bulk-bar" class="card"
-    style="overflow-x:auto; position:fixed; bottom:2rem; left:50%; transform:translateX(-50%) translateY(200%); z-index:1000; width:min(500px,92vw); padding:0.8rem 1.2rem; display:flex; align-items:center; justify-content:space-between; background:rgba(15,15,15,0.95); backdrop-filter:blur(16px); border:1px solid var(--primary-color); box-shadow:0 20px 50px rgba(0,0,0,0.6); transition:transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
-    <div style="display:flex; align-items:center; gap:0.8rem;">
-        <div id="selected-count"
-            style="background:var(--primary-color); color:white; padding:0.2rem 0.6rem; border-radius:4px; font-weight:800; font-size:0.8rem;">
-            0</div>
-        <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Selected</span>
-    </div>
-    <div style="display:flex; gap:0.5rem;">
-        <button class="btn btn-outline" onclick="bulkAction('pause')"
-            style="padding:0.4rem 0.7rem; font-size:0.68rem;">PAUSE</button>
-        <button class="btn btn-outline" onclick="bulkAction('resume')"
-            style="padding:0.4rem 0.7rem; font-size:0.68rem;">RESUME</button>
-        <button class="btn btn-danger" onclick="bulkAction('delete')"
-            style="padding:0.4rem 0.7rem; font-size:0.68rem;">DELETE</button>
-        <button class="btn btn-outline" onclick="cancelSelection()"
-            style="padding:0.4rem 0.7rem; font-size:0.68rem; opacity:0.5;">✕</button>
-    </div>
+<!-- Bulk bar -->
+<div id="bulk-bar" class="wt-bulk card">
+  <div class="wt-bulk__left">
+    <span id="selected-count" class="wt-bulk__count">0</span>
+    <span class="wt-bulk__label">Selected</span>
+  </div>
+  <div class="wt-bulk__actions">
+    <button class="btn btn-outline wt-bulk-btn" onclick="bulkAction('pause')">PAUSE</button>
+    <button class="btn btn-outline wt-bulk-btn" onclick="bulkAction('resume')">RESUME</button>
+    <button class="btn btn-danger  wt-bulk-btn" onclick="bulkAction('delete')">DELETE</button>
+    <button class="btn btn-outline wt-bulk-btn wt-bulk-btn--close" onclick="cancelSelection()">✕</button>
+  </div>
 </div>
 
 {% else %}
-
-<div class="card" style="text-align:center; padding:5rem 2rem; background:rgba(255,255,255,0.01); border-style:dashed;">
-    <div style="font-size:3.5rem; margin-bottom:1rem; opacity:0.2;">🎯</div>
-    <h3 style="margin-bottom:0.5rem;">No targets yet</h3>
-    <p style="color:var(--text-secondary); margin-bottom:1.5rem; font-size:0.9rem; max-width:400px; margin-left:auto; margin-right:auto;">
-        Paste one or more domains to start automated Bug Bounty recon including subdomain discovery, port scanning, and
-        secret hunting.</p>
-    <button class="btn btn-primary" onclick="openModal()">+ ADD FIRST TARGET</button>
+<div class="wt-empty card">
+  <div class="wt-empty__icon">🎯</div>
+  <h3>No targets yet</h3>
+  <p>Paste one or more domains to start automated Bug Bounty recon including subdomain discovery, port scanning, and secret hunting.</p>
+  <button class="btn btn-primary" onclick="openModal()">+ ADD FIRST TARGET</button>
 </div>
-
 {% endif %}
 
 
-<!-- ── ADD TARGETS MODAL ────────────────────────────────────────────────────── -->
-<div id="addModal"
-    style="display:none; position:fixed; inset:0; z-index:999; align-items:center; justify-content:center;">
-    <div onclick="closeModal()"
-        style="position:absolute; inset:0; background:rgba(0,0,0,0.85); backdrop-filter:blur(4px);"></div>
-    <div class="card"
-        style="position:relative; z-index:1; width:min(540px,96vw); max-height:92vh; overflow-y:auto; margin:0; padding:2rem; box-shadow:0 20px 40px rgba(0,0,0,0.4);">
-
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-            <h3 style="margin:0;">Add Targets</h3>
-            <button onclick="closeModal()"
-                style="background:none; border:none; color:var(--text-secondary); font-size:1.3rem; cursor:pointer; line-height:1;">×</button>
-        </div>
-
-        <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
-            <input type="hidden" name="target_type" value="web">
-
-            <label
-                style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary); margin-bottom:6px;">
-                Domains <span style="color:var(--text-secondary); font-weight:400; text-transform:none;">(one per line)</span>
-            </label>
-            <textarea name="domains" id="domainsInput" rows="8" required
-                placeholder="example.com&#10;sub.example.com&#10;another-target.org"
-                style="font-family:'Fira Code',monospace; font-size:0.85rem; resize:vertical; background:rgba(0,0,0,0.2); border-color:rgba(255,255,255,0.1);"
-                oninput="updateCount()"></textarea>
-            <div id="domain-count"
-                style="font-size:0.72rem; color:var(--text-secondary); margin-top:-0.75rem; margin-bottom:1.2rem;">0 domains</div>
-
-            <label
-                style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary); margin-bottom:6px;">Recon Schedule</label>
-            <select name="schedule"
-                style="background:rgba(0,0,0,0.2); border-color:rgba(255,255,255,0.1); margin-bottom:1.2rem;">
-                <option value="none">One-time scan</option>
-                <option value="daily">Daily scan</option>
-                <option value="weekly">Weekly scan</option>
-            </select>
-
-            <details style="margin-bottom:1.5rem;">
-                <summary
-                    style="cursor:pointer; font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em; padding:0.4rem 0; user-select:none; opacity:0.8;">
-                    ⚙ Advanced Pipeline Configuration
-                </summary>
-
-                <button type="button" id="loadLastPipelineBtn" class="btn btn-outline"
-                    style="margin-bottom:0.8rem; font-size:0.7rem; padding:0.3rem 0.6rem;">Load Last Pipeline</button>
-
-                <div id="pipelineStepsContainer"
-                    style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:1rem; margin-top:0.9rem; padding:1rem; background:rgba(0,0,0,0.15); border-radius:8px;">
-                    {% for phase_name, steps in phases %}
-                    <div style="margin-bottom:0.5rem;">
-                        <div
-                            style="font-size:0.6rem; text-transform:uppercase; letter-spacing:.08em; color:var(--text-secondary); border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:4px; margin-bottom:0.6rem;">
-                            {{ phase_name }}</div>
-                        {% for step in steps %}
-                        <label class="pipeline-step-label"
-                            style="display:flex; align-items:center; gap:8px; font-size:0.78rem; margin-bottom:6px; cursor:pointer;">
-                            <input type="checkbox" name="steps" value="{{ step }}" checked
-                                style="width:auto; margin:0; accent-color:var(--primary-color);">
-                            {{ step.replace('_',' ').title() }}
-                        </label>
-                        {% endfor %}
-                    </div>
-                    {% endfor %}
-                </div>
-            </details>
-
-            <button type="submit" class="btn btn-primary"
-                style="width:100%; font-size:0.85rem; padding:0.8rem; font-weight:700;">🚀 INITIATE SCAN PIPELINE</button>
-        </form>
+<!-- ── Add Modal ── -->
+<div id="addModal" class="wt-modal" style="display:none">
+  <div onclick="closeModal()" class="wt-modal__bg"></div>
+  <div class="wt-modal__box card">
+    <div class="wt-modal__head">
+      <h3>Add Targets</h3>
+      <button onclick="closeModal()" class="wt-modal__close">×</button>
     </div>
+    <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
+      <input type="hidden" name="target_type" value="web">
+
+      <label class="wt-label">Domains <span style="font-weight:400;text-transform:none;font-size:0.75rem">(one per line)</span></label>
+      <textarea name="domains" id="domainsInput" rows="7" required
+        placeholder="example.com&#10;sub.example.com"
+        class="wt-textarea" oninput="updateCount()"></textarea>
+      <div id="domain-count" class="wt-count-hint">0 domains</div>
+
+      <label class="wt-label">Recon Schedule</label>
+      <select name="schedule" class="wt-select">
+        <option value="none">One-time scan</option>
+        <option value="daily">Daily scan</option>
+        <option value="weekly">Weekly scan</option>
+      </select>
+
+      <details class="wt-advanced">
+        <summary class="wt-advanced__summary">⚙ Advanced Pipeline Configuration</summary>
+        <button type="button" id="loadLastPipelineBtn" class="btn btn-outline wt-load-last">Load Last Pipeline</button>
+        <div id="pipelineStepsContainer" class="wt-pipeline">
+          {% for phase_name, steps in phases %}
+          <div>
+            <div class="wt-phase-name">{{ phase_name }}</div>
+            {% for step in steps %}
+            <label class="wt-check">
+              <input type="checkbox" name="steps" value="{{ step }}" checked>
+              {{ step.replace('_',' ').title() }}
+            </label>
+            {% endfor %}
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+
+      <button type="submit" class="btn btn-primary wt-submit">🚀 INITIATE SCAN PIPELINE</button>
+    </form>
+  </div>
 </div>
 
-<script>
-    function openModal() {
-        document.getElementById('addModal').style.display = 'flex';
-        setTimeout(() => document.getElementById('domainsInput').focus(), 50);
-    }
-
-    function closeModal() {
-        document.getElementById('addModal').style.display = 'none';
-    }
-
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
-
-    function updateCount() {
-        const raw = document.getElementById('domainsInput').value;
-        const count = raw.replace(/,/g, '\n').split('\n').filter(d => d.trim().length > 1).length;
-        document.getElementById('domain-count').textContent = count + (count === 1 ? ' domain recognized' : ' domains recognized');
-    }
-
-    let currentStatusFilter = 'all';
-
-    function setStatusFilter(status, btn) {
-        currentStatusFilter = status;
-        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        filterTargets();
-    }
-
-    function filterTargets() {
-        const query = document.getElementById('target-search').value.toLowerCase();
-        const cards = document.querySelectorAll('.target-card');
-
-        cards.forEach(card => {
-            const domain = card.dataset.domain;
-            const status = card.dataset.status;
-            const findings = parseInt(card.dataset.findings || '0');
-
-            const matchesQuery = domain.includes(query);
-            let matchesStatus = true;
-
-            if (currentStatusFilter === 'vulnerable') {
-                matchesStatus = findings > 0;
-            } else if (currentStatusFilter !== 'all') {
-                matchesStatus = status === currentStatusFilter;
-            }
-
-            const visible = matchesQuery && matchesStatus;
-            card.style.display = visible ? '' : 'none';
-
-            if (!visible) {
-                const cb = card.querySelector('.target-checkbox');
-                if (cb && cb.checked) {
-                    cb.checked = false;
-                    onTargetSelect(cb);
-                }
-            }
-        });
-    }
-
-    function toggleSelectAll(masterCb) {
-        document.querySelectorAll('.target-card').forEach(card => {
-            if (card.style.display !== 'none') {
-                const cb = card.querySelector('.target-checkbox');
-                cb.checked = masterCb.checked;
-                onTargetSelect(cb);
-            }
-        });
-    }
-
-    function onTargetSelect(cb) {
-        const card = cb.closest('.target-card');
-        if (cb.checked) card.classList.add('selected-target');
-        else card.classList.remove('selected-target');
-        updateBulkBar();
-    }
-
-    function updateBulkBar() {
-        const selected = document.querySelectorAll('.target-checkbox:checked');
-        const bar = document.getElementById('bulk-bar');
-        document.getElementById('selected-count').textContent = selected.length;
-        bar.style.transform = selected.length > 0
-            ? 'translateX(-50%) translateY(0)'
-            : 'translateX(-50%) translateY(200%)';
-    }
-
-    function cancelSelection() {
-        document.querySelectorAll('.target-checkbox:checked').forEach(cb => {
-            cb.checked = false;
-            onTargetSelect(cb);
-        });
-        document.getElementById('select-all-targets').checked = false;
-    }
-
-    async function bulkAction(type) {
-        const ids = Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb => cb.value);
-        if (!ids.length) return;
-        if (type === 'delete' && !confirm(`Delete ${ids.length} targets?`)) return;
-
-        await Promise.all(ids.map(id => fetch(`/api/targets/${id}/${type}`, { method: 'POST' })));
-        location.reload();
-    }
-
-    async function togglePause(targetId, isPaused, btn) {
-        const action = isPaused ? 'resume' : 'pause';
-        btn.disabled = true;
-        btn.textContent = '...';
-        const r = await fetch(`/api/targets/${targetId}/${action}`, { method: 'POST' });
-        if (r.ok) {
-            btn.textContent = isPaused ? 'PAUSE' : 'RESUME';
-            btn.onclick = () => togglePause(targetId, !isPaused, btn);
-        }
-        btn.disabled = false;
-    }
-
-    async function pollTargets() {
-        const cards = document.querySelectorAll('.target-card');
-        if (!cards.length) return;
-
-        // FIX: declare all accumulator variables
-        let totalSubs     = 0;
-        let totalEndp     = 0;
-        let totalFind     = 0;
-        let totalParams   = 0;
-        let totalSecrets  = 0;
-        let totalJs       = 0;
-        let scanningCount = 0;
-
-        for (const card of cards) {
-            try {
-                const id = card.dataset.targetId;
-                const r = await fetch(`/api/targets/${id}/refresh`);
-                if (!r.ok) continue;
-                const t = await r.json();
-
-                // Update status badge
-                const badge = card.querySelector('.status-badge');
-                if (badge) {
-                    badge.textContent = t.paused ? 'PAUSED' : (t.status || '').toUpperCase();
-                    badge.className = 'badge status-badge ' + (
-                        t.status === 'Completed' ? 'success' :
-                        t.status === 'Error'     ? 'error'   :
-                        t.status === 'Scanning'  ? 'warning' : '');
-                }
-
-                // Update progress bar
-                const progSection = card.querySelector('.progress-section');
-                if (progSection) {
-                    if (t.status === 'Scanning' && !t.paused) {
-                        progSection.style.display = '';
-                        const bar = progSection.querySelector('.prog-fill');
-                        if (bar) bar.style.width = (t.scan_progress || 5) + '%';
-                        const phase = progSection.querySelector('.prog-phase');
-                        if (phase) phase.textContent = [t.current_phase, t.current_step].filter(Boolean).join(' — ');
-                        scanningCount++;
-                    } else {
-                        progSection.style.display = 'none';
-                    }
-                }
-
-                // Update pause/resume button
-                const pauseBtn = card.querySelector('.btn-pause');
-                if (pauseBtn) {
-                    pauseBtn.disabled = false;
-                    pauseBtn.textContent = t.paused ? 'RESUME' : 'PAUSE';
-                    pauseBtn.onclick = () => togglePause(id, t.paused, pauseBtn);
-                }
-
-                // Gather counts
-                const sCount   = (t.subdomains  || []).length;
-                const eCount   = (t.endpoints   || []).length;
-                const pCount   = (t.parameters  || []).length;
-                const fCount   = (t.findings    || []).length;
-                const secCount = (t.secrets     || []).length;
-                const jsFCount = (t.js_findings || []).length;
-
-                // Update per-card counters
-                const qs = (sel) => card.querySelector(sel);
-                if (qs('.count-subdomains'))  qs('.count-subdomains').textContent  = sCount;
-                if (qs('.count-endpoints'))   qs('.count-endpoints').textContent   = eCount;
-                if (qs('.count-params'))      qs('.count-params').textContent      = pCount;
-                if (qs('.count-secrets'))     qs('.count-secrets').textContent     = secCount;
-                if (qs('.count-js-findings')) qs('.count-js-findings').textContent = jsFCount;
-
-                const findEl = qs('.count-findings');
-                if (findEl) {
-                    findEl.textContent  = fCount;
-                    findEl.style.color  = fCount > 0 ? 'var(--danger-color)' : '';
-                }
-
-                // FIX: update dataset here (no second fetch needed)
-                card.dataset.findings = fCount;
-                card.dataset.status   = t.status;
-
-                // Accumulate totals
-                totalSubs    += sCount;
-                totalEndp    += eCount;
-                totalParams  += pCount;
-                totalFind    += fCount;
-                totalSecrets += secCount;
-                totalJs      += jsFCount;
-
-            } catch (e) {
-                console.warn('Poll error for card', card.dataset.targetId, e);
-            }
-        }
-
-        // Update global stat bar
-        const sid = (id) => document.getElementById(id);
-        if (sid('stat-total-scanning'))  sid('stat-total-scanning').textContent  = scanningCount;
-        if (sid('stat-total-subs'))      sid('stat-total-subs').textContent      = totalSubs;
-        if (sid('stat-total-endpoints')) sid('stat-total-endpoints').textContent = totalEndp;
-        if (sid('stat-total-params'))    sid('stat-total-params').textContent    = totalParams;
-        if (sid('stat-total-findings'))  sid('stat-total-findings').textContent  = totalFind;
-        if (sid('stat-total-secrets'))   sid('stat-total-secrets').textContent   = totalSecrets;
-        if (sid('stat-total-js'))        sid('stat-total-js').textContent        = totalJs;
-    }
-
-    pollTargets();
-    setInterval(pollTargets, 5000);
-
-    // ── PIPELINE LAST SELECTION ──────────────────────────────────────────────
-    const addForm       = document.getElementById('addForm');
-    const loadLastBtn   = document.getElementById('loadLastPipelineBtn');
-    const pipelineSteps = document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
-
-    function loadLastPipeline() {
-        const last = localStorage.getItem('lastPipelineSteps');
-        if (!last) return;
-        const stepsArr = JSON.parse(last);
-        pipelineSteps.forEach(cb => { cb.checked = stepsArr.includes(cb.value); });
-    }
-
-    function savePipeline() {
-        const selected = Array.from(pipelineSteps)
-            .filter(cb => cb.checked)
-            .map(cb => cb.value);
-        localStorage.setItem('lastPipelineSteps', JSON.stringify(selected));
-    }
-
-    loadLastBtn.addEventListener('click', loadLastPipeline);
-    addForm.addEventListener('submit', savePipeline);
-</script>
 
 <style>
-    .target-card:hover {
-        transform: translateY(-2px);
-        border-color: rgba(255, 255, 255, 0.1);
-        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
-    }
+/* ─────────────────────────────────────
+   WEB TARGETS — scoped .wt-* classes
+──────────────────────────────────────── */
 
-    .btn-pause {
-        border-color: rgba(255, 255, 255, 0.1);
-    }
+/* Color tokens */
+.wt-stat--warning, .wt-count--warning { color: var(--warning-color, #eab308); }
+.wt-stat--danger,  .wt-count--danger  { color: var(--danger-color, #ef4444); }
+.wt-stat--blue,    .wt-count--blue    { color: #3b82f6; }
+.wt-stat--sky,     .wt-count--sky     { color: #60a5fa; }
+.wt-stat--pink,    .wt-count--pink    { color: #ec4899; }
+.wt-stat--purple,  .wt-count--purple  { color: #a78bfa; }
 
-    .target-card.selected-target {
-        border-color: var(--primary-color) !important;
-        background: rgba(255, 255, 255, 0.04);
-        transform: scale(0.99);
-    }
+/* Header */
+.wt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+.wt-title { font-size: clamp(1.3rem, 4vw, 1.9rem); font-weight: 800; letter-spacing: -0.03em; margin: 0 0 0.2rem; }
+.wt-title-accent { color: var(--accent-color, #00a3ff); }
+.wt-subtitle { font-size: 0.78rem; color: var(--text-secondary); margin: 0; }
+.wt-add-btn  { white-space: nowrap; }
+
+/* Stats */
+.wt-stats {
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 1.75rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+.wt-stats::-webkit-scrollbar { display: none; }
+.wt-stat {
+  background: var(--bg-card, rgba(255,255,255,0.03));
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  padding: 0.8rem 1rem;
+  text-align: center;
+  flex: 1 0 72px;
+  min-width: 72px;
+  max-width: 110px;
+  background: linear-gradient(135deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0) 100%);
+}
+.wt-stat__val { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; margin-bottom: 0.2rem; }
+.wt-stat__lbl { font-size: 0.55rem; text-transform: uppercase; letter-spacing: .07em; color: var(--text-secondary); white-space: nowrap; }
+
+/* Suggestions panel */
+.wt-suggestions { padding: 0; overflow: hidden; margin-bottom: 1.75rem; }
+.wt-suggestions__summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.5rem;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 700;
+  font-size: 0.9rem;
+  list-style: none;
+}
+.wt-suggestions__summary::-webkit-details-marker { display: none; }
+.wt-suggestions__title { display: flex; align-items: center; gap: 0.5rem; }
+.wt-suggestions__meta  { font-size: 0.73rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; }
+.wt-chevron { transition: transform 0.2s; display: inline-block; }
+details[open] .wt-chevron { transform: rotate(180deg); }
+
+.wt-suggestions__body { padding: 0 1.25rem 1.25rem; }
+
+.wt-sug-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  margin-bottom: 1rem;
+}
+.wt-sug-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+.wt-sug-filter--check { cursor: pointer; }
+.wt-sug-filter__lbl   { white-space: nowrap; }
+.wt-sug-select {
+  background: #09090b;
+  border: 1px solid #27272a;
+  color: white;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.72rem;
+  border-radius: 4px;
+}
+.wt-sug-num {
+  width: 70px;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.72rem;
+  background: #09090b;
+  border: 1px solid #27272a;
+  color: white;
+  border-radius: 4px;
+}
+.wt-sug-refresh { font-size: 0.7rem; padding: 0.3rem 0.8rem; margin-left: auto; }
+
+.wt-sug-state { text-align: center; padding: 1.5rem; font-size: 0.82rem; color: var(--text-secondary); }
+.wt-sug-state--err { color: var(--danger-color, #ef4444); }
+
+.wt-sug-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.85rem;
+  max-height: 400px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Suggestion card */
+.wt-sug-card {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--border-color);
+  border-radius: 0.75rem;
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  transition: border-color 0.2s;
+}
+.wt-sug-card:hover { border-color: rgba(255,255,255,0.15); }
+.wt-sug-top  { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
+.wt-sug-name { font-weight: 700; font-size: 0.85rem; }
+.wt-sug-handle { font-size: 0.7rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 2px; }
+.wt-sug-link   { font-size: 0.67rem; padding: 0.22rem 0.55rem; white-space: nowrap; flex-shrink: 0; }
+
+.badge-platform { font-size: 0.58rem; padding: 0.12rem 0.4rem; border-radius: 3px; text-transform: uppercase; font-weight: 800; letter-spacing: 0.04em; }
+.badge-hackerone { background: rgba(255,100,0,0.12); color: #ff6400; border: 1px solid rgba(255,100,0,0.25); }
+.badge-intigriti { background: rgba(71,181,255,0.12); color: #47b5ff; border: 1px solid rgba(71,181,255,0.25); }
+
+.wt-domain-pills { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.domain-pill {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 0.18rem 0.45rem;
+  font-size: 0.65rem;
+  font-family: monospace;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.domain-pill:hover { background: rgba(255,255,255,0.1); color: white; border-color: var(--accent-color, #00a3ff); }
+.domain-more { font-size: 0.62rem; color: var(--text-secondary); align-self: center; }
+
+.wt-add-all { font-size: 0.67rem; padding: 0.28rem 0.6rem; width: 100%; text-align: center; margin-top: auto; }
+
+/* Filter bar */
+.wt-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background: rgba(255,255,255,0.02) !important;
+  margin-bottom: 1.75rem;
+}
+.wt-filterbar__select {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-right: 1rem;
+  border-right: 1px solid rgba(255,255,255,0.05);
+}
+.wt-filterbar__all { font-size: 0.7rem; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; }
+.wt-checkbox { width: 1.1rem; height: 1.1rem; cursor: pointer; accent-color: var(--primary-color, #fff); flex-shrink: 0; }
+
+.wt-search { position: relative; flex: 1; min-width: 180px; }
+.wt-search__icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-secondary); }
+.wt-search__input {
+  width: 100%;
+  padding: 0.48rem 0.75rem 0.48rem 2.1rem;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.83rem;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}
+.wt-search__input:focus { outline: none; border-color: rgba(255,255,255,0.2); }
+
+.wt-filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.wt-pill {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.wt-pill:hover      { border-color: rgba(255,255,255,0.2); color: var(--text-primary); }
+.wt-pill--active    { background: var(--text-primary); color: #0d0d0d; border-color: var(--text-primary); }
+.wt-pill--danger    { border-color: rgba(239,68,68,0.25); color: #ef4444; }
+.wt-pill--danger.wt-pill--active { background: #ef4444; color: white; border-color: #ef4444; }
+
+/* Target grid */
+.wt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 1rem;
+}
+
+.wt-card {
+  position: relative;
+  border-left: 3px solid transparent !important;
+  padding: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  transition: transform 0.2s, box-shadow 0.2s;
+  overflow: hidden;
+}
+.wt-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
+.wt-card--scanning { border-left-color: var(--warning-color, #eab308) !important; }
+.wt-card--done     { border-left-color: var(--success-color, #22c55e) !important; }
+.wt-card--error    { border-left-color: #ef4444 !important; }
+.wt-card.selected-target { border-color: var(--primary-color) !important; background: rgba(255,255,255,0.03); transform: scale(0.99); }
+
+.target-checkbox.wt-checkbox { position: absolute; top: 1rem; left: 1rem; z-index: 5; }
+
+.wt-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding-left: 1.8rem;
+}
+.wt-card__domain { font-size: 0.9rem; font-weight: 700; word-break: break-all; margin-bottom: 0.3rem; }
+
+.wt-badge { display: inline-flex; align-items: center; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid transparent; }
+.wt-badge--ok   { background: rgba(34,197,94,0.1);  color: #22c55e; border-color: rgba(34,197,94,0.2); }
+.wt-badge--live { background: rgba(234,179,8,0.1);  color: #eab308; border-color: rgba(234,179,8,0.2); }
+.wt-badge--err  { background: rgba(239,68,68,0.1);  color: #ef4444; border-color: rgba(239,68,68,0.2); }
+
+.wt-del { background: none; border: none; color: var(--text-secondary); font-size: 0.8rem; cursor: pointer; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.5; flex-shrink: 0; transition: all 0.15s; }
+.wt-del:hover { opacity: 1; background: rgba(239,68,68,0.15); color: #ef4444; }
+
+/* Progress */
+.wt-progress { display: flex; flex-direction: column; gap: 0.3rem; }
+.wt-progress__track { height: 2px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden; }
+.wt-progress__fill  { height: 100%; background: var(--accent-color, #00a3ff); border-radius: 2px; transition: width 1s ease; }
+.wt-progress__lbl   { font-size: 0.65rem; color: var(--text-secondary); }
+
+/* Counts row */
+.wt-counts {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.45rem 0;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+}
+.wt-counts::-webkit-scrollbar { display: none; }
+.wt-count { text-align: center; flex-shrink: 0; }
+.wt-count__val { font-size: 1rem; font-weight: 700; line-height: 1; }
+.wt-count__lbl { font-size: 0.52rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; margin-top: 2px; }
+
+/* Card actions */
+.wt-card__actions { display: flex; gap: 0.5rem; align-items: center; }
+.wt-btn-dash { flex: 1; text-align: center; font-size: 0.72rem; padding: 0.38rem 0.6rem; }
+.wt-btn-sm   { font-size: 0.72rem; padding: 0.38rem 0.7rem; white-space: nowrap; }
+.btn-pause   { border-color: rgba(255,255,255,0.1); }
+
+/* Bulk bar */
+.wt-bulk {
+  position: fixed;
+  bottom: 2rem;
+  left: 50%;
+  transform: translateX(-50%) translateY(200%);
+  z-index: 1000;
+  width: min(480px, 92vw);
+  padding: 0.75rem 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(12,12,12,0.95);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--primary-color, #fff);
+  box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+  transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  gap: 1rem;
+}
+.wt-bulk__left  { display: flex; align-items: center; gap: 0.6rem; }
+.wt-bulk__count { background: var(--primary-color, #fff); color: #000; padding: 0.18rem 0.55rem; border-radius: 4px; font-weight: 800; font-size: 0.78rem; }
+.wt-bulk__label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.wt-bulk__actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.wt-bulk-btn  { padding: 0.35rem 0.65rem; font-size: 0.67rem; }
+.wt-bulk-btn--close { opacity: 0.5; }
+
+/* Empty state */
+.wt-empty { text-align: center; padding: 5rem 2rem; border-style: dashed !important; background: rgba(255,255,255,0.01) !important; }
+.wt-empty__icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.15; }
+.wt-empty h3 { margin: 0 0 0.5rem; }
+.wt-empty p  { color: var(--text-secondary); font-size: 0.85rem; max-width: 380px; margin: 0 auto 1.5rem; }
+
+/* Modal */
+.wt-modal { position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center; }
+.wt-modal__bg  { position: absolute; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(5px); }
+.wt-modal__box { position: relative; z-index: 1; width: min(540px, 96vw); max-height: 92vh; overflow-y: auto; margin: 0; padding: 2rem; box-shadow: 0 24px 50px rgba(0,0,0,0.5); }
+.wt-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+.wt-modal__head h3 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.wt-modal__close { background: none; border: none; color: var(--text-secondary); font-size: 1.4rem; cursor: pointer; line-height: 1; }
+.wt-modal__close:hover { color: var(--text-primary); }
+
+.wt-label { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); font-weight: 700; margin-bottom: 5px; }
+.wt-textarea {
+  width: 100%;
+  font-family: 'Fira Code', 'Courier New', monospace;
+  font-size: 0.83rem;
+  resize: vertical;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 6px;
+  color: var(--text-primary);
+  padding: 0.6rem 0.75rem;
+  box-sizing: border-box;
+  transition: border-color 0.2s;
+}
+.wt-textarea:focus { outline: none; border-color: var(--accent-color, #00a3ff); }
+.wt-count-hint { font-size: 0.68rem; color: var(--text-secondary); margin: 0.25rem 0 1.1rem; }
+.wt-select {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  background: rgba(0,0,0,0.2);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.83rem;
+  margin-bottom: 1.1rem;
+  box-sizing: border-box;
+}
+
+.wt-advanced { margin-bottom: 1.25rem; border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; overflow: hidden; }
+.wt-advanced__summary { padding: 0.6rem 0.9rem; font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; cursor: pointer; user-select: none; background: rgba(0,0,0,0.1); list-style: none; }
+.wt-advanced__summary::-webkit-details-marker { display: none; }
+.wt-load-last { font-size: 0.7rem; padding: 0.3rem 0.6rem; margin: 0.6rem 0.9rem 0; }
+.wt-pipeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 1rem;
+  padding: 0.9rem;
+  background: rgba(0,0,0,0.1);
+}
+.wt-phase-name { font-size: 0.58rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px; margin-bottom: 0.5rem; }
+.wt-check { display: flex; align-items: center; gap: 7px; font-size: 0.76rem; margin-bottom: 5px; cursor: pointer; color: var(--text-primary); }
+.wt-check input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--primary-color, #fff); }
+.wt-submit { width: 100%; padding: 0.8rem; font-size: 0.88rem; font-weight: 700; }
+
+/* Responsive */
+@media (max-width: 600px) {
+  .wt-header  { flex-direction: column; }
+  .wt-grid    { grid-template-columns: 1fr; }
+  .wt-modal__box { padding: 1.25rem 1rem; }
+  .wt-sug-filters { flex-direction: column; align-items: flex-start; }
+  .wt-sug-refresh { margin-left: 0; width: 100%; }
+  .wt-bulk { flex-direction: column; gap: 0.5rem; }
+  .wt-bulk__actions { width: 100%; justify-content: center; }
+}
+@media (max-width: 400px) {
+  .wt-stat { max-width: none; }
+}
 </style>
+
+
+<script>
+  // ── Modal
+  function openModal() {
+    document.getElementById('addModal').style.display = 'flex';
+    setTimeout(() => document.getElementById('domainsInput').focus(), 50);
+  }
+  function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+  function updateCount() {
+    const raw   = document.getElementById('domainsInput').value;
+    const count = raw.replace(/,/g, '\n').split('\n').filter(d => d.trim().length > 1).length;
+    document.getElementById('domain-count').textContent =
+      count + (count === 1 ? ' domain recognized' : ' domains recognized');
+  }
+
+  // ── Suggestions (async)
+  function addSuggestionDomain(domain) {
+    const ta = document.getElementById('domainsInput');
+    const existing = ta.value.split('\n').map(d => d.trim()).filter(Boolean);
+    if (!existing.includes(domain)) { ta.value = [...existing, domain].join('\n'); updateCount(); }
+    openModal();
+  }
+  function addAllDomains(btn) {
+    const domains  = btn.dataset.domains.split('\n').map(d => d.trim()).filter(Boolean);
+    const ta       = document.getElementById('domainsInput');
+    const existing = new Set(ta.value.split('\n').map(d => d.trim()).filter(Boolean));
+    domains.forEach(d => existing.add(d));
+    ta.value = [...existing].join('\n');
+    updateCount();
+    openModal();
+  }
+
+  let suggestionsLoaded = false;
+  async function loadSuggestions(force = false) {
+    if (suggestionsLoaded && !force) return;
+    const loading = document.getElementById('suggestions-loading');
+    const grid    = document.getElementById('suggestions-grid');
+    const errEl   = document.getElementById('suggestions-error');
+    const countEl = document.getElementById('suggestions-count');
+
+    loading.style.display = 'block';
+    grid.style.display    = 'none';
+    errEl.style.display   = 'none';
+    countEl.textContent   = 'loading…';
+
+    try {
+      const params = new URLSearchParams({
+        program_type: 'web',
+        only_private: document.getElementById('filter-private').checked,
+        only_new:     document.getElementById('filter-new').checked,
+        max_reports:  document.getElementById('filter-max-reports').value,
+        limit:        30,
+        platform:     document.getElementById('filter-platform').value,
+      });
+      const r    = await fetch(`/api/bugbounty/suggestions?${params}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+
+      grid.innerHTML = data.length
+        ? data.map(renderSuggestionCard).join('')
+        : '<div style="color:var(--text-secondary);font-size:0.82rem;padding:1rem">No programs matched your filters.</div>';
+
+      countEl.textContent = `${data.length} programs`;
+      suggestionsLoaded   = !force;
+      grid.style.display  = '';
+    } catch (e) {
+      errEl.textContent   = `Failed to load: ${e.message}`;
+      errEl.style.display = 'block';
+      countEl.textContent = 'error';
+    } finally {
+      loading.style.display = 'none';
+    }
+  }
+
+  function renderSuggestionCard(prog) {
+    const managed = prog.managed ? `<span class="wt-badge wt-badge--ok" style="font-size:0.58rem">MANAGED</span>` : '';
+    const pills   = (prog.domains || []).slice(0, 5)
+      .map(d => `<button class="domain-pill" onclick="addSuggestionDomain('${d}')">${d}</button>`).join('');
+    const more    = (prog.domains?.length > 5) ? `<span class="domain-more">+${prog.domains.length - 5} more</span>` : '';
+    const all     = (prog.domains || []).join('\\n');
+    return `
+    <div class="wt-sug-card">
+      <div class="wt-sug-top">
+        <div>
+          <div class="wt-sug-name">${prog.name}</div>
+          <div class="wt-sug-handle">
+            <span class="badge-platform badge-${prog.platform}">${prog.platform}</span>
+            @${prog.handle} ${managed}
+          </div>
+        </div>
+        <a href="${prog.url}" target="_blank" rel="noopener" class="btn btn-outline wt-sug-link">VIEW →</a>
+      </div>
+      ${pills || more ? `<div class="wt-domain-pills">${pills}${more}</div>` : ''}
+      <button class="btn btn-outline wt-add-all" onclick="addAllDomains(this)" data-domains="${all}">+ ADD ALL</button>
+    </div>`;
+  }
+
+  ['filter-private', 'filter-new', 'filter-platform'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', () => loadSuggestions(true));
+  });
+
+  // ── Filter
+  let currentStatusFilter = 'all';
+  function setStatusFilter(status, btn) {
+    currentStatusFilter = status;
+    document.querySelectorAll('.wt-pill').forEach(b => b.classList.remove('wt-pill--active'));
+    btn.classList.add('wt-pill--active');
+    filterTargets();
+  }
+  function filterTargets() {
+    const q = document.getElementById('target-search').value.toLowerCase();
+    document.querySelectorAll('.wt-card').forEach(card => {
+      const matchQ   = card.dataset.domain.includes(q);
+      const findings = parseInt(card.dataset.findings || '0');
+      const matchS   =
+        currentStatusFilter === 'all'        ? true :
+        currentStatusFilter === 'vulnerable' ? findings > 0 :
+        card.dataset.status === currentStatusFilter;
+      const visible = matchQ && matchS;
+      card.style.display = visible ? '' : 'none';
+      if (!visible) {
+        const cb = card.querySelector('.target-checkbox');
+        if (cb?.checked) { cb.checked = false; onTargetSelect(cb); }
+      }
+    });
+  }
+
+  // ── Selection
+  function toggleSelectAll(masterCb) {
+    document.querySelectorAll('.wt-card').forEach(card => {
+      if (card.style.display !== 'none') {
+        const cb = card.querySelector('.target-checkbox');
+        cb.checked = masterCb.checked;
+        onTargetSelect(cb);
+      }
+    });
+  }
+  function onTargetSelect(cb) {
+    cb.closest('.wt-card').classList.toggle('selected-target', cb.checked);
+    updateBulkBar();
+  }
+  function updateBulkBar() {
+    const count = document.querySelectorAll('.target-checkbox:checked').length;
+    document.getElementById('selected-count').textContent = count;
+    document.getElementById('bulk-bar').style.transform =
+      count > 0 ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(200%)';
+  }
+  function cancelSelection() {
+    document.querySelectorAll('.target-checkbox:checked').forEach(cb => { cb.checked = false; onTargetSelect(cb); });
+    document.getElementById('select-all-targets').checked = false;
+  }
+  async function bulkAction(type) {
+    const ids = Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb => cb.value);
+    if (!ids.length) return;
+    if (type === 'delete' && !confirm(`Delete ${ids.length} targets?`)) return;
+    await Promise.all(ids.map(id => fetch(`/api/targets/${id}/${type}`, { method: 'POST' })));
+    location.reload();
+  }
+
+  // ── Pause/Resume
+  async function togglePause(targetId, isPaused, btn) {
+    btn.disabled = true; btn.textContent = '…';
+    const r = await fetch(`/api/targets/${targetId}/${isPaused ? 'resume' : 'pause'}`, { method: 'POST' });
+    if (r.ok) { btn.textContent = isPaused ? 'PAUSE' : 'RESUME'; btn.onclick = () => togglePause(targetId, !isPaused, btn); }
+    btn.disabled = false;
+  }
+
+  // ── Polling
+  async function pollTargets() {
+    const cards = document.querySelectorAll('.wt-card');
+    if (!cards.length) return;
+
+    let totalSubs = 0, totalEndp = 0, totalFind = 0,
+        totalParams = 0, totalSecrets = 0, totalJs = 0, scanningCount = 0;
+
+    for (const card of cards) {
+      try {
+        const id = card.dataset.targetId;
+        const r  = await fetch(`/api/targets/${id}/refresh`);
+        if (!r.ok) continue;
+        const t  = await r.json();
+        const qs = sel => card.querySelector(sel);
+
+        const badge = qs('.status-badge');
+        if (badge) {
+          badge.textContent = t.paused ? 'PAUSED' : (t.status || '').toUpperCase();
+          badge.className   = 'wt-badge status-badge ' + (
+            t.status === 'Completed' ? 'wt-badge--ok' :
+            t.status === 'Error'     ? 'wt-badge--err' : 'wt-badge--live');
+        }
+
+        const prog = qs('.wt-progress');
+        if (prog) {
+          if (t.status === 'Scanning' && !t.paused) {
+            prog.style.display = '';
+            qs('.prog-fill').style.width  = (t.scan_progress || 5) + '%';
+            qs('.prog-phase').textContent = [t.current_phase, t.current_step].filter(Boolean).join(' — ');
+            scanningCount++;
+          } else prog.style.display = 'none';
+        }
+
+        const pauseBtn = qs('.btn-pause');
+        if (pauseBtn) { pauseBtn.disabled = false; pauseBtn.textContent = t.paused ? 'RESUME' : 'PAUSE'; pauseBtn.onclick = () => togglePause(id, t.paused, pauseBtn); }
+
+        const sCount   = (t.subdomains  || []).length;
+        const eCount   = (t.endpoints   || []).length;
+        const pCount   = (t.parameters  || []).length;
+        const fCount   = (t.findings    || []).length;
+        const secCount = (t.secrets     || []).length;
+        const jsFCount = (t.js_findings || []).length;
+
+        const setEl = (sel, val, color) => { const el = qs(sel); if (!el) return; el.textContent = val; if (color !== undefined) el.style.color = color; };
+        setEl('.count-subdomains',  sCount);
+        setEl('.count-endpoints',   eCount);
+        setEl('.count-params',      pCount);
+        setEl('.count-secrets',     secCount);
+        setEl('.count-js-findings', jsFCount);
+        setEl('.count-findings',    fCount, fCount > 0 ? 'var(--danger-color)' : '');
+
+        card.dataset.findings = fCount;
+        card.dataset.status   = t.status;
+        totalSubs += sCount; totalEndp += eCount; totalParams += pCount;
+        totalFind += fCount; totalSecrets += secCount; totalJs += jsFCount;
+      } catch (_) {}
+    }
+
+    const sid = id => document.getElementById(id);
+    ({ 'stat-total-scanning': scanningCount, 'stat-total-subs': totalSubs,
+       'stat-total-endpoints': totalEndp, 'stat-total-params': totalParams,
+       'stat-total-findings': totalFind, 'stat-total-secrets': totalSecrets,
+       'stat-total-js': totalJs
+    }) |> Object.entries |> (entries => entries.forEach(([id, val]) => { const el = sid(id); if (el) el.textContent = val; }));
+  }
+
+  pollTargets();
+  setInterval(pollTargets, 5000);
+
+  // ── Pipeline persistence
+  const addForm       = document.getElementById('addForm');
+  const loadLastBtn   = document.getElementById('loadLastPipelineBtn');
+  const pipelineSteps = document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
+
+  loadLastBtn?.addEventListener('click', () => {
+    const last = localStorage.getItem('lastPipelineSteps');
+    if (!last) return;
+    const saved = JSON.parse(last);
+    pipelineSteps.forEach(cb => { cb.checked = saved.includes(cb.value); });
+  });
+  addForm?.addEventListener('submit', () => {
+    const selected = Array.from(pipelineSteps).filter(cb => cb.checked).map(cb => cb.value);
+    localStorage.setItem('lastPipelineSteps', JSON.stringify(selected));
+  });
+</script>
 
 {% endblock %}

@@ -3,38 +3,143 @@
 {% block title %}Prompt Templates{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+<div class="page-header">
     <h2>AI SKILLZ</h2>
-    <div style="display: flex; gap: 1rem; align-items: center;">
-        <form action="{{ url_for('template_bulk_upload') }}" method="POST" enctype="multipart/form-data" style="margin: 0;">
-            <input type="file" name="files" multiple accept=".md,.txt" id="bulk-upload" style="display: none;" onchange="this.form.submit()">
-            <button type="button" class="btn btn-outline" onclick="document.getElementById('bulk-upload').click()">BULK UPLOAD</button>
+    <div class="page-header__actions">
+        <form action="{{ url_for('template_bulk_upload') }}" method="POST" enctype="multipart/form-data">
+            <input type="file" name="files" multiple accept=".md,.txt" id="bulk-upload"
+                style="display: none;" onchange="this.form.submit()">
+            <button type="button" class="btn btn-outline"
+                onclick="document.getElementById('bulk-upload').click()">BULK UPLOAD</button>
         </form>
         <a href="{{ url_for('template_create') }}" class="btn btn-primary">NEW TEMPLATE</a>
     </div>
 </div>
-<pre>[+] the templates will saved and used as skillz for ai agent, ai food 😋</pre>
+
+<pre class="info-banner">[+] the templates will saved and used as skillz for ai agent, ai food 😋</pre>
 
 <div class="card">
-    <div style="display: flex; flex-direction: column; gap: 1rem;">
+    <div class="list-container">
         {% for file in files %}
-        <div
-            style="display: flex; justify-content: space-between; align-items: center; padding: 1rem; border-bottom: 1px solid var(--border-color);">
-            <div style="display: flex; align-items: center; gap: 1rem;">
-                <span style="font-size: 1.2rem;">📄</span>
-                <span style="font-weight: 600;">{{ file }}</span>
+        <div class="list-item">
+            <div class="list-item__content">
+                <span class="list-item__icon">📄</span>
+                <span class="list-item__title">{{ file }}</span>
             </div>
-            <div style="display: flex; gap: 0.5rem;">
-                <a href="{{ url_for('template_edit', filename=file) }}" class="btn btn-outline"
-                    style="font-size: 0.75rem;">EDIT</a>
+            <div class="list-item__actions">
+                <a href="{{ url_for('template_edit', filename=file) }}" class="btn btn-outline btn-sm">EDIT</a>
                 <form action="{{ url_for('template_delete', filename=file) }}" method="POST"
-                    onsubmit="return confirm('Delete this template?');" style="display: inline;">
-                    <button type="submit" class="btn btn-danger"
-                        style="font-size: 0.75rem; padding: 0.5rem 0.75rem;">DELETE</button>
+                    onsubmit="return confirm('Delete this template?');">
+                    <button type="submit" class="btn btn-danger btn-sm">DELETE</button>
                 </form>
             </div>
         </div>
         {% endfor %}
     </div>
 </div>
+
+<style>
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 2rem;
+    gap: 1rem;
+}
+
+.page-header__actions {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.page-header__actions form {
+    display: contents;
+}
+
+.info-banner {
+    margin-bottom: 1.5rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.list-container {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.list-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem;
+    border-bottom: 1px solid var(--border-color);
+    gap: 1rem;
+}
+
+.list-item__content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    min-width: 0;
+    flex: 1;
+}
+
+.list-item__icon {
+    font-size: 1.2rem;
+    flex-shrink: 0;
+}
+
+.list-item__title {
+    font-weight: 600;
+    word-break: break-word;
+}
+
+.list-item__actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.list-item__actions form {
+    display: contents;
+}
+
+.btn-sm {
+    font-size: 0.75rem;
+    padding: 0.5rem 0.75rem;
+}
+
+@media (max-width: 480px) {
+    .page-header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .page-header__actions {
+        width: 100%;
+    }
+
+    .page-header__actions .btn {
+        flex: 1;
+        text-align: center;
+    }
+
+    .list-item {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .list-item__actions {
+        width: 100%;
+    }
+
+    .list-item__actions .btn {
+        flex: 1;
+        text-align: center;
+    }
+}
+</style>
 {% endblock %}
