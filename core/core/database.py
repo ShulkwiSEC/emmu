@@ -122,6 +122,7 @@ class SecurityData(Base):
     hunter_logs    = Column(JSON, default=list)
     shodan_intel   = Column(JSON, default=list)
     mobile_findings= Column(JSON, default=dict)
+    plugin_data    = Column(JSON, default=dict)
 
     target = relationship("Target", back_populates="security_data")
 
@@ -142,12 +143,16 @@ class Mission(Base):
 
 
 # ── Database Setup ────────────────────────────────────────────────────────────
+from core.core.config import Config
 
-DB_PATH = os.path.join(os.getcwd(), "data", "scans.db")
-os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+DB_PATH = Config.DB_PATH
+
+# SQLAlchemy requires 4 slashes for absolute paths on Linux/WSL
+# If DB_PATH starts with /, f"sqlite:///{DB_PATH}" becomes sqlite:////path
+_db_uri = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
-    f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False}
+    _db_uri, connect_args={"check_same_thread": False}
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
@@ -165,9 +170,16 @@ def init_db():
     Base.metadata.create_all(bind=engine)
 
     with engine.connect() as con:
-        # WAL mode for high-concurrency writes
-        con.execute(text("PRAGMA journal_mode=WAL"))
-        con.execute(text("PRAGMA synchronous=NORMAL"))
+        # WAL mode for high-concurrency writes (try but fallback if filesystem doesn't support shm/locking)
+        try:
+            con.execute(text("PRAGMA journal_mode=WAL"))
+            con.execute(text("PRAGMA synchronous=NORMAL"))
+        except Exception:
+            try:
+                con.execute(text("PRAGMA journal_mode=DELETE"))
+                con.execute(text("PRAGMA synchronous=FULL"))
+            except Exception:
+                pass
 
         # ── Target migrations ─────────────────────────────────────────────
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN completed_steps JSON DEFAULT '[]'")
@@ -187,6 +199,7 @@ def init_db():
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN shodan_intel JSON DEFAULT '[]'")
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN mobile_findings JSON DEFAULT '{}'")
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN ports JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE security_data ADD COLUMN plugin_data JSON DEFAULT '{}'")
 
         # Migrate old js_assets column to assets if it existed
         try:

@@ -25,6 +25,7 @@ from core.emmu.achievements import ACHIEVEMENT_MANAGER
 from core.emmu.writeups import WRITEUP_MANAGER
 from core.bugbounty.web.scanner import PIPELINE
 from core.bugbounty.mobile import MOBILE_PIPELINE
+from core.bugbounty.web.scanner.plugin_registry import PLUGIN_REGISTRY
 from core.bugbounty.mobile.patterns import CATEGORIES
 from core.core.missions import MISSION_MANAGER
 from core.core.manager import EMMU_MANAGER
@@ -355,7 +356,8 @@ def targets_view():
         active_page="targets",
         targets=targets,
         phases=PIPELINE.PHASES,
-        target_type="web"
+        target_type="web",
+        ui_plugins=PLUGIN_REGISTRY.get_ui_plugins()
     )
 
 
@@ -751,6 +753,8 @@ def target_detail(target_id):
         api_routes=target.get("api_routes", {}),
         hunter_logs=target.get("hunter_logs", []),
         mobile_categories=safe_categories,
+        plugin_data=target.get("plugin_data", {}),
+        ui_plugins=PLUGIN_REGISTRY.get_ui_plugins(),
     )
 
 

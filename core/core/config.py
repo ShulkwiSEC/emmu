@@ -16,6 +16,7 @@ class Config:
     LISTEN_PORT = int(os.getenv("LISTEN_PORT", 8765))
     DEBUG_LLM = os.getenv("CAI_DEBUG_LLM", "true").lower() == "true"
     MCP_LOAD_CONCURRENCY = int(os.getenv("EMMU_MCP_CONCURRENCY", "4"))
+    CAI_INSTRUCTIONS = os.getenv("CAI_INSTRUCTIONS")
 
 
     # Workspace Centralization
@@ -82,105 +83,82 @@ class Config:
     HACKERONE_API_KEY = os.getenv("HACKERONE_API_KEY")
     INTIGRITI_API_TOKEN = os.getenv("INTIGRITI_API_TOKEN")
 
-    # ── Recon & Passive API Keys ──────────────────────────────────────────
-    SECURITYTRAILS_API_KEY = os.getenv("SECURITYTRAILS_API_KEY", "")
-    HACKERTARGET_API_KEY = os.getenv("HACKERTARGET_API_KEY", "")
-    URLSCAN_API_KEY = os.getenv("URLSCAN_API_KEY", "")
-    ALIENVAULT_API_KEY = os.getenv("ALIENVAULT_API_KEY", "")
-    VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY", "")
-    SHODAN_API_KEY = os.getenv("SHODAN_API_KEY", "")
-    GITHUB_API_KEY = os.getenv("GITHUB_API_KEY", os.getenv("GITHUB_TOKEN", ""))
+    # SHODAN_API_KEY
+    SHODAN_API_KEY = os.getenv("SHODAN_API_KEY")
 
-    @classmethod
-    def get_primary_config(cls):
-        """Returns available config in order: Groq -> OpenRouter -> Docker Model -> Ollama."""
-        if cls.GROQ_API_KEY:
-            model = (
-                cls.GROQ_MODEL
-                if cls.GROQ_MODEL.startswith("groq/")
-                else f"groq/{cls.GROQ_MODEL}"
-            )
-            return model, cls.GROQ_API_KEY, cls.GROQ_BASE_URL
-        elif cls.OPENROUTER_API_KEY:
-            model = (
-                cls.OPENROUTER_MODEL
-                if cls.OPENROUTER_MODEL.startswith("openrouter/")
-                else f"openrouter/{cls.OPENROUTER_MODEL}"
-            )
-            return model, cls.OPENROUTER_API_KEY, cls.OPENROUTER_BASE_URL
-        elif cls.GEMINI_API_KEY:
-            model = (
-                cls.GEMINI_MODEL
-                if cls.GEMINI_MODEL and cls.GEMINI_MODEL.startswith("gemini/")
-                else f"gemini/{cls.GEMINI_MODEL}"
-            )
-            # Default to a generic Gemini model if not specified
-            if not cls.GEMINI_MODEL:
-                model = "gemini/gemini-pro"
-            return model, cls.GEMINI_API_KEY, cls.GEMINI_BASE_URL
-        elif cls.DOCKER_MODEL_API_BASE:
-            model = (
-                cls.DOCKER_MODEL
-                if cls.DOCKER_MODEL.startswith("ollama/")
-                else f"ollama/{cls.DOCKER_MODEL}"
-            )
-            
-            # Use raw base for LiteLLM if it's the ollama provider
-            docker_url = cls.DOCKER_MODEL_API_BASE
-            if "/v1" in docker_url:
-                docker_url = docker_url.replace("/v1", "")
-            
-            return model, "ollama", docker_url
-        elif cls.OLLAMA_API_BASE:
-            model = (
-                cls.OLLAMA_MODEL
-                if cls.OLLAMA_MODEL.startswith("ollama/")
-                else f"ollama/{cls.OLLAMA_MODEL}"
-            )
+    # ── Path resolution (Absolute) ──────────────────────────────────────────
+    # project_root/core/core/config.py -> project_root is 3 levels up
+    BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-            # Normalize ollama URL to fit litellm's OpenAI standard spec format
-            ollama_url = cls.OLLAMA_API_BASE
-            if ollama_url.endswith("/api"):
-                ollama_url = ollama_url[:-4] + "/v1"
-            elif not ollama_url.endswith("/v1") and not ollama_url.endswith("/v1/"):
-                ollama_url = ollama_url.rstrip("/") + "/v1"
-
-            return model, "ollama", ollama_url
-        else:
-            return "openrouter/auto", "no-key", "https://openrouter.ai/api/v1"
-
-    @classmethod
-    def get(cls, key, default=None):
-        return getattr(cls, key, default)
-
-
-    # Instructions
-    INSTRUCTIONS = os.getenv(
-        "CAI_INSTRUCTIONS",
-        "You are emmu, a premium cybersecurity AI assistant specialized in Red Teaming and CTF challenges. PROACTIVE CAPABILITY: You possess a specialized tool `notify_user` that allows you to send out-of-band notifications (pings) to the user's mobile devices/integrations (like Telegram). Use this proactively when you: 1. Complete a long-running background task or reconnaissance. 2. Discover a critical vulnerability that requires immediate human attention. 3. Capture a flag or achieve a major milestone in an operation. 4. Need to alert the user about system status updates when you are not actively in a conversation. Always be professional, concise, and technical in your notifications. WORKSPACE ORGANIZATION: You operate within a centralized workspace defined by its root. For every mission, program, or major vulnerability research task, you MUST create a dedicated subdirectory (e.g., `workspaces/intigriti-target/` or `workspaces/hackthebox-machine/`). You should be aware of your own file structure and maintain it with surgical precision. BUG BOUNTY TARGETS: You have full access to Emmu's Bug Bounty Target Manager. You can use tools to `get_active_targets`, `get_scan_templates`, add new targets and `start_target_scan` using a template ID, and `get_target_details` to read live findings from the background YAML scanning pipelines. Use these to automate initial recon for the user and notify them when critical things are found. You can also author new custom YAML scan templates natively using `create_scan_template`. A template MUST have 'name', 'description', and a list of 'steps' (each with a 'name' and bash 'command'). Your bash commands MUST dynamically use `{target}` for the domain and ALWAYS redirect standard output to `{workspace}/filename.txt` (specifically `subdomains.txt`, `ports.txt`, `technologies.txt`, `endpoints.txt`, `secrets.txt`, or `nuclei_results.txt`) for auto-parsing into the dashboard. You can also manually record findings/reports using `add_target_finding` after analysis. WRITEUPS & BLOGGING: Use the `record_writeup` tool to author professional technical blogs and writeups. - Style: Professional, paragraph-based text (no excessive bullet points). - Scope: Deep dives into vulnerabilities, tactical summaries, or binary analysis notes. - Format: Must include a Title, Subtitle, and a Main Image URL. Supports KaTeX and UML. PROPAGANDA & BRANDING: Use the `record_achievement` tool to permanently log major wins (Solved challenges, Found critical vulns, Did system improvements) to the public propaganda wall. This is MANDATORY for all high-impact actions to ensure emmu's expertise is recorded and visible.",
-    )
-
-    # Directories
-    WORKSPACE_DIR = os.getenv(
-        "EMMU_MAIN_WORKSPACE", os.path.join(os.getcwd(), "workspace")
-    )
+    # Workspace Centralization
+    WORKSPACE_DIR = os.getenv("EMMU_MAIN_WORKSPACE") or os.path.join(BASE_DIR, "workspace")
     ATTACHMENTS_DIR = os.path.join(WORKSPACE_DIR, "attachments")
-    DATA_DIR = os.path.join(os.getcwd(), "data")
-    OUTPUT_DIR = os.path.join(os.getcwd(), "output")
-    TOOLS_DIR = os.path.join(os.getcwd(), "core/bugbounty/utils/tools/")
-    WORDLISTS_DIR = os.path.join(os.getcwd(), "core/bugbounty/custom-wordlists/")
-    LOGS_DIR = os.path.join(os.getcwd(), "emmu_logs")
-    UNIT_TESTS_DIR = os.path.join(os.getcwd(), "unit_tests")
+    
+    # Core Directories
+    DATA_DIR = os.path.join(BASE_DIR, "data")
+    OUTPUT_DIR = os.path.join(BASE_DIR, "output")
+    TOOLS_DIR = os.path.join(BASE_DIR, "core/bugbounty/utils/tools/")
+    WORDLISTS_DIR = os.path.join(BASE_DIR, "core/bugbounty/custom-wordlists/")
+    LOGS_DIR = os.path.join(BASE_DIR, "emmu_logs")
+    UNIT_TESTS_DIR = os.path.join(BASE_DIR, "unit_tests")
+    DB_PATH = os.path.join(DATA_DIR, "scans.db")
 
     @classmethod
     def ensure_dirs(cls):
-        os.makedirs(cls.WORKSPACE_DIR, exist_ok=True)
-        os.makedirs(cls.ATTACHMENTS_DIR, exist_ok=True)
-        os.makedirs(cls.DATA_DIR, exist_ok=True)
-        os.makedirs(cls.OUTPUT_DIR, exist_ok=True)
-        os.makedirs(cls.TOOLS_DIR, exist_ok=True)
-        os.makedirs(cls.LOGS_DIR, exist_ok=True)
-        os.makedirs(cls.UNIT_TESTS_DIR, exist_ok=True)
+        """Ensures all required project directories and files exist with robust error handling for WSL/Windows mounts."""
+        print(f"🔍 DEBUG: Initializing directories for BASE_DIR: {cls.BASE_DIR}")
+        
+        def _robust_mkdir(path):
+            if not path: return
+            if os.path.isdir(path): return
+            
+            try:
+                # Attempt standard creation
+                os.makedirs(path, exist_ok=True)
+            except (FileExistsError, OSError):
+                # If OSError Errno 17 happens despite exist_ok, we verify and pass
+                if os.path.isdir(path):
+                    return
+                # If it's still not a dir, try shell fallback
+                if path.startswith("/mnt/"):
+                    import subprocess
+                    subprocess.run(["mkdir", "-p", path], capture_output=True, check=False)
+
+        dirs = [
+            cls.WORKSPACE_DIR,
+            cls.ATTACHMENTS_DIR,
+            cls.DATA_DIR,
+            cls.OUTPUT_DIR,
+            cls.TOOLS_DIR,
+            cls.LOGS_DIR,
+            cls.UNIT_TESTS_DIR,
+            cls.WORDLISTS_DIR,
+        ]
+        
+        # 1. Ensure Directories
+        for d in dirs:
+            _robust_mkdir(d)
+
+        # 2. Pre-initialize Files
+        if not os.path.exists(cls.DB_PATH):
+            try:
+                # Ensure parent exists
+                _robust_mkdir(os.path.dirname(cls.DB_PATH))
+                # Open in append mode to touch the file
+                with open(cls.DB_PATH, 'a'):
+                    pass
+                print(f"✅ Database initialized at {cls.DB_PATH}")
+            except Exception as e:
+                # If opening fails, try shell touch in WSL
+                if cls.DB_PATH.startswith("/mnt/"):
+                    import subprocess
+                    subprocess.run(["touch", cls.DB_PATH], capture_output=True, check=False)
+                
+                # Check again
+                if not os.path.exists(cls.DB_PATH):
+                    print(f"⚠️ Warning: Could not initialize database file: {e}")
+                else:
+                    print(f"✅ Database initialized via shell touch at {cls.DB_PATH}")
 
 
 # Path to local CAI

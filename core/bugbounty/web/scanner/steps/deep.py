@@ -1269,4 +1269,20 @@ async def _rule_based_hunter(ctx: ScanContext, tm) -> None:
 
 # ── Registry Export ───────────────────────────────────────────────────────────
 
+import importlib
+import pkgutil
+import os
+import logging
+logger = logging.getLogger(__name__)
+
+# Search for any standalone python files in this directory and load their register_step wrappers
+current_dir = os.path.dirname(__file__)
+for _, module_name, _ in pkgutil.iter_modules([current_dir]):
+    if module_name not in ('deep', 'active', 'passive', '__init__'):
+        try:
+            importlib.import_module(f"core.bugbounty.web.scanner.steps.{module_name}")
+            logger.info(f"Loaded dynamic web scanner step plugin: {module_name}")
+        except Exception as e:
+            logger.error(f"Failed to load dynamic web scanner step '{module_name}': {e}")
+
 ALL_STEPS = list(STEP_REGISTRY.keys())

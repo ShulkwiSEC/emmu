@@ -23,62 +23,55 @@
 {% set total_params = targets|map(attribute='parameters')|map('length')|sum %}
 {% set total_eps = targets|map(attribute='endpoints')|map('length')|sum %}
 {% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
+
 <div style="display:flex; gap:1rem; margin-bottom:2rem; flex-wrap:wrap;">
     <div class="card"
         style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px; background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0) 100%);">
-        <div id="stat-total-targets" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ targets|length
-            }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Targets</div>
+        <div id="stat-total-targets" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ targets|length }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Targets</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
         <div id="stat-total-scanning"
-            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ active_count
-            }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Scanning</div>
+            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ active_count }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Scanning</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
         <div id="stat-total-findings"
             style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; {% if total_findings %}color:var(--danger-color);{% endif %}">
             {{ total_findings }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Findings</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Findings</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-subs" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ total_subs }}
-        </div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Subdomains</div>
+        <div id="stat-total-subs" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em;">{{ total_subs }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Subdomains</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-endpoints" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#3b82f6;">{{ total_eps }}
-        </div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Endpoints</div>
+        <div id="stat-total-endpoints" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#3b82f6;">{{ total_eps }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Endpoints</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
-        <div id="stat-total-params" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#60a5fa;">{{ total_params }}
-        </div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Params</div>
+        <div id="stat-total-params" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#60a5fa;">{{ total_params }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Params</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
         <div id="stat-total-secrets"
-            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#ec4899;">{{ total_secrets
-            }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Leaks</div>
-            </div>
+            style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#ec4899;">{{ total_secrets }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Leaks</div>
+    </div>
+    {% for plugin in ui_plugins %}
+    <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
+        {% set plugin_total = targets | map(attribute='plugin_data') | select() | map(attribute=plugin.id) | select() | map('length') | sum %}
+        <div id="stat-total-{{ plugin.id }}" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--{{ plugin.color }});">{{ plugin_total }}</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">{{ plugin.name }}</div>
+    </div>
+    {% endfor %}
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
         <div id="stat-total-js" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:var(--warning-color);">{{ total_js_findings }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            JS Finds</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">JS Finds</div>
     </div>
     <div class="card" style="margin:0; padding:1rem 1.5rem; text-align:center; flex:1; min-width:90px;">
         <div id="stat-total-shodan" style="font-size:2rem; font-weight:800; letter-spacing:-0.04em; color:#a78bfa;">{{ total_shodan }}</div>
-        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">
-            Shodan</div>
+        <div style="font-size:0.65rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.06em;">Shodan</div>
     </div>
 </div>
 
@@ -112,15 +105,13 @@
     </div>
 </div>
 
-
-
 {% if targets %}
 <div class="grid" id="targets-grid">
     {% for t in targets %}
     <div class="card target-card" data-target-id="{{ t.id }}" data-status="{{ t.status }}"
         data-domain="{{ t.domain|lower }}" data-findings="{{ t.findings|length }}"
         data-paused="{{ 'true' if t.paused else 'false' }}"
-        style="margin:0; position:relative; overflow:hidden; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
+        style="margin:0; position:relative; overflow:hidden; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
               {% if t.status == 'Scanning' and not t.paused %}border-left:3px solid var(--warning-color);{% elif t.status == 'Completed' %}border-left:3px solid var(--success-color);{% elif t.status == 'Error' %}border-left:3px solid var(--danger-color);{% endif %}">
 
         <input type="checkbox" class="target-checkbox" value="{{ t.id }}" onchange="onTargetSelect(this)"
@@ -128,10 +119,8 @@
 
         <div
             style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.75rem; padding-left: 2rem;">
-
             <div>
-                <div style="font-size:0.95rem; font-weight:700; word-break:break-all; margin-bottom:4px;">{{ t.domain }}
-                </div>
+                <div style="font-size:0.95rem; font-weight:700; word-break:break-all; margin-bottom:4px;">{{ t.domain }}</div>
                 <span
                     class="badge status-badge {% if t.status == 'Completed' %}success{% elif t.status == 'Error' %}error{% elif t.status == 'Scanning' %}warning{% endif %}">
                     {{ 'PAUSED' if t.paused else t.status|upper }}
@@ -140,71 +129,60 @@
             <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
                 onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0;">
                 <button type="submit" class="btn btn-danger"
-                    style="padding:0.25rem 0.55rem; font-size:0.75rem; border:none; opacity:0.6; hover:opacity:1;">✕</button>
+                    style="padding:0.25rem 0.55rem; font-size:0.75rem; border:none; opacity:0.6;">✕</button>
             </form>
         </div>
 
         <!-- Progress section -->
-        <div class="progress-section" style="overflow-x: auto;"
-            style="margin-bottom:0.75rem; {% if t.status != 'Scanning' or t.paused %}display:none;{% endif %}">
+        <div class="progress-section"
+            style="margin-bottom:0.75rem; overflow-x:auto; {% if t.status != 'Scanning' or t.paused %}display:none;{% endif %}">
             <div
                 style="background:rgba(255,255,255,0.05); height:3px; border-radius:1px; overflow:hidden; margin-bottom:4px;">
                 <div class="prog-fill"
                     style="height:100%; width:{{ t.scan_progress or 5 }}%; background:white; transition:width 1s;">
                 </div>
             </div>
-            <div class="prog-phase" style="font-size:0.7rem; color:var(--text-secondary);">{{ t.current_phase or
-                'Initializing…' }}</div>
+            <div class="prog-phase" style="font-size:0.7rem; color:var(--text-secondary);">{{ t.current_phase or 'Initializing…' }}</div>
         </div>
 
         <div
-            style="overflow-x: auto;display:flex; gap:1.2rem; margin-bottom:1rem; padding:0.5rem 0; border-top:1px solid rgba(255,255,255,0.03); border-bottom:1px solid rgba(255,255,255,0.03);">
+            style="overflow-x:auto; display:flex; gap:1.2rem; margin-bottom:1rem; padding:0.5rem 0; border-top:1px solid rgba(255,255,255,0.03); border-bottom:1px solid rgba(255,255,255,0.03);">
             <div style="text-align:center;">
                 <div class="count-subdomains" style="font-size:1.1rem; font-weight:700;">{{ t.subdomains|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    subs</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">subs</div>
             </div>
             <div style="text-align:center;">
                 <div class="count-endpoints" style="font-size:1.1rem; font-weight:700;">{{ t.endpoints|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    endpoints</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">endpoints</div>
             </div>
-                        
             <div style="text-align:center;">
                 <div class="count-shodan" style="font-size:1.1rem; font-weight:700; color:#a78bfa;">{{ t.shodan_intel|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    shodan</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">shodan</div>
             </div>
-            
             <div style="text-align:center;">
                 <div class="count-findings"
                     style="font-size:1.1rem; font-weight:700; {% if t.findings|length %}color:var(--danger-color);{% endif %}">
                     {{ t.findings|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    findings</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">findings</div>
             </div>
             <div style="text-align:center;">
                 <div class="count-params" style="font-size:1.1rem; font-weight:700; color:#60a5fa;">{{ t.parameters|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    params</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">params</div>
             </div>
-              <div style="text-align:center;">
+            <div style="text-align:center;">
                 <div class="count-secrets" style="font-size:1.1rem; font-weight:700;">{{ t.secrets|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    secrets</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">secrets</div>
             </div>
-              <div style="text-align:center;">
+            <div style="text-align:center;">
                 <div class="count-js-findings" style="font-size:1.1rem; font-weight:700;">{{ t.js_findings|length }}</div>
-                <div
-                    style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">
-                    js findings</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">js finds</div>
             </div>
+            {% for plugin in ui_plugins %}
+            <div style="text-align:center;">
+                <div class="count-{{ plugin.id }}" style="font-size:1.1rem; font-weight:700; color:var(--{{ plugin.color }});">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
+                <div style="font-size:0.58rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em;">{{ plugin.name }}</div>
+            </div>
+            {% endfor %}
         </div>
 
         <div style="display:flex; gap:0.5rem; align-items:center;">
@@ -232,23 +210,22 @@
 
 <!-- Bulk Action Bar -->
 <div id="bulk-bar" class="card"
-    style=" overflow-x: auto;position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(200%); z-index: 1000; width: min(500px, 92vw); padding: 0.8rem 1.2rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15,15,15,0.95); backdrop-filter: blur(16px); border: 1px solid var(--primary-color); box-shadow: 0 20px 50px rgba(0,0,0,0.6); transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
-    <div style="display: flex; align-items: center; gap: 0.8rem;">
+    style="overflow-x:auto; position:fixed; bottom:2rem; left:50%; transform:translateX(-50%) translateY(200%); z-index:1000; width:min(500px,92vw); padding:0.8rem 1.2rem; display:flex; align-items:center; justify-content:space-between; background:rgba(15,15,15,0.95); backdrop-filter:blur(16px); border:1px solid var(--primary-color); box-shadow:0 20px 50px rgba(0,0,0,0.6); transition:transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
+    <div style="display:flex; align-items:center; gap:0.8rem;">
         <div id="selected-count"
-            style="background: var(--primary-color); color: white; padding: 0.2rem 0.6rem; border-radius: 4px; font-weight: 800; font-size: 0.8rem;">
+            style="background:var(--primary-color); color:white; padding:0.2rem 0.6rem; border-radius:4px; font-weight:800; font-size:0.8rem;">
             0</div>
-        <span
-            style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">Selected</span>
+        <span style="font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.05em;">Selected</span>
     </div>
-    <div style="display: flex; gap: 0.5rem;">
+    <div style="display:flex; gap:0.5rem;">
         <button class="btn btn-outline" onclick="bulkAction('pause')"
-            style="padding: 0.4rem 0.7rem; font-size: 0.68rem;">PAUSE</button>
+            style="padding:0.4rem 0.7rem; font-size:0.68rem;">PAUSE</button>
         <button class="btn btn-outline" onclick="bulkAction('resume')"
-            style="padding: 0.4rem 0.7rem; font-size: 0.68rem;">RESUME</button>
+            style="padding:0.4rem 0.7rem; font-size:0.68rem;">RESUME</button>
         <button class="btn btn-danger" onclick="bulkAction('delete')"
-            style="padding: 0.4rem 0.7rem; font-size: 0.68rem;">DELETE</button>
+            style="padding:0.4rem 0.7rem; font-size:0.68rem;">DELETE</button>
         <button class="btn btn-outline" onclick="cancelSelection()"
-            style="padding: 0.4rem 0.7rem; font-size: 0.68rem; opacity: 0.5;">✕</button>
+            style="padding:0.4rem 0.7rem; font-size:0.68rem; opacity:0.5;">✕</button>
     </div>
 </div>
 
@@ -257,12 +234,12 @@
 <div class="card" style="text-align:center; padding:5rem 2rem; background:rgba(255,255,255,0.01); border-style:dashed;">
     <div style="font-size:3.5rem; margin-bottom:1rem; opacity:0.2;">🎯</div>
     <h3 style="margin-bottom:0.5rem;">No targets yet</h3>
-    <p
-        style="color:var(--text-secondary); margin-bottom:1.5rem; font-size:0.9rem; max-width:400px; margin-left:auto; margin-right:auto;">
+    <p style="color:var(--text-secondary); margin-bottom:1.5rem; font-size:0.9rem; max-width:400px; margin-left:auto; margin-right:auto;">
         Paste one or more domains to start automated Bug Bounty recon including subdomain discovery, port scanning, and
         secret hunting.</p>
     <button class="btn btn-primary" onclick="openModal()">+ ADD FIRST TARGET</button>
 </div>
+
 {% endif %}
 
 
@@ -272,12 +249,12 @@
     <div onclick="closeModal()"
         style="position:absolute; inset:0; background:rgba(0,0,0,0.85); backdrop-filter:blur(4px);"></div>
     <div class="card"
-        style="position:relative; z-index:1; width:min(540px,96vw); max-height:92vh; overflow-y:auto; margin:0; padding:2rem; box-shadow: 0 20px 40px rgba(0,0,0,0.4);">
+        style="position:relative; z-index:1; width:min(540px,96vw); max-height:92vh; overflow-y:auto; margin:0; padding:2rem; box-shadow:0 20px 40px rgba(0,0,0,0.4);">
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
             <h3 style="margin:0;">Add Targets</h3>
             <button onclick="closeModal()"
-                style="background:none; border:none; color:var(--text-secondary); font-size:1.3rem; cursor:pointer; line-height:1; hover:color:white;">×</button>
+                style="background:none; border:none; color:var(--text-secondary); font-size:1.3rem; cursor:pointer; line-height:1;">×</button>
         </div>
 
         <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
@@ -285,20 +262,17 @@
 
             <label
                 style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary); margin-bottom:6px;">
-                Domains <span style="color:var(--text-secondary); font-weight:400; text-transform:none;">(one per
-                    line)</span>
+                Domains <span style="color:var(--text-secondary); font-weight:400; text-transform:none;">(one per line)</span>
             </label>
             <textarea name="domains" id="domainsInput" rows="8" required
                 placeholder="example.com&#10;sub.example.com&#10;another-target.org"
                 style="font-family:'Fira Code',monospace; font-size:0.85rem; resize:vertical; background:rgba(0,0,0,0.2); border-color:rgba(255,255,255,0.1);"
                 oninput="updateCount()"></textarea>
             <div id="domain-count"
-                style="font-size:0.72rem; color:var(--text-secondary); margin-top:-0.75rem; margin-bottom:1.2rem;">0
-                domains</div>
+                style="font-size:0.72rem; color:var(--text-secondary); margin-top:-0.75rem; margin-bottom:1.2rem;">0 domains</div>
 
             <label
-                style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary); margin-bottom:6px;">Recon
-                Schedule</label>
+                style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:.06em; color:var(--text-secondary); margin-bottom:6px;">Recon Schedule</label>
             <select name="schedule"
                 style="background:rgba(0,0,0,0.2); border-color:rgba(255,255,255,0.1); margin-bottom:1.2rem;">
                 <option value="none">One-time scan</option>
@@ -308,15 +282,14 @@
 
             <details style="margin-bottom:1.5rem;">
                 <summary
-                    style="cursor:pointer; font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em; padding:0.4rem 0; user-select:none; opacity:0.8; hover:opacity:1;">
+                    style="cursor:pointer; font-size:0.75rem; color:var(--text-secondary); text-transform:uppercase; letter-spacing:.05em; padding:0.4rem 0; user-select:none; opacity:0.8;">
                     ⚙ Advanced Pipeline Configuration
                 </summary>
-            
+
                 <button type="button" id="loadLastPipelineBtn" class="btn btn-outline"
                     style="margin-bottom:0.8rem; font-size:0.7rem; padding:0.3rem 0.6rem;">Load Last Pipeline</button>
-            
-                <div
-                    id="pipelineStepsContainer"
+
+                <div id="pipelineStepsContainer"
                     style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:1rem; margin-top:0.9rem; padding:1rem; background:rgba(0,0,0,0.15); border-radius:8px;">
                     {% for phase_name, steps in phases %}
                     <div style="margin-bottom:0.5rem;">
@@ -324,8 +297,7 @@
                             style="font-size:0.6rem; text-transform:uppercase; letter-spacing:.08em; color:var(--text-secondary); border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:4px; margin-bottom:0.6rem;">
                             {{ phase_name }}</div>
                         {% for step in steps %}
-                        <label
-                            class="pipeline-step-label"
+                        <label class="pipeline-step-label"
                             style="display:flex; align-items:center; gap:8px; font-size:0.78rem; margin-bottom:6px; cursor:pointer;">
                             <input type="checkbox" name="steps" value="{{ step }}" checked
                                 style="width:auto; margin:0; accent-color:var(--primary-color);">
@@ -338,17 +310,21 @@
             </details>
 
             <button type="submit" class="btn btn-primary"
-                style="width:100%; font-size:0.85rem; padding:0.8rem; font-weight:700;">🚀 INITIATE SCAN
-                PIPELINE</button>
+                style="width:100%; font-size:0.85rem; padding:0.8rem; font-weight:700;">🚀 INITIATE SCAN PIPELINE</button>
         </form>
     </div>
 </div>
 
 <script>
-    function openModal() { document.getElementById('addModal').style.display = 'flex'; setTimeout(() => document.getElementById('domainsInput').focus(), 50); }
-    function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+    function openModal() {
+        document.getElementById('addModal').style.display = 'flex';
+        setTimeout(() => document.getElementById('domainsInput').focus(), 50);
+    }
 
-    // Close on Escape
+    function closeModal() {
+        document.getElementById('addModal').style.display = 'none';
+    }
+
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
     function updateCount() {
@@ -386,9 +362,10 @@
 
             const visible = matchesQuery && matchesStatus;
             card.style.display = visible ? '' : 'none';
+
             if (!visible) {
                 const cb = card.querySelector('.target-checkbox');
-                if (cb.checked) {
+                if (cb && cb.checked) {
                     cb.checked = false;
                     onTargetSelect(cb);
                 }
@@ -417,7 +394,9 @@
         const selected = document.querySelectorAll('.target-checkbox:checked');
         const bar = document.getElementById('bulk-bar');
         document.getElementById('selected-count').textContent = selected.length;
-        bar.style.transform = selected.length > 0 ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(200%)';
+        bar.style.transform = selected.length > 0
+            ? 'translateX(-50%) translateY(0)'
+            : 'translateX(-50%) translateY(200%)';
     }
 
     function cancelSelection() {
@@ -430,40 +409,36 @@
 
     async function bulkAction(type) {
         const ids = Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb => cb.value);
+        if (!ids.length) return;
         if (type === 'delete' && !confirm(`Delete ${ids.length} targets?`)) return;
 
-        for (const id of ids) {
-            if (type === 'delete') {
-                const form = document.createElement('form');
-                form.method = 'POST';
-                form.action = `/targets/delete/${id}`;
-                document.body.appendChild(form);
-                await fetch(`/api/targets/${id}/${type}`, { method: 'POST' });
-            } else {
-                await fetch(`/api/targets/${id}/${type}`, { method: 'POST' });
-            }
-        }
+        await Promise.all(ids.map(id => fetch(`/api/targets/${id}/${type}`, { method: 'POST' })));
         location.reload();
     }
 
-
     async function togglePause(targetId, isPaused, btn) {
-
         const action = isPaused ? 'resume' : 'pause';
         btn.disabled = true;
         btn.textContent = '...';
         const r = await fetch(`/api/targets/${targetId}/${action}`, { method: 'POST' });
         if (r.ok) {
+            btn.textContent = isPaused ? 'PAUSE' : 'RESUME';
+            btn.onclick = () => togglePause(targetId, !isPaused, btn);
         }
+        btn.disabled = false;
     }
 
     async function pollTargets() {
         const cards = document.querySelectorAll('.target-card');
         if (!cards.length) return;
 
-        let totalSubs = 0;
-        let totalEndp = 0;
-        let totalFind = 0;
+        // FIX: declare all accumulator variables
+        let totalSubs     = 0;
+        let totalEndp     = 0;
+        let totalFind     = 0;
+        let totalParams   = 0;
+        let totalSecrets  = 0;
+        let totalJs       = 0;
         let scanningCount = 0;
 
         for (const card of cards) {
@@ -473,15 +448,17 @@
                 if (!r.ok) continue;
                 const t = await r.json();
 
+                // Update status badge
                 const badge = card.querySelector('.status-badge');
                 if (badge) {
                     badge.textContent = t.paused ? 'PAUSED' : (t.status || '').toUpperCase();
                     badge.className = 'badge status-badge ' + (
                         t.status === 'Completed' ? 'success' :
-                            t.status === 'Error' ? 'error' :
-                                t.status === 'Scanning' ? 'warning' : '');
+                        t.status === 'Error'     ? 'error'   :
+                        t.status === 'Scanning'  ? 'warning' : '');
                 }
 
+                // Update progress bar
                 const progSection = card.querySelector('.progress-section');
                 if (progSection) {
                     if (t.status === 'Scanning' && !t.paused) {
@@ -496,6 +473,7 @@
                     }
                 }
 
+                // Update pause/resume button
                 const pauseBtn = card.querySelector('.btn-pause');
                 if (pauseBtn) {
                     pauseBtn.disabled = false;
@@ -503,80 +481,79 @@
                     pauseBtn.onclick = () => togglePause(id, t.paused, pauseBtn);
                 }
 
-                const sCount = (t.subdomains || []).length;
-                const eCount = (t.endpoints || []).length;
-                const pCount = (t.parameters || []).length;
-                const fCount = (t.findings || []).length;
-                const secCount = (t.secrets || []).length;
+                // Gather counts
+                const sCount   = (t.subdomains  || []).length;
+                const eCount   = (t.endpoints   || []).length;
+                const pCount   = (t.parameters  || []).length;
+                const fCount   = (t.findings    || []).length;
+                const secCount = (t.secrets     || []).length;
                 const jsFCount = (t.js_findings || []).length;
 
-                card.querySelector('.count-subdomains').textContent = sCount;
-                card.querySelector('.count-endpoints').textContent = eCount;
-                if (card.querySelector('.count-params')) card.querySelector('.count-params').textContent = pCount;
-                if (card.querySelector('.count-secrets')) card.querySelector('.count-secrets').textContent = secCount;
-                if (card.querySelector('.count-js-findings')) card.querySelector('.count-js-findings').textContent = jsFCount;
-                
-                const findEl = card.querySelector('.count-findings');
-                findEl.textContent = fCount;
-                findEl.style.color = fCount > 0 ? 'var(--danger-color)' : '';
+                // Update per-card counters
+                const qs = (sel) => card.querySelector(sel);
+                if (qs('.count-subdomains'))  qs('.count-subdomains').textContent  = sCount;
+                if (qs('.count-endpoints'))   qs('.count-endpoints').textContent   = eCount;
+                if (qs('.count-params'))      qs('.count-params').textContent      = pCount;
+                if (qs('.count-secrets'))     qs('.count-secrets').textContent     = secCount;
+                if (qs('.count-js-findings')) qs('.count-js-findings').textContent = jsFCount;
 
-                totalSubs += sCount;
-                totalEndp += eCount;
-                totalParams += pCount;
-                totalFind += fCount;
+                const findEl = qs('.count-findings');
+                if (findEl) {
+                    findEl.textContent  = fCount;
+                    findEl.style.color  = fCount > 0 ? 'var(--danger-color)' : '';
+                }
+
+                // FIX: update dataset here (no second fetch needed)
+                card.dataset.findings = fCount;
+                card.dataset.status   = t.status;
+
+                // Accumulate totals
+                totalSubs    += sCount;
+                totalEndp    += eCount;
+                totalParams  += pCount;
+                totalFind    += fCount;
                 totalSecrets += secCount;
-                totalJs += jsFCount;
-            } catch (e) { }
+                totalJs      += jsFCount;
+
+            } catch (e) {
+                console.warn('Poll error for card', card.dataset.targetId, e);
+            }
         }
 
-        document.getElementById('stat-total-scanning').textContent = scanningCount;
-        document.getElementById('stat-total-subs').textContent = totalSubs;
-        document.getElementById('stat-total-endpoints').textContent = totalEndp;
-        document.getElementById('stat-total-params').textContent = totalParams;
-        document.getElementById('stat-total-findings').textContent = totalFind;
-        document.getElementById('stat-total-secrets').textContent = totalSecrets;
-        document.getElementById('stat-total-js').textContent = totalJs;
-
-        for (const card of cards) {
-            const id = card.dataset.targetId;
-            const t = await (await fetch(`/api/targets/${id}/refresh`)).json();
-            card.dataset.findings = (t.findings || []).length;
-            card.dataset.status = t.status;
-        }
+        // Update global stat bar
+        const sid = (id) => document.getElementById(id);
+        if (sid('stat-total-scanning'))  sid('stat-total-scanning').textContent  = scanningCount;
+        if (sid('stat-total-subs'))      sid('stat-total-subs').textContent      = totalSubs;
+        if (sid('stat-total-endpoints')) sid('stat-total-endpoints').textContent = totalEndp;
+        if (sid('stat-total-params'))    sid('stat-total-params').textContent    = totalParams;
+        if (sid('stat-total-findings'))  sid('stat-total-findings').textContent  = totalFind;
+        if (sid('stat-total-secrets'))   sid('stat-total-secrets').textContent   = totalSecrets;
+        if (sid('stat-total-js'))        sid('stat-total-js').textContent        = totalJs;
     }
 
     pollTargets();
     setInterval(pollTargets, 5000);
 
-    // ======== PIPELINE LAST SELECTION ========
-
-    const addForm = document.getElementById('addForm');
-    const loadLastBtn = document.getElementById('loadLastPipelineBtn');
+    // ── PIPELINE LAST SELECTION ──────────────────────────────────────────────
+    const addForm       = document.getElementById('addForm');
+    const loadLastBtn   = document.getElementById('loadLastPipelineBtn');
     const pipelineSteps = document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
-    
-    // Load saved pipeline from localStorage
+
     function loadLastPipeline() {
         const last = localStorage.getItem('lastPipelineSteps');
         if (!last) return;
-    
         const stepsArr = JSON.parse(last);
-        pipelineSteps.forEach(cb => {
-            cb.checked = stepsArr.includes(cb.value);
-        });
+        pipelineSteps.forEach(cb => { cb.checked = stepsArr.includes(cb.value); });
     }
-    
-    // Save current pipeline selection to localStorage
+
     function savePipeline() {
         const selected = Array.from(pipelineSteps)
             .filter(cb => cb.checked)
             .map(cb => cb.value);
         localStorage.setItem('lastPipelineSteps', JSON.stringify(selected));
     }
-    
-    // Hook the button
+
     loadLastBtn.addEventListener('click', loadLastPipeline);
-    
-    // Save on form submit
     addForm.addEventListener('submit', savePipeline);
 </script>
 

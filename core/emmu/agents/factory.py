@@ -77,7 +77,7 @@ class AgentFactory:
         if not description:
             return None
 
-        instructions = f"{Config.INSTRUCTIONS}\n\nSPECIALIST FOCUS: {description}"
+        instructions = f"{Config.CAI_INSTRUCTIONS}\n\nSPECIALIST FOCUS: {description}"
         model, api_key, base_url = Config.get_primary_config()
         return cls.create_agent(
             name=f"emmu-{key}",
@@ -91,7 +91,7 @@ class AgentFactory:
     @classmethod
     def create_cyber_agent(cls, agent_type: str, mcp_servers: List = None) -> Agent:
         """Create specialized agents based on type"""
-        instructions = Config.INSTRUCTIONS
+        instructions = Config.CAI_INSTRUCTIONS
         model, api_key, base_url = Config.get_primary_config()
 
         if agent_type == "recon":
@@ -111,7 +111,7 @@ class AgentFactory:
     def create_fallback_agents(cls, mcp_servers: List = None) -> List[Agent]:
         """Create the standard set of fallback agents (Groq -> OpenRouter -> Ollama -> Gemini)"""
         agents = []
-        instructions = Config.INSTRUCTIONS
+        instructions = Config.CAI_INSTRUCTIONS
 
         # 1. Groq (Primary)
         if Config.GROQ_API_KEY:

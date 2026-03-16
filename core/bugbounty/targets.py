@@ -146,7 +146,24 @@ class TargetManager:
             res["shodan_intel"] = t.security_data.shodan_intel or []
             res["mobile_findings"] = t.security_data.mobile_findings or {}
             res["ports"] = t.security_data.ports or []
-            res["mobile_findings"] = t.security_data.mobile_findings or {} if t.security_data else {}
+            
+            # Extract plugin_data safely and FLATTEN any weird nested lists from previous bug
+            import json
+            pd = t.security_data.plugin_data or {}
+            if isinstance(pd, str):
+                try: pd = json.loads(pd)
+                except: pd = {}
+            
+            clean_pd = {}
+            for pk, pv in pd.items():
+                if isinstance(pv, list):
+                    flat = []
+                    for item in pv:
+                        if isinstance(item, list): flat.extend(item)
+                        else: flat.append(item)
+                    clean_pd[pk] = flat
+                else: clean_pd[pk] = pv
+            res["plugin_data"] = clean_pd
 
         return res
 
@@ -345,6 +362,7 @@ class TargetManager:
                     sd.mobile_findings = {}
                     sd.endpoints = []
                     sd.shodan_intel = []
+                    sd.plugin_data = {}
 
                 session.commit()
         finally:
@@ -903,5 +921,42 @@ class TargetManager:
         finally:
             session.close()
 
+
+    def add_plugin_data(self, target_id: str, plugin_id: str, data: Dict):
+        session = SessionLocal()
+        try:
+            import json
+            from sqlalchemy.orm.attributes import flag_modified
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if sd:
+                pd = sd.plugin_data
+                if isinstance(pd, str):
+                    try: pd = json.loads(pd)
+                    except: pd = {}
+                else:
+                    pd = dict(pd or {})
+                    
+                items = list(pd.get(plugin_id, []))
+                # Store newer items at the start
+                added_count = 1
+                if isinstance(data, list):
+                    items = data + items
+                    added_count = len(data)
+                else:
+                    items.insert(0, data)
+                
+                pd[plugin_id] = items
+                sd.plugin_data = pd
+                flag_modified(sd, "plugin_data")
+                
+                t = session.query(Target).filter(Target.id == target_id).first()
+                if t:
+                    t.version += 1
+                    cv = dict(t.v or {})
+                    cv[plugin_id] = cv.get(plugin_id, 0) + added_count
+                    t.v = cv
+                session.commit()
+        finally:
+            session.close()
 
 TARGET_MANAGER = TargetManager()

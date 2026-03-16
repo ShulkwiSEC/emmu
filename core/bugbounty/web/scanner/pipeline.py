@@ -157,14 +157,16 @@ class ShodanGlobalBatcher:
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
+AI_STEPS = ["cortex_hunting", "ai_vulnerability_probe", "smart_fuzz", "shodan_dorks"]
+
 class ReconPipeline:
     _instance: "ReconPipeline | None" = None
 
     PHASES = [
         ("Passive Recon",               passive_steps.ALL_STEPS),
-        ("Active Discovery",            [s for s in active_steps.ALL_STEPS if s != "shodan_dorks"]),
-        ("Endpoint Recon & Analysis",   [s for s in deep_steps.ALL_STEPS if s not in ["ai_vulnerability_probe", "smart_fuzz"]] + ["lfi_probe"]),
-        ("AI & Autonomous Agents",      ["cortex_hunting", "ai_vulnerability_probe", "smart_fuzz", "shodan_dorks"]),
+        ("Active Discovery",            [s for s in active_steps.ALL_STEPS if s not in AI_STEPS]),
+        ("Endpoint Recon & Analysis",   [s for s in deep_steps.ALL_STEPS if s not in AI_STEPS] + ["lfi_probe"]),
+        ("AI & Autonomous Agents",      AI_STEPS),
     ]
 
     def __init__(self):

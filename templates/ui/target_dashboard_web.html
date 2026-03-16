@@ -613,6 +613,9 @@
       <button onclick="switchTab('shodan_intel')"    id="tab-btn-shodan_intel"    class="nav-link"><span class="nav-icon">📡</span> Shodan Intel    <span class="nav-badge" id="nb-shodan">{{ target.shodan_intel|length }}</span></button>
       <button onclick="switchTab('api_mapping')"     id="tab-btn-api_mapping"     class="nav-link"><span class="nav-icon">🗺️</span> API Mapper</button>
       <button onclick="switchTab('hunter_insights')" id="tab-btn-hunter_insights" class="nav-link"><span class="nav-icon">🧠</span> Hunter Insights</button>
+      {% for plugin in ui_plugins %}
+      <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
+      {% endfor %}
       <button onclick="switchTab('logs')"            id="tab-btn-logs"            class="nav-link"><span class="nav-icon">📟</span> Logs</button>
     </div>
     <div class="sidebar-section">
@@ -946,6 +949,32 @@
       <div id="pager-hunter_insights" class="pagination"></div>
     </div>
 
+    <!-- Plugins -->
+    {% for plugin in ui_plugins %}
+    <div id="tab-{{ plugin.id }}" class="tab-pane" style="display:none;">
+      <div class="pane-toolbar">
+        <div class="search-wrap" id="sw-{{ plugin.id }}">
+          <span class="rx-prefix">.*</span>
+          <input type="text" placeholder="Search {{ plugin.name }}… (or /regex/)" class="search-input" data-pane="{{ plugin.id }}" oninput="updatePane('{{ plugin.id }}')">
+          <button class="rx-toggle" data-pane="{{ plugin.id }}" onclick="toggleRx('{{ plugin.id }}')" title="Toggle regex mode">.*</button>
+          <div class="rx-err-tip" id="rx-err-{{ plugin.id }}"></div>
+        </div>
+        <select class="rx-flags-select" id="rx-flags-{{ plugin.id }}" data-pane="{{ plugin.id }}" onchange="updatePane('{{ plugin.id }}')">
+          <option value="i">i (case-insensitive)</option>
+          <option value="">∅ (case-sensitive)</option>
+          <option value="m">m (multiline)</option>
+        </select>
+        <select class="sort-select" data-pane="{{ plugin.id }}" onchange="updatePane('{{ plugin.id }}')">
+          <option value="newest">Newest</option>
+          <option value="severity">Severity</option>
+          <option value="name">Name A-Z</option>
+        </select>
+      </div>
+      <div id="list-{{ plugin.id }}" style="margin-top:0.65rem;"></div>
+      <div id="pager-{{ plugin.id }}" class="pagination"></div>
+    </div>
+    {% endfor %}
+
     <!-- Logs -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="log-shell">
@@ -972,8 +1001,8 @@
   let paneState  = {};
   const PG = 15;
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights','logs'];
-  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights'];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   // ── Regex state per pane ──────────────────────────────
   // rxMode[id] = { on: bool }
@@ -1103,6 +1132,9 @@
       window.all_api_routes   = t.api_routes   || {};
       window.all_hunter_logs  = t.hunter_logs  || [];
       window.all_shodan_intel = t.shodan_intel || [];
+      {% for plugin in ui_plugins %}
+      window.all_{{ plugin.id }} = (t.plugin_data && t.plugin_data['{{ plugin.id }}']) || [];
+      {% endfor %}
 
       const infoMap = {};
       (t.subdomains||[]).forEach(s => { infoMap[s.domain.toLowerCase()]={techs:[],ips:[]}; });
@@ -1115,6 +1147,9 @@
       Object.entries(counts).forEach(([k,v])=>{ const el=document.getElementById('stat-'+k); if(el) el.textContent=v; });
 
       const nb={findings:(t.findings||[]).length,infra:(t.subdomains||[]).length,endpoints:(t.endpoints||[]).length,params:(t.parameters||[]).length,secrets:(t.secrets||[]).length,js:(t.js_assets||[]).length,shodan:(t.shodan_intel||[]).length};
+      {% for plugin in ui_plugins %}
+      nb['{{ plugin.id }}'] = ((t.plugin_data && t.plugin_data['{{ plugin.id }}']) || []).length;
+      {% endfor %}
       Object.entries(nb).forEach(([k,v])=>{ const el=document.getElementById('nb-'+k); if(el) el.textContent=v; });
 
       if (t.logs) {
@@ -1155,6 +1190,9 @@
     else if (id==='shodan_intel')    items=window.all_shodan_intel||[];
     else if (id==='api_mapping')     { Object.entries(window.all_api_routes||{}).forEach(([src,routes])=>routes.forEach(r=>items.push({source:src,route:r,value:r}))); }
     else if (id==='hunter_insights') items=window.all_hunter_logs ||[];
+    {% for plugin in ui_plugins %}
+    else if (id==='{{ plugin.id }}') items=window.all_{{ plugin.id }} || [];
+    {% endfor %}
 
     // Build regex/plain matcher
     const matcher = buildMatcher(id);
@@ -1319,8 +1357,21 @@
         <div style="margin-top:0.4rem;display:flex;gap:0.3rem;flex-wrap:wrap;">${(it.tags||[]).map(t=>`<span class="tech-tag">${t}</span>`).join('')}</div>
       </div>`;
     }
-    const v=typeof it==='string'?it:(it.value||it.name||JSON.stringify(it));
-    return `<div class="mono-list-item">${v}</div>`;
+    
+    // Specialist Plugins
+    {% for plugin in ui_plugins %}
+    if (id === '{{ plugin.id }}') {
+      try {
+        const renderFunc = new Function('it', {{ plugin.render_js | tojson }});
+        return renderFunc(it);
+      } catch (err) {
+        return `<div class="generic-card is-warn">Renderer Error [{{ plugin.id }}]: ${err.message}</div>`;
+      }
+    }
+    {% endfor %}
+
+    const fallbackVal = typeof it === 'string' ? it : (it.value || it.name || JSON.stringify(it));
+    return `<div class="mono-list-item">${fallbackVal}</div>`;
   }
 
   // ── API Mermaid ───────────────────────────────────────
