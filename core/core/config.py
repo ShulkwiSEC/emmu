@@ -160,6 +160,24 @@ class Config:
                 else:
                     print(f"✅ Database initialized via shell touch at {cls.DB_PATH}")
 
+    @classmethod
+    def get(cls, key, default=None):
+        """Robust attribute retriever for Config class."""
+        return getattr(cls, key, default)
+
+    @classmethod
+    def get_primary_config(cls):
+        """Returns the primary (best available) LLM config as (model, api_key, base_url)."""
+        if cls.GROQ_API_KEY:
+            model = cls.GROQ_MODEL if cls.GROQ_MODEL.startswith("groq/") else f"groq/{cls.GROQ_MODEL}"
+            return model, cls.GROQ_API_KEY, cls.GROQ_BASE_URL
+        if cls.OPENROUTER_API_KEY:
+            model = cls.OPENROUTER_MODEL if cls.OPENROUTER_MODEL.startswith("openrouter/") else f"openrouter/{cls.OPENROUTER_MODEL}"
+            return model, cls.OPENROUTER_API_KEY, cls.OPENROUTER_BASE_URL
+        if cls.OPENAI_API_KEY:
+            return cls.OPENAI_MODEL or "gpt-4", cls.OPENAI_API_KEY, cls.OPENAI_BASE_URL or "https://api.openai.com/v1"
+        return "default", None, None
+
 
 # Path to local CAI
 CAI_SRC_PATH = os.path.join(os.getcwd(), "cai", "src")
