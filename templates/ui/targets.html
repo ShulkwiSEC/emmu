@@ -34,47 +34,47 @@
   {% set active_count     = targets|selectattr('status','equalto','Scanning')|list|length %}
 
   <div class="wt2-stats">
-    <div class="wt2-stat wt2-stat--targets">
+    <div class="wt2-stat wt2-stat--targets" onclick="setSort('default', this)">
       <div id="stat-total-targets" class="wt2-stat__n">{{ targets|length }}</div>
       <div class="wt2-stat__l">TARGETS</div>
     </div>
-    <div class="wt2-stat wt2-stat--scanning">
+    <div class="wt2-stat wt2-stat--scanning" onclick="setSort('status', this)">
       <div id="stat-total-scanning" class="wt2-stat__n">{{ active_count }}</div>
       <div class="wt2-stat__l">SCANNING</div>
       {% if active_count > 0 %}<div class="wt2-stat__pulse"></div>{% endif %}
     </div>
-    <div class="wt2-stat wt2-stat--findings">
+    <div class="wt2-stat wt2-stat--findings" onclick="setSort('findings', this)">
       <div id="stat-total-findings" class="wt2-stat__n">{{ total_findings }}</div>
       <div class="wt2-stat__l">FINDINGS</div>
     </div>
-    <div class="wt2-stat wt2-stat--subs">
+    <div class="wt2-stat wt2-stat--subs" onclick="setSort('subdomains', this)">
       <div id="stat-total-subs" class="wt2-stat__n">{{ total_subs }}</div>
       <div class="wt2-stat__l">SUBS</div>
     </div>
-    <div class="wt2-stat wt2-stat--eps">
+    <div class="wt2-stat wt2-stat--eps" onclick="setSort('endpoints', this)">
       <div id="stat-total-endpoints" class="wt2-stat__n">{{ total_eps }}</div>
       <div class="wt2-stat__l">ENDPOINTS</div>
     </div>
-    <div class="wt2-stat wt2-stat--params">
+    <div class="wt2-stat wt2-stat--params" onclick="setSort('params', this)">
       <div id="stat-total-params" class="wt2-stat__n">{{ total_params }}</div>
       <div class="wt2-stat__l">PARAMS</div>
     </div>
-    <div class="wt2-stat wt2-stat--secrets">
+    <div class="wt2-stat wt2-stat--secrets" onclick="setSort('secrets', this)">
       <div id="stat-total-secrets" class="wt2-stat__n">{{ total_secrets }}</div>
       <div class="wt2-stat__l">LEAKS</div>
     </div>
     {% for plugin in ui_plugins %}
-    <div class="wt2-stat" style="--pcolor:var(--{{ plugin.color }})">
+    <div class="wt2-stat" style="--pcolor:var(--{{ plugin.color }})" onclick="setSort('{{ plugin.id }}', this)">
       {% set plugin_total = targets|map(attribute='plugin_data')|select()|map(attribute=plugin.id)|select()|map('length')|sum %}
       <div id="stat-total-{{ plugin.id }}" class="wt2-stat__n wt2-stat--custom">{{ plugin_total }}</div>
       <div class="wt2-stat__l">{{ plugin.name }}</div>
     </div>
     {% endfor %}
-    <div class="wt2-stat wt2-stat--js">
+    <div class="wt2-stat wt2-stat--js" onclick="setSort('js-findings', this)">
       <div id="stat-total-js" class="wt2-stat__n">{{ total_js_findings }}</div>
       <div class="wt2-stat__l">JS FINDS</div>
     </div>
-    <div class="wt2-stat wt2-stat--shodan">
+    <div class="wt2-stat wt2-stat--shodan" onclick="setSort('shodan', this)">
       <div id="stat-total-shodan" class="wt2-stat__n">{{ total_shodan }}</div>
       <div class="wt2-stat__l">SHODAN</div>
     </div>
@@ -392,7 +392,7 @@
 }
 .wt2-add-btn:hover { background: rgba(0,200,255,.08); border-color: var(--wt2-cyan); box-shadow: 0 0 14px rgba(0,200,255,.2); }
 
-/* ── STATS */
+/* Stats */
 .wt2-stats {
   display: flex;
   gap: .45rem;
@@ -412,7 +412,11 @@
   min-width: 60px;
   max-width: 90px;
   text-align: center;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.wt2-stat:hover { background: var(--wt2-bg2); border-color: var(--wt2-border-hi); transform: translateY(-2px); }
+.wt2-stat--active-sort { border-color: var(--wt2-cyan) !important; background: rgba(0,200,255,0.05); }
 .wt2-stat__n {
   font-family: var(--wt2-font-mono);
   font-size: 1.35rem;
@@ -553,7 +557,16 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-dmore { font-family: var(--wt2-font-mono); font-size: .57rem; color: var(--wt2-muted); align-self: center; }
 
 /* ── BULK BAR */
+#bulk-bar{
+}
+
+/* ── BULK BAR */
 .wt2-bulk-bar {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
   display: none;
   align-items: center;
   gap: .6rem;
@@ -562,6 +575,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   border: 1px solid rgba(0,200,255,.2);
   border-radius: var(--wt2-radius);
 }
+.wt2-bulk-bar--show { display: flex; animation: wt2-slide-up .2s ease-out; }
 .wt2-bulk-all { display: flex; align-items: center; gap: .3rem; font-size: .62rem; color: var(--wt2-muted); cursor: pointer; }
 .wt2-bulk-count { font-family: var(--wt2-font-mono); font-size: .72rem; color: var(--wt2-cyan); font-weight: 700; background: rgba(0,200,255,.1); padding: .1rem .4rem; border-radius: 2px; }
 .wt2-bulk-lbl { font-size: .62rem; color: var(--wt2-muted); flex: 1; }
@@ -772,10 +786,10 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   position: fixed;
   bottom: 1.75rem;
   left: 50%;
-  transform: translateX(-50%) translateY(250%);
+  transform: translateX(-50%);
+  display: none;
   z-index: 1000;
   width: min(460px,94vw);
-  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
@@ -785,8 +799,10 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   border-radius: var(--wt2-radius);
   box-shadow: 0 0 30px rgba(0,200,255,.2), 0 16px 40px rgba(0,0,0,.7);
   backdrop-filter: blur(16px);
-  transition: transform .35s cubic-bezier(.175,.885,.32,1.275);
+  transition: opacity .3s ease;
 }
+.wt2-floatbar--show { display: flex; animation: wt2-slide-up .3s cubic-bezier(.175,.885,.32,1.275); }
+@keyframes wt2-slide-up { from { transform: translateX(-50%) translateY(100%); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
 .wt2-floatbar__left { display: flex; align-items: center; gap: .5rem; }
 .wt2-floatbar__count { font-family: var(--wt2-font-mono); font-size: .8rem; background: var(--wt2-cyan); color: #080c0a; padding: .15rem .5rem; border-radius: 2px; font-weight: 700; }
 .wt2-floatbar__lbl { font-size: .65rem; color: var(--wt2-muted); letter-spacing: .08em; }
@@ -916,7 +932,9 @@ function addAllDomainsFromJson(btn){
 function updateSugBulkBar(){
   const checked=document.querySelectorAll('.sug-cb:checked');
   document.getElementById('sug-selected-count').textContent=checked.length;
-  document.getElementById('sug-bulk-bar').style.display=checked.length>0?'flex':'none';
+  const bar=document.getElementById('sug-bulk-bar');
+  if(checked.length>0){ bar.classList.add('wt2-bulk-bar--show'); }
+  else { bar.classList.remove('wt2-bulk-bar--show'); }
 }
 function selectAllSuggestions(masterCb){
   document.querySelectorAll('.sug-cb').forEach(cb=>cb.checked=masterCb.checked);updateSugBulkBar();
@@ -948,7 +966,7 @@ async function loadSuggestions(force=false){
 function renderSuggestionCard(prog){
   const managed=prog.managed?`<span class="wt2-tag wt2-tag--ok" style="font-size:.52rem">MANAGED</span>`:'';
   const domainsJson=JSON.stringify(prog.domains||[]);
-  const progId=prog.handle+'_'+prog.platform;
+  const progId=(prog.handle+'_'+prog.platform).replace(/[^a-z0-9]/gi, '_');
   const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" onclick="addSuggestionDomain('${d}')">${d}</button>`).join('');
   const more=(prog.domains?.length>5)?`<span class="wt2-dmore">+${prog.domains.length-5}</span>`:'';
   return `<div class="wt2-sug-card">
@@ -996,7 +1014,9 @@ function onTargetSelect(cb){cb.closest('.wt2-card').classList.toggle('selected-t
 function updateBulkBar(){
   const count=document.querySelectorAll('.target-checkbox:checked').length;
   document.getElementById('selected-count').textContent=count;
-  document.getElementById('bulk-bar').style.transform=count>0?'translateX(-50%) translateY(0)':'translateX(-50%) translateY(250%)';
+  const bar=document.getElementById('bulk-bar');
+  if(count>0){ bar.classList.add('wt2-floatbar--show'); }
+  else { bar.classList.remove('wt2-floatbar--show'); }
 }
 function cancelSelection(){
   document.querySelectorAll('.target-checkbox:checked').forEach(cb=>{cb.checked=false;onTargetSelect(cb);});
@@ -1054,6 +1074,33 @@ const addForm=document.getElementById('addForm'),loadLastBtn=document.getElement
 const pipelineSteps=document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
 loadLastBtn?.addEventListener('click',()=>{const last=localStorage.getItem('lastPipelineSteps');if(!last)return;const saved=JSON.parse(last);pipelineSteps.forEach(cb=>cb.checked=saved.includes(cb.value));});
 addForm?.addEventListener('submit',()=>{const sel=Array.from(pipelineSteps).filter(cb=>cb.checked).map(cb=>cb.value);localStorage.setItem('lastPipelineSteps',JSON.stringify(sel));});
+
+// ── SORTING
+let currentSort={type:'default',dir:'desc'};
+function setSort(type,el){
+  if(currentSort.type===type){currentSort.dir=currentSort.dir==='desc'?'asc':'desc';}
+  else{currentSort.type=type;currentSort.dir='desc';}
+  document.querySelectorAll('.wt2-stat').forEach(s=>s.classList.remove('wt2-stat--active-sort'));
+  el.classList.add('wt2-stat--active-sort');
+  applySort();
+}
+function applySort(){
+  const grid=document.getElementById('targets-grid');
+  if(!grid)return;
+  const cards=Array.from(grid.querySelectorAll('.wt2-card'));
+  cards.sort((a,b)=>{
+    let va,vb;
+    if(currentSort.type==='default'){ va=a.dataset.domain; vb=b.dataset.domain; return currentSort.dir==='desc'?vb.localeCompare(va):va.localeCompare(vb); }
+    if(currentSort.type==='status'){ va=a.dataset.status; vb=b.dataset.status; return currentSort.dir==='desc'?vb.localeCompare(va):va.localeCompare(vb); }
+    const getV=(c,t)=>{
+      if(t==='findings')return parseInt(c.dataset.findings||'0');
+      const el=c.querySelector('.count-'+t); return el?parseInt(el.textContent||'0'):0;
+    };
+    va=getV(a,currentSort.type); vb=getV(b,currentSort.type);
+    return currentSort.dir==='desc'?vb-va:va-vb;
+  });
+  cards.forEach(c=>grid.appendChild(c));
+}
 </script>
 
 {% endblock %}

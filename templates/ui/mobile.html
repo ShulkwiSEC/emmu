@@ -29,11 +29,11 @@
   <!-- ═══ STATS STRIP ═══ -->
   {% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
   <div class="ma-stats">
-    <div class="ma-stat ma-stat--apps">
+    <div class="ma-stat ma-stat--apps" onclick="setSort('default', this)">
       <div id="stat-total-targets" class="ma-stat__num">{{ targets|length }}</div>
       <div class="ma-stat__label">APPS</div>
     </div>
-    <div class="ma-stat ma-stat--live">
+    <div class="ma-stat ma-stat--live" onclick="setSort('status', this)">
       <div id="stat-total-scanning" class="ma-stat__num">{{ active_count }}</div>
       <div class="ma-stat__label">ACTIVE</div>
       {% if active_count > 0 %}<div class="ma-stat__pulse"></div>{% endif %}
@@ -41,7 +41,7 @@
     {% for cat_id, cat in categories.items() %}
     {% set cat_total = namespace(v=0) %}
     {% for t in targets %}{% set cat_total.v = cat_total.v + (t.mobile_findings.get(cat_id, [])|length) %}{% endfor %}
-    <div class="ma-stat" style="--cat: {{ cat.color }}">
+    <div class="ma-stat" style="--cat: {{ cat.color }}" onclick="setSort('{{ cat_id }}', this)">
       <div id="stat-total-{{ cat_id }}" class="ma-stat__num" style="color:{{ cat.color }}">{{ cat_total.v }}</div>
       <div class="ma-stat__label">{{ cat_id }}</div>
     </div>
@@ -105,6 +105,10 @@
 
   <!-- ═══ FILTER BAR ═══ -->
   <div class="ma-filterbar">
+    <label class="ma-selectall">
+      <input type="checkbox" id="select-all-targets" class="ma-checkbox" onchange="toggleSelectAll(this)">
+      <span class="ma-selectall__lbl">ALL</span>
+    </label>
     <div class="ma-search-wrap">
       <span class="ma-search-icon">⌕</span>
       <input type="text" id="target-search" placeholder="Search package names…" oninput="filterTargets()" class="ma-search">
@@ -140,6 +144,9 @@
       <!-- Status stripe -->
       <div class="ma-card__stripe"></div>
 
+      <!-- Checkbox -->
+      <input type="checkbox" class="target-checkbox ma-checkbox ma-card__check" value="{{ t.id }}" onchange="onTargetSelect(this)">
+
       <!-- Header row -->
       <div class="ma-card__top">
         <div class="ma-card__info">
@@ -162,6 +169,22 @@
           <button type="submit" class="ma-del" title="Delete">✕</button>
         </form>
       </div>
+      ...
+  </div>
+
+  <!-- ── FLOATING BULK BAR -->
+  <div id="bulk-bar" class="ma-floatbar">
+    <div class="ma-floatbar__left">
+      <span id="selected-count" class="ma-floatbar__count">0</span>
+      <span class="ma-floatbar__lbl">SELECTED</span>
+    </div>
+    <div class="ma-floatbar__actions">
+      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="bulkAction('pause')">PAUSE</button>
+      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="bulkAction('resume')">RESUME</button>
+      <button class="ma-btn ma-btn--danger ma-btn--sm" onclick="bulkAction('delete')">DELETE</button>
+      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="cancelSelection()">✕</button>
+    </div>
+  </div>
 
       <!-- Progress bar -->
       <div class="ma-prog status-badge" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
@@ -306,8 +329,36 @@ function filterTargets(){
     const matchQ=card.dataset.domain.includes(q);
     const findings=parseInt(card.dataset.findings||'0');
     const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter;
-    card.style.display=(matchQ&&matchS)?'':'none';
+    const vis=(matchQ&&matchS);
+    card.style.display=vis?'':'none';
+    if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
   });
+}
+
+// ── SELECTION
+function toggleSelectAll(masterCb){
+  document.querySelectorAll('.ma-card').forEach(card=>{
+    if(card.style.display!=='none'){const cb=card.querySelector('.target-checkbox');cb.checked=masterCb.checked;onTargetSelect(cb);}
+  });
+}
+function onTargetSelect(cb){cb.closest('.ma-card').classList.toggle('selected-target',cb.checked);updateBulkBar();}
+function updateBulkBar(){
+  const count=document.querySelectorAll('.target-checkbox:checked').length;
+  document.getElementById('selected-count').textContent=count;
+  const bar=document.getElementById('bulk-bar');
+  if(count>0){ bar.classList.add('ma-floatbar--show'); }
+  else { bar.classList.remove('ma-floatbar--show'); }
+}
+function cancelSelection(){
+  document.querySelectorAll('.target-checkbox:checked').forEach(cb=>{cb.checked=false;onTargetSelect(cb);});
+  document.getElementById('select-all-targets').checked=false;
+}
+async function bulkAction(type){
+  const ids=Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb=>cb.value);
+  if(!ids.length)return;
+  if(type==='delete'&&!confirm(`Delete ${ids.length} targets?`))return;
+  await Promise.all(ids.map(id=>fetch(`/api/targets/${id}/${type}`,{method:'POST'})));
+  location.reload();
 }
 
 async function togglePause(targetId,isPaused,btn){
@@ -389,7 +440,9 @@ function addAllMobileTargets(domains){if(!domains||!domains.length)return;openMo
 function updateMobSugBulkBar(){
   const checked=document.querySelectorAll('.mob-sug-checkbox:checked');
   document.getElementById('mob-sug-selected-count').textContent=checked.length;
-  document.getElementById('mob-sug-bulk-bar').style.display=checked.length>0?'flex':'none';
+  const bar=document.getElementById('mob-sug-bulk-bar');
+  if(checked.length>0){ bar.classList.add('ma-bulk-bar--show'); }
+  else { bar.classList.remove('ma-bulk-bar--show'); }
 }
 function selectAllMobSuggestions(cb){document.querySelectorAll('.mob-sug-checkbox').forEach(c=>c.checked=cb.checked);updateMobSugBulkBar();}
 function addSelectedMobileSuggestions(){
@@ -398,6 +451,33 @@ function addSelectedMobileSuggestions(){
   document.querySelectorAll('.mob-sug-checkbox:checked').forEach(cb=>cb.checked=false);updateMobSugBulkBar();
 }
 ['mob-filter-private','mob-filter-new','mob-filter-platform'].forEach(id=>{document.getElementById(id)?.addEventListener('change',()=>loadMobileSuggestions(true));});
+
+// ── SORTING
+let currentSort={type:'default',dir:'desc'};
+function setSort(type,el){
+  if(currentSort.type===type){currentSort.dir=currentSort.dir==='desc'?'asc':'desc';}
+  else{currentSort.type=type;currentSort.dir='desc';}
+  document.querySelectorAll('.ma-stat').forEach(s=>s.classList.remove('ma-stat--active-sort'));
+  el.classList.add('ma-stat--active-sort');
+  applySort();
+}
+function applySort(){
+  const grid=document.getElementById('targets-grid');
+  if(!grid)return;
+  const cards=Array.from(grid.querySelectorAll('.ma-card'));
+  cards.sort((a,b)=>{
+    let va,vb;
+    if(currentSort.type==='default'){ va=a.dataset.domain; vb=b.dataset.domain; return currentSort.dir==='desc'?vb.localeCompare(va):va.localeCompare(vb); }
+    if(currentSort.type==='status'){ va=a.dataset.status; vb=b.dataset.status; return currentSort.dir==='desc'?vb.localeCompare(va):va.localeCompare(vb); }
+    const getV=(c,t)=>{
+      if(t==='findings')return parseInt(c.dataset.findings||'0');
+      const el=c.querySelector('.count-'+t); return el?parseInt(el.textContent||'0'):0;
+    };
+    va=getV(a,currentSort.type); vb=getV(b,currentSort.type);
+    return currentSort.dir==='desc'?vb-va:va-vb;
+  });
+  cards.forEach(c=>grid.appendChild(c));
+}
 </script>
 
 <style>
@@ -469,7 +549,11 @@ function addSelectedMobileSuggestions(){
   min-width: 64px;
   max-width: 96px;
   text-align: center;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.ma-stat:hover { background: var(--ma-bg2); border-color: var(--ma-border-hi); transform: translateY(-2px); }
+.ma-stat--active-sort { border-color: var(--ma-green) !important; background: rgba(0,255,100,0.05); }
 .ma-stat--apps { border-color: rgba(0,255,100,.2); }
 .ma-stat--live { border-color: rgba(255,179,0,.25); }
 .ma-stat__num {
@@ -641,6 +725,8 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
   border: 1px solid rgba(0,255,100,.2);
   border-radius: var(--ma-radius);
 }
+.ma-bulk-bar--show { display: flex; animation: ma-slide-up .2s ease-out; }
+@keyframes ma-slide-up { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 .ma-bulk-all { display: flex; align-items: center; gap: .3rem; font-size: .65rem; color: var(--ma-muted); cursor: pointer; }
 .ma-bulk-count { font-family: var(--ma-font-mono); font-size: .75rem; color: var(--ma-green); font-weight: 700; background: rgba(0,255,100,.1); padding: .1rem .4rem; border-radius: 2px; }
 .ma-bulk-lbl { font-size: .65rem; color: var(--ma-muted); flex: 1; }
@@ -809,8 +895,43 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
 .ma-find__k { font-size: .5rem; color: var(--ma-muted); text-transform: uppercase; letter-spacing: .07em; }
 
 /* Card actions */
-.ma-card__actions { display: flex; gap: .4rem; flex-wrap: wrap; }
-.ma-btn--audit { flex: 1; text-align: center; justify-content: center; }
+/* ── FLOATING BULK BAR */
+.ma-floatbar {
+  position: fixed;
+  bottom: 1.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  z-index: 1000;
+  width: min(460px, 94vw);
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .7rem 1rem;
+  background: rgba(8, 12, 10, .97);
+  border: 1px solid var(--ma-green);
+  border-radius: var(--ma-radius);
+  box-shadow: 0 0 30px rgba(0, 255, 100, .2), 0 16px 40px rgba(0, 0, 0, .7);
+  backdrop-filter: blur(16px);
+  transition: opacity .3s ease;
+}
+.ma-floatbar--show {
+  display: flex;
+  animation: ma-slide-up-fixed .3s cubic-bezier(.175, .885, .32, 1.275);
+}
+@keyframes ma-slide-up-fixed {
+  from { transform: translateX(-50%) translateY(100%); opacity: 0; }
+  to { transform: translateX(-50%) translateY(0); opacity: 1; }
+}
+.ma-floatbar__left { display: flex; align-items: center; gap: .5rem; }
+.ma-floatbar__count { font-family: var(--ma-font-mono); font-size: .8rem; background: var(--ma-green); color: #080c0a; padding: .15rem .5rem; border-radius: 2px; font-weight: 700; }
+.ma-floatbar__lbl { font-size: .65rem; color: var(--ma-muted); letter-spacing: .08em; }
+.ma-floatbar__actions { display: flex; gap: .35rem; flex-wrap: wrap; }
+
+.ma-card__check { position: absolute; top: .9rem; right: .9rem; z-index: 5; }
+.ma-card.selected-target { border-color: rgba(0,255,100,.5); background: rgba(0,255,100,.03); }
+.ma-selectall { display: flex; align-items: center; gap: .4rem; padding-right: .9rem; border-right: 1px solid rgba(255,255,255,.06); }
+.ma-selectall__lbl { font-size: .65rem; font-weight: 700; color: var(--ma-muted); }
 
 /* ── BUTTONS */
 .ma-btn {

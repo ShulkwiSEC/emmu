@@ -79,7 +79,17 @@ class MobilePipeline:
         try:
             from core.bugbounty.targets import TARGET_MANAGER
             TARGET_MANAGER.update_target_status(target_id, "Stopped")
+            TARGET_MANAGER.flush_logs()
         except Exception: pass
+
+    def stop(self):
+        """Shutdown the whole pipeline and its loop."""
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        # Flush all logs one last time
+        try:
+            from core.bugbounty.targets import TARGET_MANAGER
+            TARGET_MANAGER.flush_logs()
+        except: pass
 
     def run_step(self, target_id: str, step_name: str) -> None:
         asyncio.run_coroutine_threadsafe(
@@ -245,16 +255,19 @@ class MobilePipeline:
 
             except asyncio.CancelledError:
                 tm.append_log(target_id, "CANCELLED Scan.")
+                tm.flush_logs()
                 raise
             except Exception as e:
                 import traceback
                 tm.append_log(target_id, "PIPELINE ERROR: " + str(e) + "\n" + traceback.format_exc())
+                tm.flush_logs()
                 tm.update_target_status(target_id, "Error")
                 return
 
             tm.update_target_phase(target_id, "Completed", "Done", progress=100)
             tm.update_target_status(target_id, "Completed")
             tm.append_log(target_id, "FINISHED Mobile Scan for " + str(package_name))
+            tm.flush_logs()
 
             with self._lock:
                 self._active.pop(target_id, None)
@@ -267,6 +280,7 @@ class MobilePipeline:
                 from core.bugbounty.targets import TARGET_MANAGER as tm
                 tm.update_target_status(target_id, "Error")
                 tm.append_log(target_id, f"❌ FATAL Pipeline Initialization Error:\n{err_msg}")
+                tm.flush_logs()
             except:
                 pass
             return

@@ -397,21 +397,24 @@ class ReconPipeline:
                 )
             except asyncio.CancelledError:
                 tm.append_log(target_id, "⛔ Scan cancelled.")
+                tm.flush_logs()
                 raise
             except Exception as e:
                 import traceback
                 tm.append_log(target_id, f"❌ Pipeline error: {e}\n{traceback.format_exc()}")
+                tm.flush_logs()
                 tm.update_target_status(target_id, "Error")
                 return
 
         except Exception as e:
             import traceback
             err_msg = traceback.format_exc()
-            logger.critical(f"FATAL Pipeline Initialization Error: {err_msg}")
+            logger.critical(f"FATAL Mobile Pipeline Initialization Error: {err_msg}")
             try:
                 from core.bugbounty.targets import TARGET_MANAGER as tm
                 tm.update_target_status(target_id, "Error")
                 tm.append_log(target_id, f"❌ FATAL Pipeline Initialization Error:\n{err_msg}")
+                tm.flush_logs()
             except Exception:
                 pass
             return
@@ -419,6 +422,7 @@ class ReconPipeline:
         tm.update_target_phase(target_id, "Completed", "Done", progress=100)
         tm.update_target_status(target_id, "Completed")
         tm.append_log(target_id, f"✅ Scan complete for {domain}")
+        tm.flush_logs()
 
         with self._lock:
             self._active.pop(target_id, None)

@@ -5,7 +5,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
                                 Target, init_db)
-
+import threading
 
 class TargetManager:
     def __init__(self):
@@ -14,6 +14,29 @@ class TargetManager:
         self._pause_cache: Dict[str, tuple] = {}
         self._skip_cache: Dict[str, tuple] = {}
         self._cache_ttl = 5.0 # 5 seconds
+        # Log buffering
+        self._log_buffer: Dict[str, List[str]] = {}
+        self._log_lock = threading.Lock()
+        self._last_flush = time.time()
+        
+        # Flusher state (Lazy started)
+        self._stop_flusher = False
+        self._flusher_thread = None
+
+    def _ensure_flusher(self):
+        if self._flusher_thread is None or not self._flusher_thread.is_alive():
+            with self._log_lock:
+                if self._flusher_thread is None or not self._flusher_thread.is_alive():
+                    self._flusher_thread = threading.Thread(target=self._flusher_loop, daemon=True, name="tm-log-flusher")
+                    self._flusher_thread.start()
+
+    def _flusher_loop(self):
+        while not self._stop_flusher:
+            time.sleep(5.0)
+            try:
+                self.flush_logs()
+            except Exception as e:
+                print(f"[TM Flusher] Error: {e}")
 
     def is_paused(self, target_id: str) -> bool:
         now = time.time()
@@ -431,16 +454,39 @@ class TargetManager:
             session.close()
 
     def append_log(self, target_id: str, log_line: str):
+        with self._log_lock:
+            if target_id not in self._log_buffer:
+                self._log_buffer[target_id] = []
+            self._log_buffer[target_id].append(log_line)
+        
+        # Immediate flush if buffer for this target gets very large (prevent memory blowup)
+        if len(self._log_buffer.get(target_id, [])) > 500:
+            self.flush_logs()
+
+    def flush_logs(self):
+        with self._log_lock:
+            if not self._log_buffer:
+                return
+            buffer_copy = dict(self._log_buffer)
+            self._log_buffer = {}
+            self._last_flush = time.time()
+
         session = SessionLocal()
         try:
-            t = session.query(Target).filter(Target.id == target_id).first()
-            if t:
-                t.logs = (t.logs or "") + log_line + "\n"
-                t.version += 1
-                v = dict(t.v or {})
-                v["logs"] = v.get("logs", 0) + 1
-                t.v = v
-                session.commit()
+            for tid, lines in buffer_copy.items():
+                t = session.query(Target).filter(Target.id == tid).first()
+                if t:
+                    # OPTIMIZATION: Append all lines in one update
+                    new_logs = "\n".join(lines) + "\n"
+                    t.logs = (t.logs or "") + new_logs
+                    t.version += 1
+                    v = dict(t.v or {})
+                    v["logs"] = v.get("logs", 0) + 1
+                    t.v = v
+            session.commit()
+        except Exception as e:
+            print(f"[DB ERROR] Flush logs failed: {e}")
+            session.rollback()
         finally:
             session.close()
 
@@ -978,5 +1024,12 @@ class TargetManager:
                 session.commit()
         finally:
             session.close()
+
+    def stop(self):
+        """Clean shutdown of background threads."""
+        self._stop_flusher = True
+        if hasattr(self, '_flusher_thread'):
+            self._flusher_thread.join(timeout=2.0)
+        self.flush_logs()
 
 TARGET_MANAGER = TargetManager()
