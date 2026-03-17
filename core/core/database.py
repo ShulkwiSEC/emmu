@@ -142,6 +142,16 @@ class Mission(Base):
     result          = Column(Text, nullable=True)
 
 
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    id        = Column(Integer, primary_key=True)
+    role      = Column(String(20))  # 'user' or 'agent'
+    text      = Column(Text)
+    files     = Column(JSON, default=list)  # List of {name, path}
+    timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+
 # ── Database Setup ────────────────────────────────────────────────────────────
 from core.core.config import Config
 

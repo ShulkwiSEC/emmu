@@ -5,6 +5,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>emmu | {% block title %}{% endblock %}</title>
+  
+  <!-- PWA & TWA Support -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#3b82f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="/static/images/PWAIMAGES/ios/180.png">
+
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -66,6 +74,11 @@
         <a href="{{ url_for('feedback') }}"       class="nav-link {{ 'active' if active_page == 'feedback' }}">
           <span class="nav-icon">✉</span><span class="nav-label">Feedback</span>
         </a>
+        {% if not session.get('authed') %}
+        <a href="{{ url_for('login') }}" class="nav-link {{ 'active' if active_page == 'login' }}">
+          <span class="nav-icon">🔓</span><span class="nav-label">Login</span >
+        </a>
+        {% endif %}
       </div>
 
       {% if session.get('authed') %}
@@ -115,6 +128,10 @@
         </a>
         <a href="{{ url_for('settings') }}"     class="nav-link {{ 'active' if active_page == 'settings' }}">
           <span class="nav-icon">⚙</span><span class="nav-label">Settings</span>
+        </a>
+        <!-- PWA Install Button -->
+        <a href="javascript:void(0)" id="pwa-install-btn" class="nav-link" style="display: none; color: var(--accent-primary);" onclick="installPWA()">
+          <span class="nav-icon">⬇</span><span class="nav-label">Install App</span>
         </a>
       </div>
 
@@ -176,6 +193,75 @@
   </div>
 
   <!-- ═══════════════════════════════════════
+       PWA INSTALL MODAL
+  ═══════════════════════════════════════ -->
+  <div id="pwa-modal" class="pwa-modal" style="display: none;">
+    <div class="pwa-modal-content">
+      <div class="pwa-modal-header">
+        <img src="/static/images/logo.png" alt="emmu" class="pwa-logo">
+        <div class="pwa-header-text">
+          <h3>Install emmu App</h3>
+          <p>Add to your home screen for a native experience.</p>
+        </div>
+        <button class="pwa-close" onclick="closePWAModal()">×</button>
+      </div>
+      <div class="pwa-modal-body">
+        <div class="pwa-feature">
+          <span>✓</span> Fast Access from Home Screen
+        </div>
+        <div class="pwa-feature">
+          <span>✓</span> Native Feel & Performance
+        </div>
+        <div class="pwa-feature">
+          <span>✓</span> Full-screen Experience
+        </div>
+      </div>
+      <div class="pwa-modal-footer">
+        <button class="pwa-install-action" onclick="installPWA()">Install Now</button>
+        <button class="pwa-later" onclick="closePWAModal()">Maybe Later</button>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .pwa-modal {
+      position: fixed;
+      bottom: 2rem;
+      right: 2rem;
+      z-index: 9999;
+      width: 320px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5), 0 0 30px rgba(59,130,246,0.1);
+      backdrop-filter: blur(20px);
+      animation: pwa-slide-in 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @keyframes pwa-slide-in {
+      from { transform: translateY(100px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .pwa-modal-content { padding: 1.5rem; }
+    .pwa-modal-header { display: flex; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem; }
+    .pwa-logo { width: 48px; height: 48px; border-radius: 10px; }
+    .pwa-header-text h3 { margin: 0; font-size: 1rem; color: white; }
+    .pwa-header-text p { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--text-secondary); line-height: 1.4; }
+    .pwa-close { background: none; border: none; color: var(--text-secondary); font-size: 1.5rem; cursor: pointer; padding: 0; margin-left: auto; line-height: 1; }
+    .pwa-modal-body { margin-bottom: 1.5rem; }
+    .pwa-feature { font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 0.5rem; display: flex; gap: 0.5rem; align-items: center; }
+    .pwa-feature span { color: var(--accent-primary); font-weight: bold; }
+    .pwa-modal-footer { display: flex; gap: 0.75rem; }
+    .pwa-install-action { flex: 1; background: var(--accent-primary); color: white; border: none; padding: 0.6rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: filter 0.2s; }
+    .pwa-install-action:hover { filter: brightness(1.1); }
+    .pwa-later { flex: 1; background: rgba(255,255,255,0.05); color: var(--text-secondary); border: 1px solid var(--border); padding: 0.6rem; border-radius: 8px; font-size: 0.85rem; cursor: pointer; transition: background 0.2s; }
+    .pwa-later:hover { background: rgba(255,255,255,0.1); }
+
+    @media (max-width: 768px) {
+      .pwa-modal { bottom: 1rem; left: 1rem; right: 1rem; width: auto; }
+    }
+  </style>
+
+  <!-- ═══════════════════════════════════════
        SCRIPTS
   ═══════════════════════════════════════ -->
   <script>
@@ -229,6 +315,52 @@
         if (sidebar && sidebar.classList.contains('sidebar-open')) toggleSidebar();
       }
     });
+
+    /* ── PWA Registration & Install Prompt ───────── */
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register("/sw.js")
+          .then(reg => console.log('SW Registered', reg))
+          .catch(err => console.log('SW Error', err));
+      });
+    }
+
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      
+      // Only show if not recently dismissed
+      if (!localStorage.getItem('pwa-dismissed')) {
+        setTimeout(() => {
+          document.getElementById('pwa-modal').style.display = 'block';
+        }, 3000); // Show after 3 seconds of browsing
+      }
+      
+      const installBtn = document.getElementById('pwa-install-btn');
+      if (installBtn) installBtn.style.display = 'flex';
+    });
+
+    function installPWA() {
+      const modal = document.getElementById('pwa-modal');
+      if (modal) modal.style.display = 'none';
+      
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then((choiceResult) => {
+        if (choiceResult.outcome === 'accepted') {
+          console.log('User accepted the PWA prompt');
+        }
+        deferredPrompt = null;
+        const installBtn = document.getElementById('pwa-install-btn');
+        if (installBtn) installBtn.style.display = 'none';
+      });
+    }
+
+    function closePWAModal() {
+      document.getElementById('pwa-modal').style.display = 'none';
+      localStorage.setItem('pwa-dismissed', 'true');
+    }
   </script>
 </body>
 </html>

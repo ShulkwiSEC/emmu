@@ -9,23 +9,24 @@
     <!-- Intro -->
     <div class="intro">
         <div class="intro-header">
-            <h2>EMMU</h2>
-            <span class="status-badge">● Online</span>
+            <div class="title-group">
+                <h2>EMMU</h2>
+                <span class="status-badge">● Online</span>
+            </div>
+            <button id="clear-chat-btn" class="clear-btn" title="Clear Chat History">
+                <span class="nav-icon">🗑</span>
+            </button>
         </div>
         <p>Your autonomous bug bounty &amp; security operations assistant.</p>
 
         <details class="capabilities">
-            <summary><strong>What Emmu Can Do</strong></summary>
+            <summary><strong>Mission Capabilities</strong></summary>
             <ul>
-                <li>Start automated recon scans for bugbounty targets (mobile/web)</li>
-                <li>Track/Summary active targets &amp; scan progress</li>
-                <li>Analyze findings (subdomains, endpoints, vulnerabilities)</li>
-                <li>Research/Record manual vulnerabilities</li>
-                <li>Solve CTF (rev, crypto, web, pwn, osint, dfir …etc) Challenges</li>
-                <li>Publish professional writeups (blog/post)</li>
-                <li>Record achievements</li>
-                <li>Send real-time notifications (Telegram, Pushover, Discord etc.)</li>
-                <li>Be a friend 😄</li>
+                <li>Automated recon & vulnerability research</li>
+                <li>Target tracking & scan summarization</li>
+                <li>CTF solving across all categories</li>
+                <li>Professional writeup generation</li>
+                <li>Real-time notifications & record keeping</li>
             </ul>
         </details>
     </div>
@@ -33,19 +34,15 @@
     <!-- Chat -->
     <div class="chat-box">
         <div id="chat-messages" class="messages">
-            <div class="message agent">
-                Hello. Tell me what you want to scan, analyze, or build.
-            </div>
+            <!-- Messages load here -->
         </div>
 
         <!-- File preview chips (shown when files are queued) -->
         <div id="file-preview-bar" class="file-preview-bar" style="display:none;"></div>
 
         <div class="input-area">
-            <!-- Hidden file input - any file type -->
             <input type="file" id="file-input" multiple style="display:none;">
 
-            <!-- Paperclip button -->
             <button id="attach-btn" class="icon-btn" title="Attach file(s)">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.41 17.41a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
@@ -67,48 +64,80 @@
 
 <style>
 .chamber {
-    max-width: 700px;
+    max-width: 800px;
     margin: 0 auto;
-    padding: 1rem;
+    padding: 1.5rem 1rem;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1.5rem;
+    height: calc(100vh - 100px);
 }
 
 /* ── Intro ── */
 .intro-header {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    margin-bottom: 0.2rem;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+}
+.title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
 }
 .intro h2 {
     margin: 0;
-    font-size: 1.4rem;
-    letter-spacing: 0.04em;
+    font-size: 1.6rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    background: linear-gradient(135deg, #fff 0%, #a1a1aa 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
 }
 .status-badge {
-    font-size: 0.7rem;
+    font-size: 0.65rem;
     color: #4ade80;
-    background: rgba(74, 222, 128, 0.1);
-    border: 1px solid rgba(74, 222, 128, 0.25);
-    padding: 0.15rem 0.5rem;
+    background: rgba(74, 222, 128, 0.08);
+    border: 1px solid rgba(74, 222, 128, 0.2);
+    padding: 0.2rem 0.6rem;
     border-radius: 999px;
-    letter-spacing: 0.03em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
 }
 .intro > p {
-    margin: 0 0 0.9rem 0;
+    margin: 0 0 1rem 0;
     color: var(--text-secondary);
-    font-size: 0.88rem;
+    font-size: 0.9rem;
+    opacity: 0.8;
+}
+
+.clear-btn {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+.clear-btn:hover {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #ef4444;
 }
 
 /* Collapsible capabilities */
 .capabilities {
-    font-size: 0.82rem;
-    background: rgba(255,255,255,0.03);
+    font-size: 0.8rem;
+    background: rgba(255,255,255,0.02);
     border: 1px solid var(--border-color);
-    padding: 0.7rem 0.9rem;
-    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
 }
 .capabilities summary {
     cursor: pointer;
@@ -116,170 +145,153 @@
     list-style: none;
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.5rem;
     outline: none;
+    color: var(--text-secondary);
 }
 .capabilities summary::-webkit-details-marker { display: none; }
 .capabilities summary::after {
-    content: '›';
-    font-size: 1rem;
+    content: '↓';
+    font-size: 0.8rem;
     opacity: 0.5;
-    transition: transform 0.2s;
+    transition: transform 0.3s;
     margin-left: auto;
 }
-.capabilities[open] summary::after { transform: rotate(90deg); }
+.capabilities[open] summary::after { transform: rotate(180deg); }
 .capabilities ul {
-    padding-left: 1.1rem;
-    margin: 0.6rem 0 0.1rem 0;
-    list-style: disc;
+    padding-left: 1.2rem;
+    margin: 0.75rem 0 0.25rem 0;
+    list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    opacity: 0.85;
+    gap: 0.4rem;
+}
+.capabilities li::before {
+    content: "▹";
+    color: var(--primary-color);
+    margin-right: 0.5rem;
+    font-weight: bold;
 }
 
 /* ── Chat box ── */
 .chat-box {
+    flex: 1;
     display: flex;
     flex-direction: column;
     border: 1px solid var(--border-color);
-    border-radius: 1rem;
-    height: 60vh;
-    min-height: 400px;
+    border-radius: 1.25rem;
     overflow: hidden;
+    background: rgba(255,255,255,0.01);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
 }
 .messages {
     flex: 1;
     overflow-y: auto;
-    padding: 1rem;
+    padding: 1.5rem;
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: 1rem;
     scroll-behavior: smooth;
 }
-.messages::-webkit-scrollbar { width: 4px; }
-.messages::-webkit-scrollbar-track { background: transparent; }
-.messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+.messages::-webkit-scrollbar { width: 5px; }
+.messages::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.05); border-radius: 10px; }
 
 .message {
-    padding: 0.65rem 0.9rem;
-    border-radius: 0.85rem;
-    font-size: 0.88rem;
-    line-height: 1.5;
-    max-width: 85%;
+    padding: 0.75rem 1.1rem;
+    border-radius: 1rem;
+    font-size: 0.85rem; /* Minimized font size */
+    line-height: 1.6;
+    max-width: 88%;
     word-break: break-word;
+    position: relative;
+    animation: fadeIn 0.3s ease-out;
 }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
 .message.agent {
-    background: rgba(255,255,255,0.05);
-    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.05);
     align-self: flex-start;
-    border-bottom-left-radius: 0.2rem;
+    border-bottom-left-radius: 0.25rem;
+    color: #e4e4e7;
 }
+.message.agent :first-child { margin-top: 0; }
+.message.agent :last-child { margin-bottom: 0; }
+
 .message.agent ul,
-.message.agent ol { padding-left: 1.5rem; margin: 0.4rem 0; }
+.message.agent ol { padding-left: 1.25rem; margin: 0.5rem 0; }
 .message.agent pre {
-    background: #000;
-    margin: 0.5rem 0;
-    font-size: 0.78rem;
-    border-radius: 0.4rem;
+    background: #09090b;
+    margin: 0.75rem 0;
+    padding: 0.75rem;
+    font-size: 0.75rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.05);
     overflow-x: auto;
 }
-.message.agent a {
-    color: var(--primary-color);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+.message.agent code {
+    font-family: 'JetBrains Mono', monospace;
+    background: rgba(255,255,255,0.05);
+    padding: 0.1rem 0.3rem;
+    border-radius: 4px;
 }
+.message.agent pre code { background: transparent; padding: 0; }
+
 .message.user {
-    background: #fff;
-    color: #000;
+    background: var(--primary-color, #3b82f6);
+    color: #fff;
     align-self: flex-end;
-    border-bottom-right-radius: 0.2rem;
+    border-bottom-right-radius: 0.25rem;
+    box-shadow: 0 4px 15px rgba(59, 130, 246, 0.2);
 }
 
 /* ── File preview bar ── */
 .file-preview-bar {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
-    padding: 0.45rem 0.75rem;
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
     border-top: 1px solid var(--border-color);
     background: rgba(255,255,255,0.02);
 }
 .file-chip {
     display: flex;
     align-items: center;
-    gap: 0.35rem;
-    background: rgba(255,255,255,0.07);
-    border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 999px;
-    padding: 0.2rem 0.55rem 0.2rem 0.5rem;
-    font-size: 0.75rem;
-    max-width: 200px;
-    overflow: hidden;
-    transition: opacity 0.2s;
+    gap: 0.5rem;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 8px;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.7rem;
+    transition: all 0.2s;
 }
-.file-chip .chip-name {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0.85;
-}
-.file-chip .chip-remove {
-    cursor: pointer;
-    opacity: 0.4;
-    flex-shrink: 0;
-    line-height: 1;
-    font-size: 0.8rem;
-    padding: 0 0.1rem;
-    transition: opacity 0.15s;
-}
-.file-chip .chip-remove:hover { opacity: 1; }
-.file-chip.uploading { opacity: 0.55; }
-.file-chip.done   { border-color: rgba(74,222,128,0.3); }
-.file-chip.error  { border-color: rgba(248,113,113,0.4); }
-
-/* ── Loading dots ── */
-.loading-dots span {
-    display: inline-block;
-    width: 5px; height: 5px;
-    border-radius: 50%;
-    background: currentColor;
-    opacity: 0.4;
-    animation: dot-pulse 1.2s infinite ease-in-out;
-    margin: 0 1.5px;
-}
-.loading-dots span:nth-child(2) { animation-delay: 0.2s; }
-.loading-dots span:nth-child(3) { animation-delay: 0.4s; }
-@keyframes dot-pulse {
-    0%, 80%, 100% { opacity: 0.2; transform: scale(0.85); }
-    40%           { opacity: 1;   transform: scale(1);    }
-}
+.file-chip .chip-name { opacity: 0.9; font-weight: 500; }
+.file-chip .chip-remove { cursor: pointer; opacity: 0.5; }
+.file-chip .chip-remove:hover { opacity: 1; color: #ef4444; }
 
 /* ── Input area ── */
 .input-area {
     display: flex;
     align-items: flex-end;
     border-top: 1px solid var(--border-color);
-    padding: 0.55rem 0.6rem;
-    gap: 0.5rem;
-    background: rgba(255,255,255,0.015);
+    padding: 0.75rem 1rem;
+    gap: 0.75rem;
+    background: rgba(0,0,0,0.2);
 }
 .icon-btn {
-    border: none;
-    width: 34px; height: 34px;
-    border-radius: 0.55rem;
+    border: 1px solid rgba(255,255,255,0.05);
+    width: 38px; height: 38px;
+    border-radius: 10px;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: transparent;
-    color: inherit;
-    opacity: 0.4;
-    flex-shrink: 0;
-    transition: opacity 0.15s;
+    background: rgba(255,255,255,0.03);
+    color: var(--text-secondary);
+    transition: all 0.2s;
 }
-.icon-btn:hover { opacity: 0.9; }
-.icon-btn.has-files { opacity: 0.9; color: var(--primary-color, #fff); }
+.icon-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+.icon-btn.has-files { color: var(--primary-color); border-color: rgba(59, 130, 246, 0.3); }
 
 #chat-input {
     flex: 1;
@@ -287,34 +299,30 @@
     border: none;
     outline: none;
     background: transparent;
-    color: inherit;
-    font-size: 0.88rem;
+    color: #fff;
+    font-size: 0.9rem;
     line-height: 1.5;
-    max-height: 120px;
-    overflow-y: auto;
-    padding: 0.3rem 0.2rem;
+    max-height: 150px;
+    padding: 0.5rem 0;
 }
 #send-btn {
     border: none;
-    width: 34px; height: 34px;
-    border-radius: 0.55rem;
+    width: 38px; height: 38px;
+    border-radius: 10px;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--primary-color, #fff);
-    color: #000;
-    flex-shrink: 0;
-    opacity: 0.9;
-    transition: opacity 0.15s, transform 0.1s;
+    background: var(--primary-color, #3b82f6);
+    color: #fff;
+    transition: all 0.2s;
 }
-#send-btn:hover  { opacity: 1; }
-#send-btn:active { transform: scale(0.93); }
-#send-btn:disabled, #attach-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+#send-btn:hover { transform: scale(1.05); filter: brightness(1.1); }
+#send-btn:active { transform: scale(0.95); }
 
 @media (max-width: 768px) {
-    .chat-box { height: 65vh; }
-    .capabilities { font-size: 0.78rem; }
+    .chamber { height: calc(100vh - 80px); padding: 1rem 0.5rem; }
+    .chat-box { border-radius: 0; border-left: none; border-right: none; }
 }
 </style>
 
@@ -325,230 +333,147 @@ const attachBtn      = document.getElementById('attach-btn');
 const fileInput      = document.getElementById('file-input');
 const chatMessages   = document.getElementById('chat-messages');
 const filePreviewBar = document.getElementById('file-preview-bar');
+const clearChatBtn   = document.getElementById('clear-chat-btn');
 
-// Queue: [{file, chipEl, savedPath, status}]
 let fileQueue = [];
 
-// ── marked config ──
-marked.use({
-  gfm: true, breaks: true, async: false,
-  hooks: { postprocess(html) { return html; } }
-});
+marked.use({ gfm: true, breaks: true });
 
-// ── Helpers ──
 function scrollBottom() {
-    chatMessages.scrollTop = chatMessages.scrollHeight;
+    chatMessages.scrollTo({ top: chatMessages.scrollHeight, behavior: 'smooth' });
 }
 
-function appendMessage(role, text) {
+function appendMessage(role, text, files = []) {
     const msg = document.createElement('div');
     msg.className = `message ${role}`;
+    
+    let content = text;
+    if (files && files.length) {
+        const fileTags = files.map(f => `📎 \`${f.name}\``).join(' ');
+        content = (content ? content + '\n\n' : '') + fileTags;
+    }
+
     if (role === 'agent') {
-        msg.innerHTML = marked.parse(text);
+        msg.innerHTML = marked.parse(content);
         msg.querySelectorAll('pre code').forEach(b => hljs.highlightElement(b));
         msg.querySelectorAll('a').forEach(a => a.setAttribute('target', '_blank'));
     } else {
         msg.style.whiteSpace = 'pre-wrap';
-        msg.textContent = text;
+        msg.textContent = content;
     }
+    
     chatMessages.appendChild(msg);
     scrollBottom();
     return msg;
 }
 
-function createLoading() {
-    const el = document.createElement('div');
-    el.className = 'message agent';
-    el.innerHTML = `<span class="loading-dots"><span></span><span></span><span></span></span>`;
-    chatMessages.appendChild(el);
-    scrollBottom();
-    return el;
+async function loadHistory() {
+    try {
+        const res = await fetch('/api/chat/history');
+        const history = await res.json();
+        chatMessages.innerHTML = '';
+        if (history.length === 0) {
+            appendMessage('agent', 'Hello. Tell me what you want to scan, analyze, or build.');
+        } else {
+            history.forEach(m => appendMessage(m.role, m.text, m.files));
+        }
+    } catch (err) {
+        console.error('Failed to load chat history', err);
+    }
 }
 
-// ── File chip ──
+clearChatBtn.addEventListener('click', async () => {
+    if (!confirm('Clear all chat history?')) return;
+    await fetch('/api/chat/clear', { method: 'POST' });
+    loadHistory();
+});
+
 const CLIP_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66L9.41 17.41a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
-const CHECK_SVG = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
-const ERR_SVG   = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 
 function addFilesToQueue(files) {
     files.forEach(file => {
-        const entry = { file, chipEl: null, savedPath: null, status: 'pending' };
-
+        const entry = { file, savedPath: null, status: 'pending' };
         const chip = document.createElement('div');
         chip.className = 'file-chip';
-        chip.innerHTML = `${CLIP_SVG}<span class="chip-name" title="${file.name}">${file.name}</span><span class="chip-remove" title="Remove">✕</span>`;
-        chip.querySelector('.chip-remove').addEventListener('click', () => {
+        chip.innerHTML = `${CLIP_SVG}<span class="chip-name">${file.name}</span><span class="chip-remove">✕</span>`;
+        chip.querySelector('.chip-remove').onclick = () => {
             fileQueue = fileQueue.filter(e => e !== entry);
             chip.remove();
-            if (fileQueue.length === 0) {
-                filePreviewBar.style.display = 'none';
-                attachBtn.classList.remove('has-files');
-            }
-        });
-
-        entry.chipEl = chip;
+            if (!fileQueue.length) { filePreviewBar.style.display = 'none'; attachBtn.classList.remove('has-files'); }
+        };
         fileQueue.push(entry);
         filePreviewBar.appendChild(chip);
     });
-
     filePreviewBar.style.display = 'flex';
     attachBtn.classList.add('has-files');
 }
 
-// ── File input events ──
-attachBtn.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => {
-    if (fileInput.files.length) addFilesToQueue(Array.from(fileInput.files));
-    fileInput.value = '';
-});
+attachBtn.onclick = () => fileInput.click();
+fileInput.onchange = () => { if (fileInput.files.length) addFilesToQueue(Array.from(fileInput.files)); fileInput.value = ''; };
 
-// Drag & drop onto the whole chat box
-const chatBox = document.querySelector('.chat-box');
-chatBox.addEventListener('dragover', e => { e.preventDefault(); chatBox.style.outline = '2px dashed rgba(255,255,255,0.2)'; });
-chatBox.addEventListener('dragleave', () => { chatBox.style.outline = ''; });
-chatBox.addEventListener('drop', e => {
-    e.preventDefault();
-    chatBox.style.outline = '';
-    const files = Array.from(e.dataTransfer.files);
-    if (files.length) addFilesToQueue(files);
-});
-
-// ── Upload one file to /upload → returns workspace path ──
-async function uploadFile(entry) {
-    entry.status = 'uploading';
-    entry.chipEl.classList.add('uploading');
-
-    const fd = new FormData();
-    fd.append('file', entry.file);
-
-    try {
-        const res  = await fetch('/api/upload', { method: 'POST', body: fd });
-        const data = await res.json();
-
-        if (data.ok && data.path) {
-            entry.savedPath        = data.path;
-            entry.originalFilename = data.original_filename || entry.file.name;
-            entry.status = 'done';
-            entry.chipEl.classList.remove('uploading');
-            entry.chipEl.classList.add('done');
-            entry.chipEl.querySelector('svg').outerHTML = CHECK_SVG;
-            return data.path;
-        } else {
-            throw new Error(data.error || 'Upload failed');
-        }
-    } catch (err) {
-        entry.status = 'error';
-        entry.chipEl.classList.remove('uploading');
-        entry.chipEl.classList.add('error');
-        entry.chipEl.querySelector('svg').outerHTML = ERR_SVG;
-        throw err;
-    }
-}
-
-// ── Send message ──
 async function sendMessage() {
-    const text     = chatInput.value.trim();
-    const hasFiles = fileQueue.length > 0;
-    if (!text && !hasFiles) return;
+    const text = chatInput.value.trim();
+    if (!text && !fileQueue.length) return;
 
-    // Lock UI
-    sendBtn.disabled  = true;
-    attachBtn.disabled = true;
-    chatInput.disabled = true;
-
-    // 1. Upload pending files
-    const uploadedPaths = [];
-    const failedNames   = [];
-
-    for (const entry of fileQueue) {
-        if (entry.status === 'done' && entry.savedPath) {
-            uploadedPaths.push({ path: entry.savedPath, name: entry.originalFilename || entry.file.name });
-        } else if (entry.status === 'pending') {
-            try {
-                await uploadFile(entry);
-                uploadedPaths.push({ path: entry.savedPath, name: entry.originalFilename || entry.file.name });
-            } catch {
-                failedNames.push(entry.file.name);
-            }
-        }
-    }
-
-    // 2. User display bubble
-    const fileNames = fileQueue.filter(e => e.status === 'done').map(e => e.file.name);
-    let displayText = text || '';
-    if (fileNames.length) displayText += (displayText ? '\n' : '') + `📎 ${fileNames.join(', ')}`;
-    appendMessage('user', displayText);
-
-    // 3. Clear input & file bar
     chatInput.value = '';
     chatInput.style.height = 'auto';
+    const currentFiles = [...fileQueue];
     fileQueue = [];
     filePreviewBar.innerHTML = '';
     filePreviewBar.style.display = 'none';
     attachBtn.classList.remove('has-files');
 
-    // Unlock UI
-    sendBtn.disabled   = false;
-    attachBtn.disabled = false;
-    chatInput.disabled = false;
-    chatInput.focus();
-
-    // 4. Show agent path notification
-    if (uploadedPaths.length) {
-        const pathLines = uploadedPaths.map(f => `\`${f.path}\``).join('\n\n');
-        appendMessage('agent',
-            `📁 **Saved to workspace:**\n\n${pathLines}\n\nEmmu can access ${uploadedPaths.length === 1 ? 'this file' : 'these files'} at the path${uploadedPaths.length > 1 ? 's' : ''} above.`
-        );
-    }
-    if (failedNames.length) {
-        appendMessage('agent', `⚠️ Upload failed for: ${failedNames.join(', ')}`);
+    // Upload files first
+    const uploadedMetadata = [];
+    for (const entry of currentFiles) {
+        const fd = new FormData();
+        fd.append('file', entry.file);
+        try {
+            const res = await fetch('/api/upload', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data.ok) uploadedMetadata.push({ name: entry.file.name, path: data.path });
+        } catch (err) { console.error('Upload failed', err); }
     }
 
-    // 5. Build event text with system context injected
-    let eventText = text || '';
-    if (uploadedPaths.length) {
-        const pathList = uploadedPaths.map(f => `  - original name: "${f.name}" → path: ${f.path}`).join('\n');
-        const sysNote  = [
-            `[SYSTEM CONTEXT]`,
-            `The user has uploaded ${uploadedPaths.length} file(s) to the workspace.`,
-            `Files:`,
-            pathList,
-            `You MUST use these exact full paths to read/analyze the files. The original filenames may reveal context about the content. Do not guess or fabricate paths.`,
-            `[END SYSTEM CONTEXT]`
-        ].join('\n');
-        eventText = eventText ? `${eventText}\n\n${sysNote}` : sysNote;
+    appendMessage('user', text, uploadedMetadata);
+
+    let eventText = text;
+    if (uploadedMetadata.length) {
+        const pathList = uploadedMetadata.map(f => `  - "${f.name}" → ${f.path}`).join('\n');
+        eventText += `\n\n[SYSTEM CONTEXT]\nUser uploaded ${uploadedMetadata.length} files:\n${pathList}\n[END SYSTEM CONTEXT]`;
     }
 
-    if (!eventText.trim()) return;
+    const loading = document.createElement('div');
+    loading.className = 'message agent';
+    loading.innerHTML = '<span class="loading-dots"><span></span><span></span><span></span></span>';
+    chatMessages.appendChild(loading);
+    scrollBottom();
 
-    // 6. Fire to /event
-    const loading = createLoading();
     try {
-        const res  = await fetch('/event', {
+        const res = await fetch('/event', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: eventText, source: 'web_chamber' })
+            body: JSON.stringify({ 
+                text: eventText, 
+                source: 'web_chamber',
+                files_metadata: uploadedMetadata 
+            })
         });
         const data = await res.json();
         chatMessages.removeChild(loading);
-        appendMessage('agent', data.ok
-            ? (data.reply || 'No response.')
-            : '⚠️ ' + (data.reply || 'No response.')
-        );
+        appendMessage('agent', data.reply || 'No response.');
     } catch {
         chatMessages.removeChild(loading);
-        appendMessage('agent', '⚠️ System error.');
+        appendMessage('agent', '⚠️ Connection error.');
     }
 }
 
-sendBtn.addEventListener('click', sendMessage);
-chatInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
-});
-chatInput.addEventListener('input', function () {
-    this.style.height = 'auto';
-    this.style.height = this.scrollHeight + 'px';
-});
+sendBtn.onclick = sendMessage;
+chatInput.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } };
+chatInput.oninput = function() { this.style.height = 'auto'; this.style.height = this.scrollHeight + 'px'; };
+
+// Init
+loadHistory();
 </script>
 
 {% endblock %}

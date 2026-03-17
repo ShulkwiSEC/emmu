@@ -463,7 +463,7 @@ async def step_surgical_fuzz(ctx: ScanContext, batch: List[str], tm) -> None:
                     "ffuf",
                     "-u", target,
                     "-w", _SENSITIVE_WL,
-                    "-mc", "200,403,500",
+                    "-mc", "200,500",
                     "-fc", "404",
                     "-t", "40",
                     "-timeout", "8",

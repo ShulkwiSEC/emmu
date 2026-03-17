@@ -34,6 +34,8 @@ from utils.issues_template import load_issue_templates
 from core.bugbounty.utils.integration.bugbounty_programs_suggestions import fetch_bugbounty_suggestions
 
 
+from core.emmu.chat import CHAT_MANAGER
+
 # Define paths relative to project root
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
@@ -129,6 +131,15 @@ def propaganda():
         achievements=ACHIEVEMENT_MANAGER.get_achievements(),
     )
 
+# PWA/TWA Support routes
+@app.route('/sw.js')
+def sw():
+    return app.send_static_file('sw.js')
+
+@app.route('/manifest.json')
+def manifest():
+    return app.send_static_file('manifest.json')
+
 
 @app.route("/integrations")
 def integration_list():
@@ -200,6 +211,9 @@ def check_auth():
     public_endpoints = [
         "login",
         "propaganda",
+        "sw.js",
+        "manifest.json",
+        "feedback",
         "static",
         "api_logs",
         "api_stats",
@@ -207,7 +221,7 @@ def check_auth():
         "public_writeup_detail",
         "api_missions",
     ]
-    if request.endpoint in public_endpoints or request.path.startswith("/static"):
+    if request.endpoint in public_endpoints or request.path.startswith("/static") or request.path.endswith("json") or request.path.endswith("js") or request.path.endswith("css") or request.path.endswith("png"):
         return
 
     if not session.get("authed"):
@@ -1288,13 +1302,45 @@ def chamber():
     return render_template("ui/chat.html", active_page="chat")
 
 
+@app.route("/api/chat/history")
+def api_chat_history():
+    if not session.get("authed"):
+        return jsonify([]), 401
+    return jsonify(CHAT_MANAGER.get_history())
+
+
+@app.route("/api/chat/clear", methods=["POST"])
+def api_chat_clear():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    CHAT_MANAGER.clear_history()
+    return jsonify({"status": "cleared"})
+
+
 @app.route("/event", methods=["POST"])
 def proxy_event():
-    """Proxy requests to the FastAPI bridge"""
+    """Proxy requests to the FastAPI bridge and record history"""
     try:
-        bridge_url = f"http://127.0.0.1:{Config.LISTEN_PORT}/event"
-        response = requests.post(bridge_url, json=request.json, timeout=None)
-        return jsonify(response.json()), response.status_code
+        data = request.json
+        text = data.get("text", "")
+        files = data.get("files_metadata", [])
+
+        # 1. Save User Message
+        db_text = text
+        if "[SYSTEM CONTEXT]" in db_text:
+            db_text = db_text.split("[SYSTEM CONTEXT]")[0].strip()
+        
+        CHAT_MANAGER.add_message("user", db_text, files=files)
+
+        bridge_url = f"http://127.0.0.1:{Config.get('LISTEN_PORT', 8765)}/event"
+        response = requests.post(bridge_url, json=data, timeout=None)
+        resp_json = response.json()
+
+        # 2. Save Agent Message
+        if resp_json.get("ok"):
+            CHAT_MANAGER.add_message("agent", resp_json.get("reply", ""))
+
+        return jsonify(resp_json), response.status_code
     except Exception as e:
         return jsonify({"ok": False, "reply": f"Internal Bridge Error: {str(e)}"}), 500
 
