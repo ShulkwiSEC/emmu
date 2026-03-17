@@ -59,7 +59,7 @@ class EmmuCortex:
         if self._queue is None:
             self._queue = asyncio.Queue()
         
-        # Limit concurrent callback executions to 50 to prevent loop exhaustion
+        # Limit concurrent dispatch tasks to 50 to prevent loop exhaustion and provide backpressure
         self._dispatch_sem = asyncio.Semaphore(50)
             
         self._running = True
@@ -67,30 +67,35 @@ class EmmuCortex:
         while self._running:
             event = await self._queue.get()
             try:
-                # Dispatch in background without blocking the queue consumer
-                asyncio.create_task(self._dispatch_event(event))
+                # Wait for a free slot in the dispatcher to ensure backpressure
+                await self._dispatch_sem.acquire()
+                task = asyncio.create_task(self._dispatch_event(event))
+                # Release the semaphore when the dispatch is finished
+                task.add_done_callback(lambda t: self._dispatch_sem.release())
             except Exception as e:
                 logger.error(f"[Cortex] Task creation error: {e}")
+                # In case of immediate error, release the semaphore
+                try: self._dispatch_sem.release()
+                except: pass
             finally:
                 self._queue.task_done()
 
     async def _dispatch_event(self, event: Event):
-        """Executes all subscribers for an event within the concurrency limit."""
+        """Executes all subscribers for an event."""
         callbacks = self._subscribers.get(event.type, [])
         if not callbacks:
             return
 
-        async with self._dispatch_sem:
-            tasks = []
-            for cb in callbacks:
-                if asyncio.iscoroutinefunction(cb):
-                    tasks.append(cb(event))
-                else:
-                    tasks.append(asyncio.to_thread(cb, event))
-            
-            if tasks:
-                # We use return_exceptions=True so one bad hunter doesn't kill the bus
-                await asyncio.gather(*tasks, return_exceptions=True)
+        tasks = []
+        for cb in callbacks:
+            if asyncio.iscoroutinefunction(cb):
+                tasks.append(cb(event))
+            else:
+                tasks.append(asyncio.to_thread(cb, event))
+        
+        if tasks:
+            # We use return_exceptions=True so one bad hunter doesn't kill the bus
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _process_event(self, event: Event):
         """(DEPRECATED) Legacy single-threaded dispatcher."""

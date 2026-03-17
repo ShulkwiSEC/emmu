@@ -10,12 +10,24 @@ from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
 class TargetManager:
     def __init__(self):
         init_db()
+        # Performance caches
+        self._pause_cache: Dict[str, tuple] = {}
+        self._skip_cache: Dict[str, tuple] = {}
+        self._cache_ttl = 5.0 # 5 seconds
 
     def is_paused(self, target_id: str) -> bool:
+        now = time.time()
+        if target_id in self._pause_cache:
+            val, ts = self._pause_cache[target_id]
+            if now - ts < self._cache_ttl:
+                return val
+
         session = SessionLocal()
         try:
             t = session.query(Target).filter(Target.id == target_id).first()
-            return bool(t.paused) if t else False
+            res = bool(t.paused) if t else False
+            self._pause_cache[target_id] = (res, now)
+            return res
         finally:
             session.close()
 
@@ -26,6 +38,7 @@ class TargetManager:
             if t:
                 t.paused = 1
                 session.commit()
+                self._pause_cache.pop(target_id, None)
         finally:
             session.close()
 
@@ -36,6 +49,7 @@ class TargetManager:
             if t:
                 t.paused = 0
                 session.commit()
+                self._pause_cache.pop(target_id, None)
         finally:
             session.close()
 
@@ -653,18 +667,24 @@ class TargetManager:
                     t.skipped_steps = skips
                     flag_modified(t, "skipped_steps")
                     session.commit()
+                    self._skip_cache.pop(target_id, None)
                     self.append_log(target_id, f"⏩ Step '{step_name}' marked for skipping.")
         finally:
             session.close()
 
     def is_step_skipped(self, target_id: str, step_name: str) -> bool:
+        now = time.time()
+        if target_id in self._skip_cache:
+            skips, ts = self._skip_cache[target_id]
+            if now - ts < self._cache_ttl:
+                return step_name in skips
+
         session = SessionLocal()
         try:
             t = session.query(Target).filter(Target.id == target_id).first()
-            if t:
-                skips = t.skipped_steps or []
-                return step_name in skips
-            return False
+            skips = t.skipped_steps or [] if t else []
+            self._skip_cache[target_id] = (skips, now)
+            return step_name in skips
         finally:
             session.close()
 

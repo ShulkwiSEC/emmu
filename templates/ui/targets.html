@@ -2,259 +2,313 @@
 {% block title %}Web Targets{% endblock %}
 
 {% block content %}
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 
-<!-- ── Header ── -->
-<div class="wt-header">
-  <div>
-    <h2 class="wt-title">Web <span class="wt-title-accent">Targets</span></h2>
-    <p class="wt-subtitle">3-phase pipeline · passive → active → deep · concurrent streaming</p>
-  </div>
-  <button class="btn btn-primary wt-add-btn" onclick="openModal()">+ ADD TARGET</button>
-</div>
+<div class="wt2-root">
 
-<!-- ── Stats Bar ── -->
-{% set total_findings   = targets|map(attribute='findings')|map('length')|sum %}
-{% set total_subs       = targets|map(attribute='subdomains')|map('length')|sum %}
-{% set total_secrets    = targets|map(attribute='secrets')|map('length')|sum %}
-{% set total_js_findings= targets|map(attribute='js_findings')|map('length')|sum %}
-{% set total_shodan     = targets|map(attribute='shodan_intel')|map('length')|sum %}
-{% set total_params     = targets|map(attribute='parameters')|map('length')|sum %}
-{% set total_eps        = targets|map(attribute='endpoints')|map('length')|sum %}
-{% set active_count     = targets|selectattr('status','equalto','Scanning')|list|length %}
+  <!-- Scanlines -->
+  <div class="wt2-scanlines" aria-hidden="true"></div>
 
-<div class="wt-stats">
-  {% set stats = [
-    ('stat-total-targets',   targets|length,  '',        'Targets'),
-    ('stat-total-scanning',  active_count,    'warning', 'Scanning'),
-    ('stat-total-findings',  total_findings,  'danger',  'Findings'),
-    ('stat-total-subs',      total_subs,      '',        'Subdomains'),
-    ('stat-total-endpoints', total_eps,       'blue',    'Endpoints'),
-    ('stat-total-params',    total_params,    'sky',     'Params'),
-    ('stat-total-secrets',   total_secrets,   'pink',    'Leaks'),
-  ] %}
-  {% for id, val, color, label in stats %}
-  <div class="wt-stat">
-    <div id="{{ id }}" class="wt-stat__val wt-stat--{{ color }}">{{ val }}</div>
-    <div class="wt-stat__lbl">{{ label }}</div>
-  </div>
-  {% endfor %}
-  {% for plugin in ui_plugins %}
-  <div class="wt-stat">
-    {% set plugin_total = targets|map(attribute='plugin_data')|select()|map(attribute=plugin.id)|select()|map('length')|sum %}
-    <div id="stat-total-{{ plugin.id }}" class="wt-stat__val" style="color:var(--{{ plugin.color }})">{{ plugin_total }}</div>
-    <div class="wt-stat__lbl">{{ plugin.name }}</div>
-  </div>
-  {% endfor %}
-  <div class="wt-stat">
-    <div id="stat-total-js" class="wt-stat__val wt-stat--warning">{{ total_js_findings }}</div>
-    <div class="wt-stat__lbl">JS Finds</div>
-  </div>
-  <div class="wt-stat">
-    <div id="stat-total-shodan" class="wt-stat__val wt-stat--purple">{{ total_shodan }}</div>
-    <div class="wt-stat__lbl">Shodan</div>
-  </div>
-</div>
-
-
-<!-- ── Bug Bounty Suggestions ── -->
-<details class="wt-suggestions card" id="suggestions-details">
-  <summary class="wt-suggestions__summary" onclick="loadSuggestions()">
-    <span class="wt-suggestions__title">🎯 Bug Bounty Suggestions</span>
-    <span class="wt-suggestions__meta">
-      <span id="suggestions-count">click to load</span>
-      <span class="wt-chevron">▾</span>
-    </span>
-  </summary>
-
-  <div class="wt-suggestions__body">
-    <!-- Filters -->
-    <div class="wt-sug-filters">
-      <label class="wt-sug-filter">
-        <span class="wt-sug-filter__lbl">Platform</span>
-        <select id="filter-platform" class="wt-sug-select">
-          <option value="all">ALL</option>
-          <option value="hackerone">HackerOne</option>
-          <option value="intigriti">Intigriti</option>
-        </select>
-      </label>
-      <label class="wt-sug-filter wt-sug-filter--check">
-        <input type="checkbox" id="filter-private"> Private only
-      </label>
-      <label class="wt-sug-filter wt-sug-filter--check">
-        <input type="checkbox" id="filter-new"> New (90d)
-      </label>
-      <label class="wt-sug-filter">
-        <span class="wt-sug-filter__lbl">Max reports</span>
-        <input type="number" id="filter-max-reports" value="500" min="0" step="100" class="wt-sug-num">
-      </label>
-      <button class="btn btn-outline wt-sug-refresh" onclick="loadSuggestions(true)">🔄 Refresh</button>
-    </div>
-
-    <div id="suggestions-loading" class="wt-sug-state" style="display:none">⏳ Fetching programs…</div>
-    <div id="suggestions-error"   class="wt-sug-state wt-sug-state--err" style="display:none"></div>
-    <div class="wt-sug-grid" id="suggestions-grid"></div>
-  </div>
-</details>
-
-
-<!-- ── Filter Bar ── -->
-<div class="wt-filterbar card">
-  <div class="wt-filterbar__select">
-    <input type="checkbox" id="select-all-targets" onchange="toggleSelectAll(this)" class="wt-checkbox">
-    <span class="wt-filterbar__all">All</span>
-  </div>
-  <div class="wt-search">
-    <span class="wt-search__icon">🔍</span>
-    <input type="text" id="target-search" placeholder="Search domains…" oninput="filterTargets()" class="wt-search__input">
-  </div>
-  <div class="wt-filter-pills" id="filter-group">
-    <button class="wt-pill wt-pill--active" onclick="setStatusFilter('all', this)">ALL</button>
-    <button class="wt-pill" onclick="setStatusFilter('Scanning', this)">SCANNING</button>
-    <button class="wt-pill" onclick="setStatusFilter('Completed', this)">COMPLETED</button>
-    <button class="wt-pill wt-pill--danger" onclick="setStatusFilter('vulnerable', this)">VULNERABLE</button>
-  </div>
-</div>
-
-
-{% if targets %}
-<div class="wt-grid" id="targets-grid">
-  {% for t in targets %}
-  <div class="wt-card card
-    {% if t.status == 'Scanning' and not t.paused %}wt-card--scanning
-    {% elif t.status == 'Completed' %}wt-card--done
-    {% elif t.status == 'Error' %}wt-card--error{% endif %}"
-    data-target-id="{{ t.id }}" data-status="{{ t.status }}"
-    data-domain="{{ t.domain|lower }}" data-findings="{{ t.findings|length }}"
-    data-paused="{{ 'true' if t.paused else 'false' }}">
-
-    <input type="checkbox" class="target-checkbox wt-checkbox" value="{{ t.id }}" onchange="onTargetSelect(this)">
-
-    <div class="wt-card__head">
+  <!-- ═══ HEADER ═══ -->
+  <header class="wt2-header">
+    <div class="wt2-logo">
+      <span class="wt2-logo__icon">🎯</span>
       <div>
-        <div class="wt-card__domain">{{ t.domain }}</div>
-        <span class="wt-badge status-badge
-          {% if t.status == 'Completed' %}wt-badge--ok
-          {% elif t.status == 'Error' %}wt-badge--err
-          {% elif t.status == 'Scanning' %}wt-badge--live{% endif %}">
-          {{ 'PAUSED' if t.paused else t.status|upper }}
-        </span>
+        <div class="wt2-logo__title">WEB<span class="wt2-accent"> TARGETS</span></div>
+        <div class="wt2-logo__sub">3-phase pipeline · passive → active → deep · concurrent streaming</div>
       </div>
-      <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
-            onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0">
-        <button type="submit" class="wt-del">✕</button>
-      </form>
     </div>
+    <button class="wt2-add-btn" onclick="openModal()">
+      <span>＋</span> ADD TARGET
+    </button>
+  </header>
 
-    <!-- Progress -->
-    <div class="wt-progress progress-section" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
-      <div class="wt-progress__track">
-        <div class="wt-progress__fill prog-fill" style="width:{{ t.scan_progress or 5 }}%"></div>
-      </div>
-      <div class="wt-progress__lbl prog-phase">{{ t.current_phase or 'Initializing…' }}</div>
+  <!-- ═══ STATS STRIP ═══ -->
+  {% set total_findings   = targets|map(attribute='findings')|map('length')|sum %}
+  {% set total_subs       = targets|map(attribute='subdomains')|map('length')|sum %}
+  {% set total_secrets    = targets|map(attribute='secrets')|map('length')|sum %}
+  {% set total_js_findings= targets|map(attribute='js_findings')|map('length')|sum %}
+  {% set total_shodan     = targets|map(attribute='shodan_intel')|map('length')|sum %}
+  {% set total_params     = targets|map(attribute='parameters')|map('length')|sum %}
+  {% set total_eps        = targets|map(attribute='endpoints')|map('length')|sum %}
+  {% set active_count     = targets|selectattr('status','equalto','Scanning')|list|length %}
+
+  <div class="wt2-stats">
+    <div class="wt2-stat wt2-stat--targets">
+      <div id="stat-total-targets" class="wt2-stat__n">{{ targets|length }}</div>
+      <div class="wt2-stat__l">TARGETS</div>
     </div>
-
-    <!-- Counts -->
-    <div class="wt-counts">
-      {% set counts = [
-        ('count-subdomains', t.subdomains|length,   '',       'subs'),
-        ('count-endpoints',  t.endpoints|length,    'blue',   'endpoints'),
-        ('count-shodan',     t.shodan_intel|length, 'purple', 'shodan'),
-        ('count-findings',   t.findings|length,     'danger' if t.findings|length else '', 'findings'),
-        ('count-params',     t.parameters|length,   'sky',    'params'),
-        ('count-secrets',    t.secrets|length,      'pink',   'secrets'),
-        ('count-js-findings',t.js_findings|length,  'warning','js finds'),
-      ] %}
-      {% for cls, val, color, lbl in counts %}
-      <div class="wt-count">
-        <div class="{{ cls }} wt-count__val wt-count--{{ color }}">{{ val }}</div>
-        <div class="wt-count__lbl">{{ lbl }}</div>
-      </div>
-      {% endfor %}
-      {% for plugin in ui_plugins %}
-      <div class="wt-count">
-        <div class="count-{{ plugin.id }} wt-count__val" style="color:var(--{{ plugin.color }})">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
-        <div class="wt-count__lbl">{{ plugin.name }}</div>
-      </div>
-      {% endfor %}
+    <div class="wt2-stat wt2-stat--scanning">
+      <div id="stat-total-scanning" class="wt2-stat__n">{{ active_count }}</div>
+      <div class="wt2-stat__l">SCANNING</div>
+      {% if active_count > 0 %}<div class="wt2-stat__pulse"></div>{% endif %}
     </div>
-
-    <!-- Actions -->
-    <div class="wt-card__actions">
-      <a href="{{ url_for('target_detail', target_id=t.id) }}" class="btn btn-outline wt-btn-dash">DASHBOARD →</a>
-      {% if t.status == 'Scanning' %}
-      <button class="btn btn-outline wt-btn-sm btn-pause"
-              onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
-        {{ 'RESUME' if t.paused else 'PAUSE' }}
-      </button>
-      {% else %}
-      <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
-        <button class="btn btn-primary wt-btn-sm">RELAUNCH</button>
-      </form>
-      {% endif %}
+    <div class="wt2-stat wt2-stat--findings">
+      <div id="stat-total-findings" class="wt2-stat__n">{{ total_findings }}</div>
+      <div class="wt2-stat__l">FINDINGS</div>
+    </div>
+    <div class="wt2-stat wt2-stat--subs">
+      <div id="stat-total-subs" class="wt2-stat__n">{{ total_subs }}</div>
+      <div class="wt2-stat__l">SUBS</div>
+    </div>
+    <div class="wt2-stat wt2-stat--eps">
+      <div id="stat-total-endpoints" class="wt2-stat__n">{{ total_eps }}</div>
+      <div class="wt2-stat__l">ENDPOINTS</div>
+    </div>
+    <div class="wt2-stat wt2-stat--params">
+      <div id="stat-total-params" class="wt2-stat__n">{{ total_params }}</div>
+      <div class="wt2-stat__l">PARAMS</div>
+    </div>
+    <div class="wt2-stat wt2-stat--secrets">
+      <div id="stat-total-secrets" class="wt2-stat__n">{{ total_secrets }}</div>
+      <div class="wt2-stat__l">LEAKS</div>
+    </div>
+    {% for plugin in ui_plugins %}
+    <div class="wt2-stat" style="--pcolor:var(--{{ plugin.color }})">
+      {% set plugin_total = targets|map(attribute='plugin_data')|select()|map(attribute=plugin.id)|select()|map('length')|sum %}
+      <div id="stat-total-{{ plugin.id }}" class="wt2-stat__n wt2-stat--custom">{{ plugin_total }}</div>
+      <div class="wt2-stat__l">{{ plugin.name }}</div>
+    </div>
+    {% endfor %}
+    <div class="wt2-stat wt2-stat--js">
+      <div id="stat-total-js" class="wt2-stat__n">{{ total_js_findings }}</div>
+      <div class="wt2-stat__l">JS FINDS</div>
+    </div>
+    <div class="wt2-stat wt2-stat--shodan">
+      <div id="stat-total-shodan" class="wt2-stat__n">{{ total_shodan }}</div>
+      <div class="wt2-stat__l">SHODAN</div>
     </div>
   </div>
-  {% endfor %}
-</div>
 
-<!-- Bulk bar -->
-<div id="bulk-bar" class="wt-bulk card">
-  <div class="wt-bulk__left">
-    <span id="selected-count" class="wt-bulk__count">0</span>
-    <span class="wt-bulk__label">Selected</span>
+  <!-- ═══ BUG BOUNTY SUGGESTIONS ═══ -->
+  <details class="wt2-panel" id="suggestions-details">
+    <summary class="wt2-panel__summary" onclick="loadSuggestions()">
+      <div class="wt2-panel__title">
+        <span>⚡</span> BUG BOUNTY PROGRAMS
+      </div>
+      <div class="wt2-panel__meta">
+        <span id="suggestions-count" class="wt2-panel__count">TAP TO LOAD</span>
+        <span class="wt2-panel__chevron">›</span>
+      </div>
+    </summary>
+
+    <div class="wt2-panel__body">
+      <div class="wt2-filters">
+        <label class="wt2-filter-item">
+          <span class="wt2-filter-lbl">PLATFORM</span>
+          <select id="filter-platform" class="wt2-sel">
+            <option value="all">ALL</option>
+            <option value="hackerone">HackerOne</option>
+            <option value="intigriti">Intigriti</option>
+          </select>
+        </label>
+        <label class="wt2-filter-item wt2-filter-check">
+          <input type="checkbox" id="filter-private" class="wt2-cb"> PRIVATE
+        </label>
+        <label class="wt2-filter-item wt2-filter-check">
+          <input type="checkbox" id="filter-new" class="wt2-cb"> NEW 90d
+        </label>
+        <label class="wt2-filter-item">
+          <span class="wt2-filter-lbl">MAX RPT</span>
+          <input type="number" id="filter-max-reports" value="500" min="0" step="100" class="wt2-num">
+        </label>
+        <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="loadSuggestions(true)">↺ REFRESH</button>
+      </div>
+
+      <div id="suggestions-loading" class="wt2-state" style="display:none"><span class="wt2-spinner"></span> FETCHING…</div>
+      <div id="suggestions-error"   class="wt2-state wt2-state--err" style="display:none"></div>
+      <div class="wt2-sug-grid" id="suggestions-grid"></div>
+
+      <div id="sug-bulk-bar" class="wt2-bulk-bar">
+        <label class="wt2-bulk-all">
+          <input type="checkbox" class="wt2-cb" onchange="selectAllSuggestions(this)"> ALL
+        </label>
+        <span id="sug-selected-count" class="wt2-bulk-count">0</span>
+        <span class="wt2-bulk-lbl">programs selected</span>
+        <button class="wt2-btn wt2-btn--primary wt2-btn--sm" onclick="addSelectedSuggestions()">⚡ ADD TO SCANNER</button>
+      </div>
+    </div>
+  </details>
+
+  <!-- ═══ FILTER BAR ═══ -->
+  <div class="wt2-filterbar">
+    <label class="wt2-selectall">
+      <input type="checkbox" id="select-all-targets" class="wt2-cb" onchange="toggleSelectAll(this)">
+      <span class="wt2-selectall__lbl">ALL</span>
+    </label>
+    <div class="wt2-search-wrap">
+      <span class="wt2-search-icon">⌕</span>
+      <input type="text" id="target-search" placeholder="Search domains…" oninput="filterTargets()" class="wt2-search">
+    </div>
+    <div class="wt2-pills" id="filter-group">
+      <button class="wt2-pill wt2-pill--on" onclick="setStatusFilter('all', this)">ALL</button>
+      <button class="wt2-pill" onclick="setStatusFilter('Scanning', this)">SCANNING</button>
+      <button class="wt2-pill" onclick="setStatusFilter('Completed', this)">DONE</button>
+      <button class="wt2-pill wt2-pill--danger" onclick="setStatusFilter('vulnerable', this)">VULN</button>
+    </div>
   </div>
-  <div class="wt-bulk__actions">
-    <button class="btn btn-outline wt-bulk-btn" onclick="bulkAction('pause')">PAUSE</button>
-    <button class="btn btn-outline wt-bulk-btn" onclick="bulkAction('resume')">RESUME</button>
-    <button class="btn btn-danger  wt-bulk-btn" onclick="bulkAction('delete')">DELETE</button>
-    <button class="btn btn-outline wt-bulk-btn wt-bulk-btn--close" onclick="cancelSelection()">✕</button>
+
+  <!-- ═══ TARGET GRID ═══ -->
+  {% if targets %}
+  <div class="wt2-grid" id="targets-grid">
+    {% for t in targets %}
+    <div class="wt2-card
+      {% if t.status == 'Scanning' and not t.paused %}wt2-card--scanning
+      {% elif t.status == 'Completed' %}wt2-card--done
+      {% elif t.status == 'Error' %}wt2-card--error{% endif %}"
+      data-target-id="{{ t.id }}"
+      data-status="{{ t.status }}"
+      data-domain="{{ t.domain|lower }}"
+      data-findings="{{ t.findings|length }}"
+      data-paused="{{ 'true' if t.paused else 'false' }}">
+
+      <!-- Left accent stripe -->
+      <div class="wt2-card__stripe"></div>
+
+      <!-- Checkbox -->
+      <input type="checkbox" class="target-checkbox wt2-cb wt2-card__check" value="{{ t.id }}" onchange="onTargetSelect(this)">
+
+      <!-- Head -->
+      <div class="wt2-card__head">
+        <div class="wt2-card__meta">
+          <div class="wt2-card__domain">{{ t.domain }}</div>
+          <span class="wt2-tag status-badge
+            {% if t.status == 'Completed' %}wt2-tag--ok
+            {% elif t.status == 'Error' %}wt2-tag--err
+            {% elif t.status == 'Scanning' %}wt2-tag--live{% endif %}">
+            {% if t.status == 'Scanning' and not t.paused %}<span class="wt2-dot"></span>{% endif %}
+            {{ 'PAUSED' if t.paused else t.status|upper }}
+          </span>
+        </div>
+        <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
+              onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0">
+          <button type="submit" class="wt2-del" title="Delete">✕</button>
+        </form>
+      </div>
+
+      <!-- Progress -->
+      <div class="wt2-prog progress-section" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
+        <div class="wt2-prog__track"><div class="wt2-prog__fill prog-fill" style="width:{{ t.scan_progress or 5 }}%"></div></div>
+        <div class="wt2-prog__lbl prog-phase">{{ t.current_phase or 'Initializing…' }}</div>
+      </div>
+
+      <!-- Counts -->
+      <div class="wt2-counts">
+        <div class="wt2-count">
+          <div class="count-subdomains wt2-count__n">{{ t.subdomains|length }}</div>
+          <div class="wt2-count__l">SUBS</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-endpoints wt2-count__n wt2-c--blue">{{ t.endpoints|length }}</div>
+          <div class="wt2-count__l">ENDPTS</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-shodan wt2-count__n wt2-c--purple">{{ t.shodan_intel|length }}</div>
+          <div class="wt2-count__l">SHODAN</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-findings wt2-count__n {% if t.findings|length %}wt2-c--red{% endif %}">{{ t.findings|length }}</div>
+          <div class="wt2-count__l">FINDS</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-params wt2-count__n wt2-c--sky">{{ t.parameters|length }}</div>
+          <div class="wt2-count__l">PARAMS</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-secrets wt2-count__n wt2-c--pink">{{ t.secrets|length }}</div>
+          <div class="wt2-count__l">LEAKS</div>
+        </div>
+        <div class="wt2-count">
+          <div class="count-js-findings wt2-count__n wt2-c--amber">{{ t.js_findings|length }}</div>
+          <div class="wt2-count__l">JS</div>
+        </div>
+        {% for plugin in ui_plugins %}
+        <div class="wt2-count">
+          <div class="count-{{ plugin.id }} wt2-count__n" style="color:var(--{{ plugin.color }})">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
+          <div class="wt2-count__l">{{ plugin.name }}</div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Actions -->
+      <div class="wt2-card__actions">
+        <a href="{{ url_for('target_detail', target_id=t.id) }}" class="wt2-btn wt2-btn--ghost wt2-btn--dash">DASHBOARD →</a>
+        {% if t.status == 'Scanning' %}
+        <button class="wt2-btn wt2-btn--ghost wt2-btn--sm btn-pause"
+                onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
+          {{ 'RESUME' if t.paused else 'PAUSE' }}
+        </button>
+        {% else %}
+        <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
+          <button class="wt2-btn wt2-btn--primary wt2-btn--sm">RELAUNCH</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
   </div>
-</div>
 
-{% else %}
-<div class="wt-empty card">
-  <div class="wt-empty__icon">🎯</div>
-  <h3>No targets yet</h3>
-  <p>Paste one or more domains to start automated Bug Bounty recon including subdomain discovery, port scanning, and secret hunting.</p>
-  <button class="btn btn-primary" onclick="openModal()">+ ADD FIRST TARGET</button>
-</div>
-{% endif %}
+  <!-- ── FLOATING BULK BAR -->
+  <div id="bulk-bar" class="wt2-floatbar">
+    <div class="wt2-floatbar__left">
+      <span id="selected-count" class="wt2-floatbar__count">0</span>
+      <span class="wt2-floatbar__lbl">SELECTED</span>
+    </div>
+    <div class="wt2-floatbar__actions">
+      <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('pause')">PAUSE</button>
+      <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('resume')">RESUME</button>
+      <button class="wt2-btn wt2-btn--danger wt2-btn--sm" onclick="bulkAction('delete')">DELETE</button>
+      <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="cancelSelection()">✕</button>
+    </div>
+  </div>
+
+  {% else %}
+  <div class="wt2-empty">
+    <div class="wt2-empty__glyph">🎯</div>
+    <div class="wt2-empty__title">NO TARGETS LOADED</div>
+    <div class="wt2-empty__sub">Paste domains to start automated Bug Bounty recon: subdomain discovery, port scanning, and secret hunting.</div>
+    <button class="wt2-btn wt2-btn--primary" onclick="openModal()">＋ ADD FIRST TARGET</button>
+  </div>
+  {% endif %}
+
+</div><!-- /wt2-root -->
 
 
-<!-- ── Add Modal ── -->
-<div id="addModal" class="wt-modal" style="display:none">
-  <div onclick="closeModal()" class="wt-modal__bg"></div>
-  <div class="wt-modal__box card">
-    <div class="wt-modal__head">
-      <h3>Add Targets</h3>
-      <button onclick="closeModal()" class="wt-modal__close">×</button>
+<!-- ═══ MODAL ═══ -->
+<div id="addModal" class="wt2-modal" style="display:none">
+  <div class="wt2-modal__bg" onclick="closeModal()"></div>
+  <div class="wt2-modal__box">
+    <div class="wt2-modal__head">
+      <div class="wt2-modal__title">ADD TARGETS</div>
+      <button class="wt2-modal__close" onclick="closeModal()">✕</button>
     </div>
     <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
       <input type="hidden" name="target_type" value="web">
 
-      <label class="wt-label">Domains <span style="font-weight:400;text-transform:none;font-size:0.75rem">(one per line)</span></label>
-      <textarea name="domains" id="domainsInput" rows="7" required
+      <label class="wt2-label">DOMAINS <span style="font-weight:400;text-transform:none;font-size:.72rem;letter-spacing:0">(one per line)</span></label>
+      <textarea name="domains" id="domainsInput" rows="6" required
         placeholder="example.com&#10;sub.example.com"
-        class="wt-textarea" oninput="updateCount()"></textarea>
-      <div id="domain-count" class="wt-count-hint">0 domains</div>
+        class="wt2-textarea" oninput="updateCount()"></textarea>
+      <div id="domain-count" class="wt2-hint">0 domains</div>
 
-      <label class="wt-label">Recon Schedule</label>
-      <select name="schedule" class="wt-select">
+      <label class="wt2-label">RECON SCHEDULE</label>
+      <select name="schedule" class="wt2-sel wt2-sel--full">
         <option value="none">One-time scan</option>
         <option value="daily">Daily scan</option>
         <option value="weekly">Weekly scan</option>
       </select>
 
-      <details class="wt-advanced">
-        <summary class="wt-advanced__summary">⚙ Advanced Pipeline Configuration</summary>
-        <button type="button" id="loadLastPipelineBtn" class="btn btn-outline wt-load-last">Load Last Pipeline</button>
-        <div id="pipelineStepsContainer" class="wt-pipeline">
+      <details class="wt2-adv">
+        <summary class="wt2-adv__summary">⚙ PIPELINE CONFIGURATION</summary>
+        <button type="button" id="loadLastPipelineBtn" class="wt2-btn wt2-btn--ghost wt2-btn--sm" style="margin:.65rem .85rem 0">LOAD LAST PIPELINE</button>
+        <div id="pipelineStepsContainer" class="wt2-pipeline">
           {% for phase_name, steps in phases %}
-          <div>
-            <div class="wt-phase-name">{{ phase_name }}</div>
+          <div class="wt2-phase">
+            <div class="wt2-phase__name">{{ phase_name }}</div>
             {% for step in steps %}
-            <label class="wt-check">
-              <input type="checkbox" name="steps" value="{{ step }}" checked>
-              {{ step.replace('_',' ').title() }}
+            <label class="wt2-check">
+              <input type="checkbox" name="steps" value="{{ step }}" checked class="wt2-cb">
+              <span>{{ step.replace('_',' ').title() }}</span>
             </label>
             {% endfor %}
           </div>
@@ -262,655 +316,744 @@
         </div>
       </details>
 
-      <button type="submit" class="btn btn-primary wt-submit">🚀 INITIATE SCAN PIPELINE</button>
+      <button type="submit" class="wt2-btn wt2-btn--primary wt2-btn--submit">🚀 INITIATE SCAN PIPELINE</button>
     </form>
   </div>
 </div>
 
 
 <style>
-/* ─────────────────────────────────────
-   WEB TARGETS — scoped .wt-* classes
-──────────────────────────────────────── */
+/* ════════════════════════════════════════
+   WEB TARGETS 2.0 — Tactical Terminal UI
+   Shared token system with Mobile Arsenal
+════════════════════════════════════════ */
 
-/* Color tokens */
-.wt-stat--warning, .wt-count--warning { color: var(--warning-color, #eab308); }
-.wt-stat--danger,  .wt-count--danger  { color: var(--danger-color, #ef4444); }
-.wt-stat--blue,    .wt-count--blue    { color: #3b82f6; }
-.wt-stat--sky,     .wt-count--sky     { color: #60a5fa; }
-.wt-stat--pink,    .wt-count--pink    { color: #ec4899; }
-.wt-stat--purple,  .wt-count--purple  { color: #a78bfa; }
-
-/* Header */
-.wt-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 2rem;
+/* Root */
+.wt2-root {
+  font-family: var(--wt2-font-ui);
+  background: var(--wt2-bg);
+  color: var(--wt2-text);
+  min-height: 100vh;
+  padding: 1.25rem 1rem 5rem;
+  position: relative;
 }
-.wt-title { font-size: clamp(1.3rem, 4vw, 1.9rem); font-weight: 800; letter-spacing: -0.03em; margin: 0 0 0.2rem; }
-.wt-title-accent { color: var(--accent-color, #00a3ff); }
-.wt-subtitle { font-size: 0.78rem; color: var(--text-secondary); margin: 0; }
-.wt-add-btn  { white-space: nowrap; }
 
-/* Stats */
-.wt-stats {
+/* Scanlines */
+.wt2-scanlines {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.04) 2px,rgba(0,0,0,.04) 4px);
+}
+
+/* ── HEADER */
+.wt2-header {
   display: flex;
-  gap: 0.6rem;
-  margin-bottom: 1.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--wt2-border);
+}
+.wt2-logo { display: flex; align-items: center; gap: .75rem; }
+.wt2-logo__icon { font-size: 1.6rem; }
+.wt2-logo__title {
+  font-family: var(--wt2-font-ui);
+  font-size: clamp(1.3rem,5vw,1.9rem);
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--wt2-text);
+}
+.wt2-accent { color: var(--wt2-cyan); }
+.wt2-logo__sub { font-family: var(--wt2-font-mono); font-size: .6rem; color: var(--wt2-muted); margin-top: .2rem; letter-spacing: .05em; }
+
+/* ── ADD BUTTON */
+.wt2-add-btn {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  background: transparent;
+  color: var(--wt2-cyan);
+  border: 1px solid rgba(0,200,255,.35);
+  border-radius: var(--wt2-radius);
+  padding: .55rem 1.1rem;
+  font-family: var(--wt2-font-ui);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all .2s;
+}
+.wt2-add-btn:hover { background: rgba(0,200,255,.08); border-color: var(--wt2-cyan); box-shadow: 0 0 14px rgba(0,200,255,.2); }
+
+/* ── STATS */
+.wt2-stats {
+  display: flex;
+  gap: .45rem;
+  margin-bottom: 1.25rem;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 4px;
 }
-.wt-stats::-webkit-scrollbar { display: none; }
-.wt-stat {
-  background: var(--bg-card, rgba(255,255,255,0.03));
-  border: 1px solid var(--border-color);
-  border-radius: 0.75rem;
-  padding: 0.8rem 1rem;
+.wt2-stats::-webkit-scrollbar { display: none; }
+.wt2-stat {
+  position: relative;
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  padding: .55rem .7rem;
+  flex: 1 0 60px;
+  min-width: 60px;
+  max-width: 90px;
   text-align: center;
-  flex: 1 0 72px;
-  min-width: 72px;
-  max-width: 110px;
-  background: linear-gradient(135deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0) 100%);
 }
-.wt-stat__val { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1; margin-bottom: 0.2rem; }
-.wt-stat__lbl { font-size: 0.55rem; text-transform: uppercase; letter-spacing: .07em; color: var(--text-secondary); white-space: nowrap; }
-
-/* Suggestions panel */
-.wt-suggestions { padding: 0; overflow: hidden; margin-bottom: 1.75rem; }
-.wt-suggestions__summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 1.5rem;
-  cursor: pointer;
-  user-select: none;
-  font-weight: 700;
-  font-size: 0.9rem;
-  list-style: none;
+.wt2-stat__n {
+  font-family: var(--wt2-font-mono);
+  font-size: 1.35rem;
+  line-height: 1;
+  margin-bottom: .2rem;
+  color: var(--wt2-text);
 }
-.wt-suggestions__summary::-webkit-details-marker { display: none; }
-.wt-suggestions__title { display: flex; align-items: center; gap: 0.5rem; }
-.wt-suggestions__meta  { font-size: 0.73rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; }
-.wt-chevron { transition: transform 0.2s; display: inline-block; }
-details[open] .wt-chevron { transform: rotate(180deg); }
+.wt2-stat__l { font-size: .48rem; letter-spacing: .1em; color: var(--wt2-muted); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wt2-stat--targets .wt2-stat__n { color: var(--wt2-text); }
+.wt2-stat--scanning .wt2-stat__n { color: var(--wt2-amber); }
+.wt2-stat--findings .wt2-stat__n { color: var(--wt2-red); }
+.wt2-stat--subs .wt2-stat__n { color: var(--wt2-text); }
+.wt2-stat--eps .wt2-stat__n { color: var(--wt2-blue); }
+.wt2-stat--params .wt2-stat__n { color: var(--wt2-sky); }
+.wt2-stat--secrets .wt2-stat__n { color: var(--wt2-pink); }
+.wt2-stat--js .wt2-stat__n { color: var(--wt2-amber); }
+.wt2-stat--shodan .wt2-stat__n { color: var(--wt2-purple); }
+.wt2-stat--custom .wt2-stat__n { color: var(--pcolor, var(--wt2-cyan)); }
+.wt2-stat__pulse {
+  position: absolute; top: .4rem; right: .4rem;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--wt2-amber); box-shadow: 0 0 6px var(--wt2-amber);
+  animation: wt2-blink 1.4s infinite;
+}
+@keyframes wt2-blink { 0%,100%{opacity:1}50%{opacity:.15} }
 
-.wt-suggestions__body { padding: 0 1.25rem 1.25rem; }
-
-.wt-sug-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.75rem;
-  background: rgba(255,255,255,0.02);
-  border: 1px solid var(--border-color);
-  border-radius: 0.5rem;
+/* ── PANEL */
+.wt2-panel {
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  overflow: hidden;
   margin-bottom: 1rem;
 }
-.wt-sug-filter {
+.wt2-panel__summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: .85rem 1rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.wt2-panel__summary::-webkit-details-marker { display: none; }
+.wt2-panel__title {
+  font-family: var(--wt2-font-ui);
+  font-weight: 700;
+  font-size: .8rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--wt2-cyan);
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.72rem;
-  color: var(--text-secondary);
+  gap: .4rem;
 }
-.wt-sug-filter--check { cursor: pointer; }
-.wt-sug-filter__lbl   { white-space: nowrap; }
-.wt-sug-select {
-  background: #09090b;
-  border: 1px solid #27272a;
-  color: white;
-  padding: 0.2rem 0.4rem;
-  font-size: 0.72rem;
-  border-radius: 4px;
-}
-.wt-sug-num {
-  width: 70px;
-  padding: 0.2rem 0.4rem;
-  font-size: 0.72rem;
-  background: #09090b;
-  border: 1px solid #27272a;
-  color: white;
-  border-radius: 4px;
-}
-.wt-sug-refresh { font-size: 0.7rem; padding: 0.3rem 0.8rem; margin-left: auto; }
+.wt2-panel__meta { display: flex; align-items: center; gap: .4rem; }
+.wt2-panel__count { font-family: var(--wt2-font-mono); font-size: .62rem; color: var(--wt2-muted); }
+.wt2-panel__chevron { color: var(--wt2-muted); transition: transform .2s; }
+details[open] .wt2-panel__chevron { transform: rotate(90deg); }
+.wt2-panel__body { padding: .75rem 1rem 1rem; border-top: 1px solid var(--wt2-border); }
 
-.wt-sug-state { text-align: center; padding: 1.5rem; font-size: 0.82rem; color: var(--text-secondary); }
-.wt-sug-state--err { color: var(--danger-color, #ef4444); }
-
-.wt-sug-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 0.85rem;
-  max-height: 400px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-/* Suggestion card */
-.wt-sug-card {
-  background: rgba(255,255,255,0.02);
-  border: 1px solid var(--border-color);
-  border-radius: 0.75rem;
-  padding: 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  transition: border-color 0.2s;
-}
-.wt-sug-card:hover { border-color: rgba(255,255,255,0.15); }
-.wt-sug-top  { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
-.wt-sug-name { font-weight: 700; font-size: 0.85rem; }
-.wt-sug-handle { font-size: 0.7rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 2px; }
-.wt-sug-link   { font-size: 0.67rem; padding: 0.22rem 0.55rem; white-space: nowrap; flex-shrink: 0; }
-
-.badge-platform { font-size: 0.58rem; padding: 0.12rem 0.4rem; border-radius: 3px; text-transform: uppercase; font-weight: 800; letter-spacing: 0.04em; }
-.badge-hackerone { background: rgba(255,100,0,0.12); color: #ff6400; border: 1px solid rgba(255,100,0,0.25); }
-.badge-intigriti { background: rgba(71,181,255,0.12); color: #47b5ff; border: 1px solid rgba(71,181,255,0.25); }
-
-.wt-domain-pills { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.domain-pill {
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.08);
-  color: var(--text-secondary);
-  border-radius: 4px;
-  padding: 0.18rem 0.45rem;
-  font-size: 0.65rem;
-  font-family: monospace;
-  cursor: pointer;
-  transition: all 0.12s;
-}
-.domain-pill:hover { background: rgba(255,255,255,0.1); color: white; border-color: var(--accent-color, #00a3ff); }
-.domain-more { font-size: 0.62rem; color: var(--text-secondary); align-self: center; }
-
-.wt-add-all { font-size: 0.67rem; padding: 0.28rem 0.6rem; width: 100%; text-align: center; margin-top: auto; }
-
-/* Filter bar */
-.wt-filterbar {
+/* ── FILTERS */
+.wt2-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: .5rem;
   align-items: center;
-  padding: 0.75rem 1rem;
-  background: rgba(255,255,255,0.02) !important;
-  margin-bottom: 1.75rem;
+  padding: .6rem .75rem;
+  background: var(--wt2-bg2);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  margin-bottom: .75rem;
 }
-.wt-filterbar__select {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding-right: 1rem;
-  border-right: 1px solid rgba(255,255,255,0.05);
+.wt2-filter-item { display: flex; align-items: center; gap: .3rem; font-size: .65rem; color: var(--wt2-muted); letter-spacing: .05em; }
+.wt2-filter-check { cursor: pointer; }
+.wt2-filter-lbl { white-space: nowrap; text-transform: uppercase; }
+.wt2-sel {
+  background: var(--wt2-bg);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  color: var(--wt2-text);
+  font-family: var(--wt2-font-mono);
+  font-size: .65rem;
+  padding: .22rem .45rem;
 }
-.wt-filterbar__all { font-size: 0.7rem; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; }
-.wt-checkbox { width: 1.1rem; height: 1.1rem; cursor: pointer; accent-color: var(--primary-color, #fff); flex-shrink: 0; }
+.wt2-sel--full { width: 100%; margin-bottom: .9rem; padding: .55rem .75rem; font-size: .8rem; }
+.wt2-num { width: 64px; padding: .22rem .4rem; font-size: .65rem; background: var(--wt2-bg); border: 1px solid var(--wt2-border); color: var(--wt2-text); border-radius: var(--wt2-radius); font-family: var(--wt2-font-mono); }
+.wt2-cb { accent-color: var(--wt2-cyan); width: .9rem; height: .9rem; cursor: pointer; flex-shrink: 0; }
 
-.wt-search { position: relative; flex: 1; min-width: 180px; }
-.wt-search__icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--text-secondary); }
-.wt-search__input {
-  width: 100%;
-  padding: 0.48rem 0.75rem 0.48rem 2.1rem;
-  background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(255,255,255,0.06);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 0.83rem;
-  box-sizing: border-box;
-  transition: border-color 0.2s;
-}
-.wt-search__input:focus { outline: none; border-color: rgba(255,255,255,0.2); }
-
-.wt-filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.wt-pill {
-  padding: 0.35rem 0.8rem;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  border-radius: 999px;
-  border: 1px solid var(--border-color);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.wt-pill:hover      { border-color: rgba(255,255,255,0.2); color: var(--text-primary); }
-.wt-pill--active    { background: var(--text-primary); color: #0d0d0d; border-color: var(--text-primary); }
-.wt-pill--danger    { border-color: rgba(239,68,68,0.25); color: #ef4444; }
-.wt-pill--danger.wt-pill--active { background: #ef4444; color: white; border-color: #ef4444; }
-
-/* Target grid */
-.wt-grid {
+/* ── SUGGESTION GRID */
+.wt2-sug-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill,minmax(220px,1fr));
+  gap: .6rem;
+  max-height: 360px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wt2-border) transparent;
+  margin-bottom: .75rem;
 }
-
-.wt-card {
-  position: relative;
-  border-left: 3px solid transparent !important;
-  padding: 1.2rem;
+.wt2-sug-card {
+  background: var(--wt2-bg2);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  padding: .75rem;
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  transition: transform 0.2s, box-shadow 0.2s;
+  gap: .45rem;
+  transition: border-color .15s;
+}
+.wt2-sug-card:hover { border-color: var(--wt2-border-hi); }
+.wt2-sug-head { display: flex; align-items: center; gap: .5rem; }
+.wt2-sug-info { flex: 1; min-width: 0; }
+.wt2-sug-name { font-weight: 700; font-size: .78rem; color: var(--wt2-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt2-sug-handle { font-family: var(--wt2-font-mono); font-size: .58rem; color: var(--wt2-muted); display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; margin-top: 2px; }
+.wt2-plat { font-size: .53rem; font-weight: 700; padding: .1rem .32rem; border-radius: 2px; text-transform: uppercase; letter-spacing: .06em; }
+.wt2-plat--hackerone { background: rgba(255,100,0,.12); color: #ff6400; border: 1px solid rgba(255,100,0,.22); }
+.wt2-plat--intigriti { background: rgba(0,200,255,.1); color: var(--wt2-cyan); border: 1px solid rgba(0,200,255,.2); }
+
+/* Domain pills */
+.wt2-domain-pills { display: flex; flex-wrap: wrap; gap: .25rem; }
+.wt2-dpill {
+  background: rgba(0,200,255,.04);
+  border: 1px solid rgba(0,200,255,.1);
+  color: var(--wt2-muted);
+  border-radius: 2px;
+  padding: .13rem .38rem;
+  font-family: var(--wt2-font-mono);
+  font-size: .57rem;
+  cursor: pointer;
+  transition: all .12s;
+  max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.wt-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
-.wt-card--scanning { border-left-color: var(--warning-color, #eab308) !important; }
-.wt-card--done     { border-left-color: var(--success-color, #22c55e) !important; }
-.wt-card--error    { border-left-color: #ef4444 !important; }
-.wt-card.selected-target { border-color: var(--primary-color) !important; background: rgba(255,255,255,0.03); transform: scale(0.99); }
+.wt2-dpill:hover { border-color: var(--wt2-cyan); color: var(--wt2-cyan); background: rgba(0,200,255,.08); }
+.wt2-dmore { font-family: var(--wt2-font-mono); font-size: .57rem; color: var(--wt2-muted); align-self: center; }
 
-.target-checkbox.wt-checkbox { position: absolute; top: 1rem; left: 1rem; z-index: 5; }
+/* ── BULK BAR */
+.wt2-bulk-bar {
+  display: none;
+  align-items: center;
+  gap: .6rem;
+  padding: .5rem .75rem;
+  background: rgba(0,200,255,.05);
+  border: 1px solid rgba(0,200,255,.2);
+  border-radius: var(--wt2-radius);
+}
+.wt2-bulk-all { display: flex; align-items: center; gap: .3rem; font-size: .62rem; color: var(--wt2-muted); cursor: pointer; }
+.wt2-bulk-count { font-family: var(--wt2-font-mono); font-size: .72rem; color: var(--wt2-cyan); font-weight: 700; background: rgba(0,200,255,.1); padding: .1rem .4rem; border-radius: 2px; }
+.wt2-bulk-lbl { font-size: .62rem; color: var(--wt2-muted); flex: 1; }
 
-.wt-card__head {
+/* ── FILTER BAR */
+.wt2-filterbar {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding-left: 1.8rem;
+  flex-wrap: wrap;
+  gap: .6rem;
+  align-items: center;
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  padding: .65rem .85rem;
+  margin-bottom: 1.1rem;
 }
-.wt-card__domain { font-size: 0.9rem; font-weight: 700; word-break: break-all; margin-bottom: 0.3rem; }
+.wt2-selectall { display: flex; align-items: center; gap: .4rem; padding-right: .9rem; border-right: 1px solid rgba(255,255,255,.06); }
+.wt2-selectall__lbl { font-size: .65rem; font-weight: 700; color: var(--wt2-muted); }
+.wt2-search-wrap { position: relative; flex: 1; min-width: 160px; }
+.wt2-search-icon {
+  position: absolute; left: .62rem; top: 50%; transform: translateY(-50%);
+  color: var(--wt2-muted); font-size: .95rem; pointer-events: none;
+  font-family: var(--wt2-font-mono);
+}
+.wt2-search {
+  width: 100%;
+  padding: .45rem .75rem .45rem 2rem;
+  background: var(--wt2-bg2);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  color: var(--wt2-text);
+  font-family: var(--wt2-font-mono);
+  font-size: .76rem;
+  box-sizing: border-box;
+  transition: border-color .2s;
+}
+.wt2-search:focus { outline: none; border-color: var(--wt2-cyan); }
+.wt2-search::placeholder { color: var(--wt2-muted); }
 
-.wt-badge { display: inline-flex; align-items: center; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid transparent; }
-.wt-badge--ok   { background: rgba(34,197,94,0.1);  color: #22c55e; border-color: rgba(34,197,94,0.2); }
-.wt-badge--live { background: rgba(234,179,8,0.1);  color: #eab308; border-color: rgba(234,179,8,0.2); }
-.wt-badge--err  { background: rgba(239,68,68,0.1);  color: #ef4444; border-color: rgba(239,68,68,0.2); }
+.wt2-pills { display: flex; gap: .3rem; flex-wrap: wrap; }
+.wt2-pill {
+  padding: .28rem .72rem;
+  font-family: var(--wt2-font-ui);
+  font-size: .65rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  border-radius: 2px;
+  border: 1px solid var(--wt2-border);
+  background: transparent;
+  color: var(--wt2-muted);
+  cursor: pointer;
+  transition: all .15s;
+  white-space: nowrap;
+}
+.wt2-pill:hover { border-color: var(--wt2-border-hi); color: var(--wt2-text); }
+.wt2-pill--on { background: var(--wt2-cyan); color: #080c0a; border-color: var(--wt2-cyan); font-weight: 900; }
+.wt2-pill--danger { border-color: rgba(255,59,59,.3); color: var(--wt2-red); }
+.wt2-pill--danger.wt2-pill--on { background: var(--wt2-red); color: white; border-color: var(--wt2-red); }
 
-.wt-del { background: none; border: none; color: var(--text-secondary); font-size: 0.8rem; cursor: pointer; padding: 0.25rem 0.4rem; border-radius: 4px; opacity: 0.5; flex-shrink: 0; transition: all 0.15s; }
-.wt-del:hover { opacity: 1; background: rgba(239,68,68,0.15); color: #ef4444; }
+/* ── TARGET GRID */
+.wt2-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,270px),1fr));
+  gap: .85rem;
+}
+
+/* ── CARD */
+.wt2-card {
+  position: relative;
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  padding: 1rem 1rem 1rem 1.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+  overflow: hidden;
+  transition: border-color .2s, box-shadow .2s, transform .15s;
+}
+.wt2-card:hover { border-color: var(--wt2-border-hi); box-shadow: 0 0 18px rgba(0,200,255,.05); transform: translateY(-1px); }
+.wt2-card.selected-target { border-color: rgba(0,200,255,.5); background: rgba(0,200,255,.03); }
+
+.wt2-card__stripe {
+  position: absolute;
+  top: 0; left: 0; bottom: 0;
+  width: 3px;
+  background: var(--wt2-border);
+}
+.wt2-card--scanning .wt2-card__stripe { background: var(--wt2-amber); box-shadow: 0 0 8px var(--wt2-amber); animation: wt2-blink 1.6s infinite; }
+.wt2-card--done .wt2-card__stripe { background: var(--wt2-green); }
+.wt2-card--error .wt2-card__stripe { background: var(--wt2-red); }
+
+.wt2-card__check { position: absolute; top: .9rem; right: .9rem; z-index: 5; }
+
+.wt2-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.wt2-card__meta { flex: 1; min-width: 0; }
+.wt2-card__domain {
+  font-family: var(--wt2-font-mono);
+  font-size: .84rem;
+  word-break: break-all;
+  margin-bottom: .3rem;
+  color: var(--wt2-text);
+  padding-right: 1.5rem;
+}
+
+/* Tags */
+.wt2-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: .22rem;
+  padding: .1rem .42rem;
+  border-radius: 2px;
+  font-family: var(--wt2-font-ui);
+  font-size: .57rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+.wt2-tag--ok   { background: rgba(0,255,100,.07); color: var(--wt2-green); border-color: rgba(0,255,100,.18); }
+.wt2-tag--live { background: rgba(255,179,0,.07); color: var(--wt2-amber); border-color: rgba(255,179,0,.18); }
+.wt2-tag--err  { background: rgba(255,59,59,.07); color: var(--wt2-red); border-color: rgba(255,59,59,.18); }
+.wt2-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--wt2-amber); flex-shrink: 0; animation: wt2-blink 1.4s infinite; }
+
+.wt2-del {
+  background: none; border: none;
+  color: var(--wt2-muted);
+  font-size: .72rem;
+  cursor: pointer;
+  padding: .22rem .38rem;
+  border-radius: 2px;
+  flex-shrink: 0;
+  transition: all .15s;
+  font-family: var(--wt2-font-mono);
+}
+.wt2-del:hover { color: var(--wt2-red); background: rgba(255,59,59,.1); }
 
 /* Progress */
-.wt-progress { display: flex; flex-direction: column; gap: 0.3rem; }
-.wt-progress__track { height: 2px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden; }
-.wt-progress__fill  { height: 100%; background: var(--accent-color, #00a3ff); border-radius: 2px; transition: width 1s ease; }
-.wt-progress__lbl   { font-size: 0.65rem; color: var(--text-secondary); }
+.wt2-prog { display: flex; flex-direction: column; gap: .22rem; }
+.wt2-prog__track { height: 2px; background: rgba(255,255,255,.04); border-radius: 1px; overflow: hidden; }
+.wt2-prog__fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--wt2-cyan), rgba(0,200,255,.5));
+  border-radius: 1px;
+  transition: width 1s ease;
+  box-shadow: 0 0 6px var(--wt2-cyan);
+}
+.wt2-prog__lbl { font-family: var(--wt2-font-mono); font-size: .58rem; color: var(--wt2-muted); }
 
-/* Counts row */
-.wt-counts {
+/* Counts */
+.wt2-counts {
   display: flex;
-  gap: 1rem;
+  gap: .5rem;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 0.45rem 0;
-  border-top: 1px solid rgba(255,255,255,0.04);
-  border-bottom: 1px solid rgba(255,255,255,0.04);
+  padding: .35rem 0;
+  border-top: 1px solid rgba(0,200,255,.05);
+  border-bottom: 1px solid rgba(0,200,255,.05);
 }
-.wt-counts::-webkit-scrollbar { display: none; }
-.wt-count { text-align: center; flex-shrink: 0; }
-.wt-count__val { font-size: 1rem; font-weight: 700; line-height: 1; }
-.wt-count__lbl { font-size: 0.52rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; margin-top: 2px; }
+.wt2-counts::-webkit-scrollbar { display: none; }
+.wt2-count { text-align: center; flex-shrink: 0; min-width: 36px; }
+.wt2-count__n { font-family: var(--wt2-font-mono); font-size: .9rem; line-height: 1; margin-bottom: 2px; color: var(--wt2-text); }
+.wt2-count__l { font-size: .48rem; color: var(--wt2-muted); text-transform: uppercase; letter-spacing: .07em; }
+.wt2-c--blue   { color: var(--wt2-blue); }
+.wt2-c--sky    { color: var(--wt2-sky); }
+.wt2-c--pink   { color: var(--wt2-pink); }
+.wt2-c--purple { color: var(--wt2-purple); }
+.wt2-c--amber  { color: var(--wt2-amber); }
+.wt2-c--red    { color: var(--wt2-red); }
 
 /* Card actions */
-.wt-card__actions { display: flex; gap: 0.5rem; align-items: center; }
-.wt-btn-dash { flex: 1; text-align: center; font-size: 0.72rem; padding: 0.38rem 0.6rem; }
-.wt-btn-sm   { font-size: 0.72rem; padding: 0.38rem 0.7rem; white-space: nowrap; }
-.btn-pause   { border-color: rgba(255,255,255,0.1); }
+.wt2-card__actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 
-/* Bulk bar */
-.wt-bulk {
+/* ── BUTTONS */
+.wt2-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  font-family: var(--wt2-font-ui);
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid;
+  border-radius: var(--wt2-radius);
+  transition: all .15s;
+  white-space: nowrap;
+  padding: .42rem .85rem;
+  font-size: .7rem;
+}
+.wt2-btn--primary { background: var(--wt2-cyan); color: #080c0a; border-color: var(--wt2-cyan); }
+.wt2-btn--primary:hover { background: #33d4ff; box-shadow: 0 0 12px rgba(0,200,255,.4); }
+.wt2-btn--ghost { background: transparent; color: var(--wt2-text); border-color: var(--wt2-border); }
+.wt2-btn--ghost:hover { border-color: var(--wt2-border-hi); color: var(--wt2-cyan); }
+.wt2-btn--danger { background: transparent; color: var(--wt2-red); border-color: rgba(255,59,59,.3); }
+.wt2-btn--danger:hover { background: rgba(255,59,59,.1); border-color: var(--wt2-red); }
+.wt2-btn--sm { padding: .32rem .65rem; font-size: .64rem; }
+.wt2-btn--xs { padding: .18rem .45rem; font-size: .58rem; }
+.wt2-btn--dash { flex: 1; }
+.wt2-btn--addall { width: 100%; font-size: .6rem; padding: .25rem; }
+.wt2-btn--submit { width: 100%; padding: .78rem; font-size: .86rem; margin-top: .5rem; }
+
+/* ── FLOATING BULK BAR */
+.wt2-floatbar {
   position: fixed;
-  bottom: 2rem;
+  bottom: 1.75rem;
   left: 50%;
-  transform: translateX(-50%) translateY(200%);
+  transform: translateX(-50%) translateY(250%);
   z-index: 1000;
-  width: min(480px, 92vw);
-  padding: 0.75rem 1.1rem;
+  width: min(460px,94vw);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(12,12,12,0.95);
+  gap: .75rem;
+  padding: .7rem 1rem;
+  background: rgba(8,12,10,.97);
+  border: 1px solid var(--wt2-cyan);
+  border-radius: var(--wt2-radius);
+  box-shadow: 0 0 30px rgba(0,200,255,.2), 0 16px 40px rgba(0,0,0,.7);
   backdrop-filter: blur(16px);
-  border: 1px solid var(--primary-color, #fff);
-  box-shadow: 0 20px 50px rgba(0,0,0,0.6);
-  transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform .35s cubic-bezier(.175,.885,.32,1.275);
+}
+.wt2-floatbar__left { display: flex; align-items: center; gap: .5rem; }
+.wt2-floatbar__count { font-family: var(--wt2-font-mono); font-size: .8rem; background: var(--wt2-cyan); color: #080c0a; padding: .15rem .5rem; border-radius: 2px; font-weight: 700; }
+.wt2-floatbar__lbl { font-size: .65rem; color: var(--wt2-muted); letter-spacing: .08em; }
+.wt2-floatbar__actions { display: flex; gap: .35rem; flex-wrap: wrap; }
+
+/* ── EMPTY */
+.wt2-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 5rem 2rem;
+  border: 1px dashed rgba(0,200,255,.15);
+  border-radius: var(--wt2-radius);
   gap: 1rem;
 }
-.wt-bulk__left  { display: flex; align-items: center; gap: 0.6rem; }
-.wt-bulk__count { background: var(--primary-color, #fff); color: #000; padding: 0.18rem 0.55rem; border-radius: 4px; font-weight: 800; font-size: 0.78rem; }
-.wt-bulk__label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
-.wt-bulk__actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.wt-bulk-btn  { padding: 0.35rem 0.65rem; font-size: 0.67rem; }
-.wt-bulk-btn--close { opacity: 0.5; }
+.wt2-empty__glyph { font-size: 3rem; opacity: .12; }
+.wt2-empty__title { font-family: var(--wt2-font-ui); font-weight: 900; font-size: 1.1rem; letter-spacing: .1em; color: var(--wt2-muted); }
+.wt2-empty__sub { font-family: var(--wt2-font-body); font-size: .82rem; color: var(--wt2-muted); max-width: 360px; line-height: 1.5; }
 
-/* Empty state */
-.wt-empty { text-align: center; padding: 5rem 2rem; border-style: dashed !important; background: rgba(255,255,255,0.01) !important; }
-.wt-empty__icon { font-size: 3rem; margin-bottom: 1rem; opacity: 0.15; }
-.wt-empty h3 { margin: 0 0 0.5rem; }
-.wt-empty p  { color: var(--text-secondary); font-size: 0.85rem; max-width: 380px; margin: 0 auto 1.5rem; }
+/* ── STATE */
+.wt2-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: 1.5rem;
+  font-family: var(--wt2-font-mono);
+  font-size: .72rem;
+  color: var(--wt2-muted);
+  letter-spacing: .07em;
+}
+.wt2-state--err { color: var(--wt2-red); }
+.wt2-spinner {
+  width: 13px; height: 13px;
+  border: 2px solid var(--wt2-border);
+  border-top-color: var(--wt2-cyan);
+  border-radius: 50%;
+  animation: wt2-spin .7s linear infinite;
+}
+@keyframes wt2-spin { to { transform: rotate(360deg); } }
 
-/* Modal */
-.wt-modal { position: fixed; inset: 0; z-index: 999; display: flex; align-items: center; justify-content: center; }
-.wt-modal__bg  { position: absolute; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(5px); }
-.wt-modal__box { position: relative; z-index: 1; width: min(540px, 96vw); max-height: 92vh; overflow-y: auto; margin: 0; padding: 2rem; box-shadow: 0 24px 50px rgba(0,0,0,0.5); }
-.wt-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-.wt-modal__head h3 { margin: 0; font-size: 1.05rem; font-weight: 700; }
-.wt-modal__close { background: none; border: none; color: var(--text-secondary); font-size: 1.4rem; cursor: pointer; line-height: 1; }
-.wt-modal__close:hover { color: var(--text-primary); }
+/* ── MODAL */
+.wt2-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; }
+@media (min-width: 600px) { .wt2-modal { align-items: center; } }
+.wt2-modal__bg { position: absolute; inset: 0; background: rgba(4,8,6,.92); backdrop-filter: blur(8px); }
+.wt2-modal__box {
+  position: relative; z-index: 1;
+  width: min(560px,100%);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius) var(--wt2-radius) 0 0;
+  padding: 1.5rem 1.25rem;
+  box-shadow: 0 -20px 60px rgba(0,0,0,.65);
+}
+@media (min-width: 600px) { .wt2-modal__box { border-radius: var(--wt2-radius); } }
+.wt2-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.1rem; }
+.wt2-modal__title { font-family: var(--wt2-font-ui); font-weight: 900; font-size: 1rem; letter-spacing: .12em; color: var(--wt2-cyan); }
+.wt2-modal__close { background: none; border: none; color: var(--wt2-muted); font-size: 1rem; cursor: pointer; padding: .3rem .45rem; border-radius: 2px; font-family: var(--wt2-font-mono); transition: color .15s; }
+.wt2-modal__close:hover { color: var(--wt2-red); }
 
-.wt-label { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); font-weight: 700; margin-bottom: 5px; }
-.wt-textarea {
-  width: 100%;
-  font-family: 'Fira Code', 'Courier New', monospace;
-  font-size: 0.83rem;
-  resize: vertical;
-  background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 6px;
-  color: var(--text-primary);
-  padding: 0.6rem 0.75rem;
+.wt2-label { display: block; font-family: var(--wt2-font-ui); font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; color: var(--wt2-muted); font-weight: 700; margin-bottom: 4px; }
+.wt2-textarea {
+  width: 100%; resize: vertical;
+  font-family: var(--wt2-font-mono); font-size: .8rem;
+  background: var(--wt2-bg2);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  color: var(--wt2-text);
+  padding: .55rem .7rem;
   box-sizing: border-box;
-  transition: border-color 0.2s;
+  transition: border-color .2s;
 }
-.wt-textarea:focus { outline: none; border-color: var(--accent-color, #00a3ff); }
-.wt-count-hint { font-size: 0.68rem; color: var(--text-secondary); margin: 0.25rem 0 1.1rem; }
-.wt-select {
-  width: 100%;
-  padding: 0.55rem 0.75rem;
-  background: rgba(0,0,0,0.2);
-  border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-size: 0.83rem;
-  margin-bottom: 1.1rem;
-  box-sizing: border-box;
-}
+.wt2-textarea:focus { outline: none; border-color: var(--wt2-cyan); box-shadow: 0 0 8px rgba(0,200,255,.1); }
+.wt2-hint { font-family: var(--wt2-font-mono); font-size: .6rem; color: var(--wt2-muted); margin: .2rem 0 .9rem; }
 
-.wt-advanced { margin-bottom: 1.25rem; border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; overflow: hidden; }
-.wt-advanced__summary { padding: 0.6rem 0.9rem; font-size: 0.7rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .05em; cursor: pointer; user-select: none; background: rgba(0,0,0,0.1); list-style: none; }
-.wt-advanced__summary::-webkit-details-marker { display: none; }
-.wt-load-last { font-size: 0.7rem; padding: 0.3rem 0.6rem; margin: 0.6rem 0.9rem 0; }
-.wt-pipeline {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 1rem;
-  padding: 0.9rem;
-  background: rgba(0,0,0,0.1);
-}
-.wt-phase-name { font-size: 0.58rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px; margin-bottom: 0.5rem; }
-.wt-check { display: flex; align-items: center; gap: 7px; font-size: 0.76rem; margin-bottom: 5px; cursor: pointer; color: var(--text-primary); }
-.wt-check input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--primary-color, #fff); }
-.wt-submit { width: 100%; padding: 0.8rem; font-size: 0.88rem; font-weight: 700; }
+.wt2-adv { margin-bottom: .9rem; border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); overflow: hidden; }
+.wt2-adv__summary { padding: .5rem .8rem; font-family: var(--wt2-font-ui); font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; color: var(--wt2-muted); cursor: pointer; list-style: none; background: var(--wt2-bg2); }
+.wt2-adv__summary::-webkit-details-marker { display: none; }
+.wt2-pipeline { display: grid; grid-template-columns: repeat(auto-fill,minmax(130px,1fr)); gap: .7rem; padding: .85rem; }
+.wt2-phase__name { font-family: var(--wt2-font-ui); font-size: .55rem; text-transform: uppercase; letter-spacing: .1em; color: var(--wt2-muted); border-bottom: 1px solid var(--wt2-border); padding-bottom: 3px; margin-bottom: .4rem; }
+.wt2-check { display: flex; align-items: center; gap: 6px; font-family: var(--wt2-font-body); font-size: .72rem; margin-bottom: 4px; cursor: pointer; color: var(--wt2-text); }
 
-/* Responsive */
+/* ── RESPONSIVE */
 @media (max-width: 600px) {
-  .wt-header  { flex-direction: column; }
-  .wt-grid    { grid-template-columns: 1fr; }
-  .wt-modal__box { padding: 1.25rem 1rem; }
-  .wt-sug-filters { flex-direction: column; align-items: flex-start; }
-  .wt-sug-refresh { margin-left: 0; width: 100%; }
-  .wt-bulk { flex-direction: column; gap: 0.5rem; }
-  .wt-bulk__actions { width: 100%; justify-content: center; }
+  .wt2-grid { grid-template-columns: 1fr; }
+  .wt2-header { flex-direction: column; gap: .75rem; }
+  .wt2-filters { flex-direction: column; align-items: flex-start; }
+  .wt2-sug-grid { grid-template-columns: 1fr; }
+  .wt2-floatbar { flex-direction: column; gap: .5rem; bottom: 0; width: 100%; border-radius: var(--wt2-radius) var(--wt2-radius) 0 0; }
+  .wt2-floatbar__actions { width: 100%; justify-content: center; }
+  .wt2-modal__box { padding: 1.25rem 1rem; }
 }
 @media (max-width: 400px) {
-  .wt-stat { max-width: none; }
+  .wt2-stat { max-width: none; min-width: 52px; }
+  .wt2-logo__sub { display: none; }
 }
 </style>
 
 
 <script>
-  // ── Modal
-  function openModal() {
-    document.getElementById('addModal').style.display = 'flex';
-    setTimeout(() => document.getElementById('domainsInput').focus(), 50);
-  }
-  function closeModal() { document.getElementById('addModal').style.display = 'none'; }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+// ── MODAL
+function openModal(){document.getElementById('addModal').style.display='flex';setTimeout(()=>document.getElementById('domainsInput').focus(),50);}
+function closeModal(){document.getElementById('addModal').style.display='none';}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+function updateCount(){
+  const raw=document.getElementById('domainsInput').value;
+  const count=raw.replace(/,/g,'\n').split('\n').filter(d=>d.trim().length>1).length;
+  document.getElementById('domain-count').textContent=count+(count===1?' domain recognized':' domains recognized');
+}
 
-  function updateCount() {
-    const raw   = document.getElementById('domainsInput').value;
-    const count = raw.replace(/,/g, '\n').split('\n').filter(d => d.trim().length > 1).length;
-    document.getElementById('domain-count').textContent =
-      count + (count === 1 ? ' domain recognized' : ' domains recognized');
-  }
+// ── SUGGESTIONS
+function addSuggestionDomain(domain){
+  const ta=document.getElementById('domainsInput');
+  const ex=ta.value.split('\n').map(d=>d.trim()).filter(Boolean);
+  if(!ex.includes(domain)){ta.value=[...ex,domain].join('\n');updateCount();}
+  openModal();
+}
+function addAllDomainsFromJson(btn){
+  const domains=JSON.parse(btn.dataset.domains||'[]');
+  const ta=document.getElementById('domainsInput');
+  const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
+  domains.forEach(d=>ex.add(d));ta.value=[...ex].join('\n');updateCount();openModal();
+}
+function updateSugBulkBar(){
+  const checked=document.querySelectorAll('.sug-cb:checked');
+  document.getElementById('sug-selected-count').textContent=checked.length;
+  document.getElementById('sug-bulk-bar').style.display=checked.length>0?'flex':'none';
+}
+function selectAllSuggestions(masterCb){
+  document.querySelectorAll('.sug-cb').forEach(cb=>cb.checked=masterCb.checked);updateSugBulkBar();
+}
+function addSelectedSuggestions(){
+  const ta=document.getElementById('domainsInput');
+  const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
+  document.querySelectorAll('.sug-cb:checked').forEach(cb=>JSON.parse(cb.dataset.domains||'[]').forEach(d=>ex.add(d)));
+  ta.value=[...ex].join('\n');updateCount();
+  document.querySelectorAll('.sug-cb:checked').forEach(cb=>cb.checked=false);updateSugBulkBar();openModal();
+}
 
-  // ── Suggestions (async)
-  function addSuggestionDomain(domain) {
-    const ta = document.getElementById('domainsInput');
-    const existing = ta.value.split('\n').map(d => d.trim()).filter(Boolean);
-    if (!existing.includes(domain)) { ta.value = [...existing, domain].join('\n'); updateCount(); }
-    openModal();
-  }
-  function addAllDomains(btn) {
-    const domains  = btn.dataset.domains.split('\n').map(d => d.trim()).filter(Boolean);
-    const ta       = document.getElementById('domainsInput');
-    const existing = new Set(ta.value.split('\n').map(d => d.trim()).filter(Boolean));
-    domains.forEach(d => existing.add(d));
-    ta.value = [...existing].join('\n');
-    updateCount();
-    openModal();
-  }
+let suggestionsLoaded=false;
+async function loadSuggestions(force=false){
+  if(suggestionsLoaded&&!force)return;
+  const loading=document.getElementById('suggestions-loading'),grid=document.getElementById('suggestions-grid'),errEl=document.getElementById('suggestions-error'),countEl=document.getElementById('suggestions-count');
+  loading.style.display='flex';grid.style.display='none';errEl.style.display='none';countEl.textContent='LOADING…';
+  try{
+    const params=new URLSearchParams({program_type:'web',only_private:document.getElementById('filter-private').checked,only_new:document.getElementById('filter-new').checked,max_reports:document.getElementById('filter-max-reports').value,limit:30,platform:document.getElementById('filter-platform').value});
+    const r=await fetch(`/api/bugbounty/suggestions?${params}`);
+    if(!r.ok)throw new Error(`HTTP ${r.status}`);
+    const data=await r.json();
+    grid.innerHTML=data.length?data.map(renderSuggestionCard).join(''):'<div class="wt2-state">NO PROGRAMS MATCHED YOUR FILTERS</div>';
+    countEl.textContent=`${data.length} PROGRAMS`;suggestionsLoaded=!force;grid.style.display='';
+  }catch(e){errEl.textContent=`FAILED: ${e.message}`;errEl.style.display='block';countEl.textContent='ERROR';}
+  finally{loading.style.display='none';}
+}
 
-  let suggestionsLoaded = false;
-  async function loadSuggestions(force = false) {
-    if (suggestionsLoaded && !force) return;
-    const loading = document.getElementById('suggestions-loading');
-    const grid    = document.getElementById('suggestions-grid');
-    const errEl   = document.getElementById('suggestions-error');
-    const countEl = document.getElementById('suggestions-count');
-
-    loading.style.display = 'block';
-    grid.style.display    = 'none';
-    errEl.style.display   = 'none';
-    countEl.textContent   = 'loading…';
-
-    try {
-      const params = new URLSearchParams({
-        program_type: 'web',
-        only_private: document.getElementById('filter-private').checked,
-        only_new:     document.getElementById('filter-new').checked,
-        max_reports:  document.getElementById('filter-max-reports').value,
-        limit:        30,
-        platform:     document.getElementById('filter-platform').value,
-      });
-      const r    = await fetch(`/api/bugbounty/suggestions?${params}`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = await r.json();
-
-      grid.innerHTML = data.length
-        ? data.map(renderSuggestionCard).join('')
-        : '<div style="color:var(--text-secondary);font-size:0.82rem;padding:1rem">No programs matched your filters.</div>';
-
-      countEl.textContent = `${data.length} programs`;
-      suggestionsLoaded   = !force;
-      grid.style.display  = '';
-    } catch (e) {
-      errEl.textContent   = `Failed to load: ${e.message}`;
-      errEl.style.display = 'block';
-      countEl.textContent = 'error';
-    } finally {
-      loading.style.display = 'none';
-    }
-  }
-
-  function renderSuggestionCard(prog) {
-    const managed = prog.managed ? `<span class="wt-badge wt-badge--ok" style="font-size:0.58rem">MANAGED</span>` : '';
-    const pills   = (prog.domains || []).slice(0, 5)
-      .map(d => `<button class="domain-pill" onclick="addSuggestionDomain('${d}')">${d}</button>`).join('');
-    const more    = (prog.domains?.length > 5) ? `<span class="domain-more">+${prog.domains.length - 5} more</span>` : '';
-    const all     = (prog.domains || []).join('\\n');
-    return `
-    <div class="wt-sug-card">
-      <div class="wt-sug-top">
-        <div>
-          <div class="wt-sug-name">${prog.name}</div>
-          <div class="wt-sug-handle">
-            <span class="badge-platform badge-${prog.platform}">${prog.platform}</span>
-            @${prog.handle} ${managed}
-          </div>
-        </div>
-        <a href="${prog.url}" target="_blank" rel="noopener" class="btn btn-outline wt-sug-link">VIEW →</a>
+function renderSuggestionCard(prog){
+  const managed=prog.managed?`<span class="wt2-tag wt2-tag--ok" style="font-size:.52rem">MANAGED</span>`:'';
+  const domainsJson=JSON.stringify(prog.domains||[]);
+  const progId=prog.handle+'_'+prog.platform;
+  const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" onclick="addSuggestionDomain('${d}')">${d}</button>`).join('');
+  const more=(prog.domains?.length>5)?`<span class="wt2-dmore">+${prog.domains.length-5}</span>`:'';
+  return `<div class="wt2-sug-card">
+    <div class="wt2-sug-head">
+      <input type="checkbox" class="sug-cb wt2-cb" id="sug-${progId}" data-domains='${domainsJson}' onchange="updateSugBulkBar()">
+      <div class="wt2-sug-info">
+        <div class="wt2-sug-name">${prog.name}</div>
+        <div class="wt2-sug-handle"><span class="wt2-plat wt2-plat--${prog.platform}">${prog.platform}</span> @${prog.handle} ${managed}</div>
       </div>
-      ${pills || more ? `<div class="wt-domain-pills">${pills}${more}</div>` : ''}
-      <button class="btn btn-outline wt-add-all" onclick="addAllDomains(this)" data-domains="${all}">+ ADD ALL</button>
-    </div>`;
-  }
+      <a href="${prog.url}" target="_blank" rel="noopener" class="wt2-btn wt2-btn--ghost wt2-btn--xs">VIEW</a>
+    </div>
+    ${pills||more?`<div class="wt2-domain-pills">${pills}${more}</div>`:''}
+    <button class="wt2-btn wt2-btn--ghost wt2-btn--addall" onclick="addAllDomainsFromJson(this)" data-domains='${domainsJson}'>+ ADD ALL</button>
+  </div>`;
+}
 
-  ['filter-private', 'filter-new', 'filter-platform'].forEach(id => {
-    document.getElementById(id)?.addEventListener('change', () => loadSuggestions(true));
+['filter-private','filter-new','filter-platform'].forEach(id=>{document.getElementById(id)?.addEventListener('change',()=>loadSuggestions(true));});
+
+// ── FILTER
+let currentStatusFilter='all';
+function setStatusFilter(status,btn){
+  currentStatusFilter=status;
+  document.querySelectorAll('.wt2-pill').forEach(b=>b.classList.remove('wt2-pill--on'));
+  btn.classList.add('wt2-pill--on');filterTargets();
+}
+function filterTargets(){
+  const q=document.getElementById('target-search').value.toLowerCase();
+  document.querySelectorAll('.wt2-card').forEach(card=>{
+    const matchQ=card.dataset.domain.includes(q);
+    const findings=parseInt(card.dataset.findings||'0');
+    const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter;
+    const vis=matchQ&&matchS;
+    card.style.display=vis?'':'none';
+    if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
   });
+}
 
-  // ── Filter
-  let currentStatusFilter = 'all';
-  function setStatusFilter(status, btn) {
-    currentStatusFilter = status;
-    document.querySelectorAll('.wt-pill').forEach(b => b.classList.remove('wt-pill--active'));
-    btn.classList.add('wt-pill--active');
-    filterTargets();
-  }
-  function filterTargets() {
-    const q = document.getElementById('target-search').value.toLowerCase();
-    document.querySelectorAll('.wt-card').forEach(card => {
-      const matchQ   = card.dataset.domain.includes(q);
-      const findings = parseInt(card.dataset.findings || '0');
-      const matchS   =
-        currentStatusFilter === 'all'        ? true :
-        currentStatusFilter === 'vulnerable' ? findings > 0 :
-        card.dataset.status === currentStatusFilter;
-      const visible = matchQ && matchS;
-      card.style.display = visible ? '' : 'none';
-      if (!visible) {
-        const cb = card.querySelector('.target-checkbox');
-        if (cb?.checked) { cb.checked = false; onTargetSelect(cb); }
-      }
-    });
-  }
-
-  // ── Selection
-  function toggleSelectAll(masterCb) {
-    document.querySelectorAll('.wt-card').forEach(card => {
-      if (card.style.display !== 'none') {
-        const cb = card.querySelector('.target-checkbox');
-        cb.checked = masterCb.checked;
-        onTargetSelect(cb);
-      }
-    });
-  }
-  function onTargetSelect(cb) {
-    cb.closest('.wt-card').classList.toggle('selected-target', cb.checked);
-    updateBulkBar();
-  }
-  function updateBulkBar() {
-    const count = document.querySelectorAll('.target-checkbox:checked').length;
-    document.getElementById('selected-count').textContent = count;
-    document.getElementById('bulk-bar').style.transform =
-      count > 0 ? 'translateX(-50%) translateY(0)' : 'translateX(-50%) translateY(200%)';
-  }
-  function cancelSelection() {
-    document.querySelectorAll('.target-checkbox:checked').forEach(cb => { cb.checked = false; onTargetSelect(cb); });
-    document.getElementById('select-all-targets').checked = false;
-  }
-  async function bulkAction(type) {
-    const ids = Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb => cb.value);
-    if (!ids.length) return;
-    if (type === 'delete' && !confirm(`Delete ${ids.length} targets?`)) return;
-    await Promise.all(ids.map(id => fetch(`/api/targets/${id}/${type}`, { method: 'POST' })));
-    location.reload();
-  }
-
-  // ── Pause/Resume
-  async function togglePause(targetId, isPaused, btn) {
-    btn.disabled = true; btn.textContent = '…';
-    const r = await fetch(`/api/targets/${targetId}/${isPaused ? 'resume' : 'pause'}`, { method: 'POST' });
-    if (r.ok) { btn.textContent = isPaused ? 'PAUSE' : 'RESUME'; btn.onclick = () => togglePause(targetId, !isPaused, btn); }
-    btn.disabled = false;
-  }
-
-  // ── Polling
-  async function pollTargets() {
-    const cards = document.querySelectorAll('.wt-card');
-    if (!cards.length) return;
-
-    let totalSubs = 0, totalEndp = 0, totalFind = 0,
-        totalParams = 0, totalSecrets = 0, totalJs = 0, scanningCount = 0;
-
-    for (const card of cards) {
-      try {
-        const id = card.dataset.targetId;
-        const r  = await fetch(`/api/targets/${id}/refresh`);
-        if (!r.ok) continue;
-        const t  = await r.json();
-        const qs = sel => card.querySelector(sel);
-
-        const badge = qs('.status-badge');
-        if (badge) {
-          badge.textContent = t.paused ? 'PAUSED' : (t.status || '').toUpperCase();
-          badge.className   = 'wt-badge status-badge ' + (
-            t.status === 'Completed' ? 'wt-badge--ok' :
-            t.status === 'Error'     ? 'wt-badge--err' : 'wt-badge--live');
-        }
-
-        const prog = qs('.wt-progress');
-        if (prog) {
-          if (t.status === 'Scanning' && !t.paused) {
-            prog.style.display = '';
-            qs('.prog-fill').style.width  = (t.scan_progress || 5) + '%';
-            qs('.prog-phase').textContent = [t.current_phase, t.current_step].filter(Boolean).join(' — ');
-            scanningCount++;
-          } else prog.style.display = 'none';
-        }
-
-        const pauseBtn = qs('.btn-pause');
-        if (pauseBtn) { pauseBtn.disabled = false; pauseBtn.textContent = t.paused ? 'RESUME' : 'PAUSE'; pauseBtn.onclick = () => togglePause(id, t.paused, pauseBtn); }
-
-        const sCount   = (t.subdomains  || []).length;
-        const eCount   = (t.endpoints   || []).length;
-        const pCount   = (t.parameters  || []).length;
-        const fCount   = (t.findings    || []).length;
-        const secCount = (t.secrets     || []).length;
-        const jsFCount = (t.js_findings || []).length;
-
-        const setEl = (sel, val, color) => { const el = qs(sel); if (!el) return; el.textContent = val; if (color !== undefined) el.style.color = color; };
-        setEl('.count-subdomains',  sCount);
-        setEl('.count-endpoints',   eCount);
-        setEl('.count-params',      pCount);
-        setEl('.count-secrets',     secCount);
-        setEl('.count-js-findings', jsFCount);
-        setEl('.count-findings',    fCount, fCount > 0 ? 'var(--danger-color)' : '');
-
-        card.dataset.findings = fCount;
-        card.dataset.status   = t.status;
-        totalSubs += sCount; totalEndp += eCount; totalParams += pCount;
-        totalFind += fCount; totalSecrets += secCount; totalJs += jsFCount;
-      } catch (_) {}
-    }
-
-    const statMap = {
-          'stat-total-scanning':  scanningCount,
-          'stat-total-subs':      totalSubs,
-          'stat-total-endpoints': totalEndp,
-          'stat-total-params':    totalParams,
-          'stat-total-findings':  totalFind,
-          'stat-total-secrets':   totalSecrets,
-          'stat-total-js':        totalJs,
-        };
-        for (const [id, val] of Object.entries(statMap)) {
-          const el = sid(id); if (el) el.textContent = val;
-        }
-  }
-
-  pollTargets();
-  setInterval(pollTargets, 5000);
-
-  // ── Pipeline persistence
-  const addForm       = document.getElementById('addForm');
-  const loadLastBtn   = document.getElementById('loadLastPipelineBtn');
-  const pipelineSteps = document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
-
-  loadLastBtn?.addEventListener('click', () => {
-    const last = localStorage.getItem('lastPipelineSteps');
-    if (!last) return;
-    const saved = JSON.parse(last);
-    pipelineSteps.forEach(cb => { cb.checked = saved.includes(cb.value); });
+// ── SELECTION
+function toggleSelectAll(masterCb){
+  document.querySelectorAll('.wt2-card').forEach(card=>{
+    if(card.style.display!=='none'){const cb=card.querySelector('.target-checkbox');cb.checked=masterCb.checked;onTargetSelect(cb);}
   });
-  addForm?.addEventListener('submit', () => {
-    const selected = Array.from(pipelineSteps).filter(cb => cb.checked).map(cb => cb.value);
-    localStorage.setItem('lastPipelineSteps', JSON.stringify(selected));
-  });
+}
+function onTargetSelect(cb){cb.closest('.wt2-card').classList.toggle('selected-target',cb.checked);updateBulkBar();}
+function updateBulkBar(){
+  const count=document.querySelectorAll('.target-checkbox:checked').length;
+  document.getElementById('selected-count').textContent=count;
+  document.getElementById('bulk-bar').style.transform=count>0?'translateX(-50%) translateY(0)':'translateX(-50%) translateY(250%)';
+}
+function cancelSelection(){
+  document.querySelectorAll('.target-checkbox:checked').forEach(cb=>{cb.checked=false;onTargetSelect(cb);});
+  document.getElementById('select-all-targets').checked=false;
+}
+async function bulkAction(type){
+  const ids=Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb=>cb.value);
+  if(!ids.length)return;
+  if(type==='delete'&&!confirm(`Delete ${ids.length} targets?`))return;
+  await Promise.all(ids.map(id=>fetch(`/api/targets/${id}/${type}`,{method:'POST'})));
+  location.reload();
+}
+
+// ── PAUSE
+async function togglePause(targetId,isPaused,btn){
+  btn.disabled=true;btn.textContent='…';
+  const r=await fetch(`/api/targets/${targetId}/${isPaused?'resume':'pause'}`,{method:'POST'});
+  if(r.ok){btn.textContent=isPaused?'PAUSE':'RESUME';btn.onclick=()=>togglePause(targetId,!isPaused,btn);}
+  btn.disabled=false;
+}
+
+// ── POLLING
+const sid=id=>document.getElementById(id);
+async function pollTargets(){
+  const cards=document.querySelectorAll('.wt2-card');
+  if(!cards.length)return;
+  let totalSubs=0,totalEndp=0,totalFind=0,totalParams=0,totalSecrets=0,totalJs=0,scanningCount=0;
+  for(const card of cards){
+    try{
+      const id=card.dataset.targetId;
+      const r=await fetch(`/api/targets/${id}/refresh`);if(!r.ok)continue;
+      const t=await r.json();
+      const qs=sel=>card.querySelector(sel);
+      const badge=qs('.status-badge');
+      if(badge){badge.textContent=t.paused?'PAUSED':(t.status||'').toUpperCase();badge.className='wt2-tag status-badge '+(t.status==='Completed'?'wt2-tag--ok':t.status==='Error'?'wt2-tag--err':'wt2-tag--live');}
+      const prog=qs('.wt2-prog');
+      if(prog){if(t.status==='Scanning'&&!t.paused){prog.style.display='';qs('.prog-fill').style.width=(t.scan_progress||5)+'%';qs('.prog-phase').textContent=[t.current_phase,t.current_step].filter(Boolean).join(' — ');scanningCount++;}else prog.style.display='none';}
+      const pauseBtn=qs('.btn-pause');
+      if(pauseBtn){pauseBtn.disabled=false;pauseBtn.textContent=t.paused?'RESUME':'PAUSE';pauseBtn.onclick=()=>togglePause(id,t.paused,pauseBtn);}
+      const sc=(t.subdomains||[]).length,ec=(t.endpoints||[]).length,pc=(t.parameters||[]).length,fc=(t.findings||[]).length,secc=(t.secrets||[]).length,jsc=(t.js_findings||[]).length;
+      const setEl=(sel,val,col)=>{const el=qs(sel);if(!el)return;el.textContent=val;if(col!==undefined)el.style.color=col;};
+      setEl('.count-subdomains',sc);setEl('.count-endpoints',ec);setEl('.count-params',pc);setEl('.count-secrets',secc);setEl('.count-js-findings',jsc);
+      setEl('.count-findings',fc,fc>0?'var(--wt2-red)':'');
+      card.dataset.findings=fc;card.dataset.status=t.status;
+      totalSubs+=sc;totalEndp+=ec;totalParams+=pc;totalFind+=fc;totalSecrets+=secc;totalJs+=jsc;
+    }catch(_){}
+  }
+  const map={'stat-total-scanning':scanningCount,'stat-total-subs':totalSubs,'stat-total-endpoints':totalEndp,'stat-total-params':totalParams,'stat-total-findings':totalFind,'stat-total-secrets':totalSecrets,'stat-total-js':totalJs};
+  for(const[id,val]of Object.entries(map)){const el=sid(id);if(el)el.textContent=val;}
+}
+pollTargets();setInterval(pollTargets,5000);
+
+// ── PIPELINE PERSISTENCE
+const addForm=document.getElementById('addForm'),loadLastBtn=document.getElementById('loadLastPipelineBtn');
+const pipelineSteps=document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
+loadLastBtn?.addEventListener('click',()=>{const last=localStorage.getItem('lastPipelineSteps');if(!last)return;const saved=JSON.parse(last);pipelineSteps.forEach(cb=>cb.checked=saved.includes(cb.value));});
+addForm?.addEventListener('submit',()=>{const sel=Array.from(pipelineSteps).filter(cb=>cb.checked).map(cb=>cb.value);localStorage.setItem('lastPipelineSteps',JSON.stringify(sel));});
 </script>
 
 {% endblock %}

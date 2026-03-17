@@ -4,7 +4,7 @@ import logging
 import json
 import re
 import time
-from typing import Dict, List, Any
+from typing import Dict, List, Any,Optional
 from urllib.parse import urlparse
 from core.core.cortex import CORTEX, Event, EventType
 from core.bugbounty.targets import TARGET_MANAGER as tm
@@ -13,19 +13,42 @@ logger = logging.getLogger("EmmuHunters")
 
 class Hunter:
     """Base class for autonomous vulnerability hunters using Orchestrator."""
+    
+    # Class-level semaphore to limit concurrent AI calls (5 total across all hunters)
+    _ai_sem = asyncio.Semaphore(5)
+    
+    # Cache for target domains to avoid repeated DB calls
+    # {target_id: (domain, timestamp)}
+    _domain_cache: Dict[str, tuple] = {}
+    _cache_ttl = 60.0 # 1 minute cache
+
     def __init__(self, name: str):
         self.name = name
 
-    def is_in_scope(self, target_id: str, url: str) -> bool:
-        """Verifies if a URL belongs to the target domain or its subdomains."""
+    def _get_target_domain(self, target_id: str) -> Optional[str]:
+        now = time.time()
+        if target_id in self._domain_cache:
+            domain, ts = self._domain_cache[target_id]
+            if now - ts < self._cache_ttl:
+                return domain
+        
         try:
             from core.bugbounty.targets import TARGET_MANAGER as tm
             target = tm.get_target(target_id)
-            if not target: return False
-            
-            domain = target.get("domain", "").lower()
-            if not domain: return False
+            if target:
+                domain = target.get("domain", "").lower()
+                self._domain_cache[target_id] = (domain, now)
+                return domain
+        except Exception as e:
+            logger.error(f"[Hunter] Error fetching domain for {target_id}: {e}")
+        return None
 
+    def is_in_scope(self, target_id: str, url: str) -> bool:
+        """Verifies if a URL belongs to the target domain or its subdomains."""
+        domain = self._get_target_domain(target_id)
+        if not domain: return False
+
+        try:
             parsed = urlparse(url)
             host = parsed.netloc.lower() or parsed.path.lower() # Handle raw domains without protocol
             if ":" in host: host = host.split(":")[0]
@@ -36,18 +59,19 @@ class Hunter:
             return False
 
     async def run_ai_analysis(self, specialist_key: str, prompt: str, context: Any = None):
-        try:
-            from core.core.orchestrator import run_prompt_with_fallback
-            
-            full_prompt = f"SPECIALIST FOCUS: {specialist_key}\n\n{prompt}"
-            if context:
-                full_prompt += f"\n\nContext: {json.dumps(context, indent=2)}"
+        async with self._ai_sem: # Use semaphore to throttle AI calls
+            try:
+                from core.core.orchestrator import run_prompt_with_fallback
                 
-            success, result, provider = await run_prompt_with_fallback(full_prompt, prompt)
-            return result if success else None
-        except Exception as e:
-            logger.error(f"[{self.name}] AI Error: {e}")
-            return None
+                full_prompt = f"SPECIALIST FOCUS: {specialist_key}\n\n{prompt}"
+                if context:
+                    full_prompt += f"\n\nContext: {json.dumps(context, indent=2)}"
+                    
+                success, result, provider = await run_prompt_with_fallback(full_prompt, prompt)
+                return result if success else None
+            except Exception as e:
+                logger.error(f"[{self.name}] AI Error: {e}")
+                return None
 
 class BOLA_Hunter(Hunter):
     """

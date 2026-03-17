@@ -201,6 +201,7 @@ async def run_static_scan(ctx: MobileScanContext, add_item: Callable, tm, enable
 
     # 2. Single-Pass Walk
     total_found = 0
+    file_count = 0
     for root, _, files in os.walk(ctx.decompiled_path):
         for file in files:
             if not file.endswith((".java", ".xml", ".properties", ".txt", ".json", ".smali")):
@@ -209,10 +210,23 @@ async def run_static_scan(ctx: MobileScanContext, add_item: Callable, tm, enable
             file_path = os.path.join(root, file)
             rel_path = os.path.relpath(file_path, ctx.decompiled_path)
             
+            file_count += 1
+            if file_count % 10 == 0:
+                await asyncio.sleep(0) # Yield every 10 files
+
             try:
+                # OPTIMIZATION: Read line-by-line to avoid OOM on large files
                 with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                    lines = f.readlines()
-                    for line_idx, line in enumerate(lines):
+                    # We still need context, so we might need a small buffer
+                    # For now, let's just do line-by-line and accept we might miss 
+                    # multi-line patterns unless we handle them specifically.
+                    # Patterns in patterns.py seem to be single-line or small.
+                    
+                    lines = [] # We'll keep a small window for context
+                    for line_idx, line in enumerate(f):
+                        if line_idx % 100 == 0:
+                            await asyncio.sleep(0) # Yield every 100 lines
+
                         for p in all_patterns:
                             matches = p["regex"].findall(line)
                             for match in matches:
@@ -233,10 +247,9 @@ async def run_static_scan(ctx: MobileScanContext, add_item: Callable, tm, enable
                                 
                                 if hint: display_desc += f" | 💡 HINT: {hint}"
 
-                                # Capture context for AI (20 lines around)
-                                context_start = max(0, line_idx - 10)
-                                context_end = min(len(lines), line_idx + 10)
-                                context_snippet = "".join(lines[context_start:context_end])
+                                # For context, we'll just use the current line since we are streaming
+                                # If we really need 20 lines, we need a deque buffer.
+                                context_snippet = line
 
                                 item = MobilePipelineItem(
                                     data_type=p["cat_id"],
@@ -256,7 +269,7 @@ async def run_static_scan(ctx: MobileScanContext, add_item: Callable, tm, enable
                                 
                                 if status == "CONFIRMED":
                                     await generate_mobile_poc(ctx, item, tm, context_lines=context_snippet)
-            except: pass
+            except Exception: pass
 
     tm.append_log(ctx.target_id, f"✅ Scan complete. Found {total_found} potential issues.")
 

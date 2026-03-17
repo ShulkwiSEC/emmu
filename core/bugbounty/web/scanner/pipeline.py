@@ -225,9 +225,15 @@ class ReconPipeline:
 
         def cleanup(t):
             with self._lock:
-                s = self._background_tasks.get(target_id, {}).get(step_name)
-                if s:
-                    s.discard(t)
+                target_steps = self._background_tasks.get(target_id)
+                if target_steps:
+                    s = target_steps.get(step_name)
+                    if s:
+                        s.discard(t)
+                        if not s:
+                            target_steps.pop(step_name)
+                    if not target_steps:
+                        self._background_tasks.pop(target_id)
 
         task.add_done_callback(cleanup)
         return task
