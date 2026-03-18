@@ -1,0 +1,1 @@
+nohup lms server start --port 25553 &> /tmp/lmstudio.log &

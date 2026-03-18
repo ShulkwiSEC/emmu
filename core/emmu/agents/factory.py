@@ -196,6 +196,24 @@ class AgentFactory:
         #             mcp_servers,
         #         )
         #     )
+
+        if getattr(Config, "LMSTUDIO_API_BASE", None):
+            lmstudio_url = Config.LMSTUDIO_API_BASE.rstrip("/")
+            if not lmstudio_url.endswith("/v1"):
+                lmstudio_url = lmstudio_url + "/v1"
+
+            lmstudio_model = getattr(Config, "LMSTUDIO_MODEL", "qwen2.5-3b-instruct")
+
+            agents.append(
+                cls.create_agent(
+                    "lmstudio-agent",
+                    lmstudio_model,
+                    "lm-studio",
+                    lmstudio_url,
+                    instructions,
+                    mcp_servers,
+                )
+            )
         # 5. OpenAI Agent (New)
         if Config.OPENAI_API_KEY:
             openai_model = Config.OPENAI_MODEL or "gpt-4"
