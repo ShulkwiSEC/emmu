@@ -82,7 +82,6 @@ class GeminiBridge:
         os.makedirs(gemini_dir, exist_ok=True)
 
         settings_path = os.path.join(gemini_dir, "settings.json")
-        env_path = os.path.join(gemini_dir, ".env")
 
         root = "/mnt/c/Users/shulkwi/Desktop/Work/emmu"
 
@@ -95,9 +94,10 @@ class GeminiBridge:
                     "env": {"PYTHONPATH": root}
                 }
             },
-            "security": {
-                "auth": {"selectedType": "gemini-api-key"}
-            },
+            # AUTH: Disabled — gemini-cli already authenticated manually, no API key needed
+            # "security": {
+            #     "auth": {"selectedType": "gemini-api-key"}
+            # },
             "yolo": True,
             "experimental": {"enableAgents": True},
             "general": {
@@ -120,17 +120,14 @@ class GeminiBridge:
         except Exception:
             log_gemini("CONFIG WRITE ERROR:\n" + traceback.format_exc())
 
-        try:
-
-            api_key = getattr(Config, "GEMINI_API_KEY")
-
-            with open(env_path, "w") as f:
-                f.write(f"GEMINI_API_KEY={api_key}\n")
-
-            log_gemini(f"CONFIG: .env written -> {env_path}")
-
-        except Exception:
-            log_gemini("ENV WRITE ERROR:\n" + traceback.format_exc())
+        # AUTH: Disabled — gemini-cli already authenticated manually, no API key needed
+        # try:
+        #     api_key = getattr(Config, "GEMINI_API_KEY")
+        #     with open(env_path, "w") as f:
+        #         f.write(f"GEMINI_API_KEY={api_key}\n")
+        #     log_gemini(f"CONFIG: .env written -> {env_path}")
+        # except Exception:
+        #     log_gemini("ENV WRITE ERROR:\n" + traceback.format_exc())
 
         cls._installed = True
         log_gemini("SYSTEM: gemini-cli configuration finished.")
@@ -141,7 +138,7 @@ class GeminiBridge:
 
     @classmethod
     async def run(cls, prompt: str, specialist_key: Optional[str] = None) -> Tuple[bool, str]:
-
+    
         start_time = time.time()
 
         log_gemini("----------------------------------------------------")
@@ -149,16 +146,10 @@ class GeminiBridge:
         log_gemini(f"Prompt length: {len(prompt)}")
 
         try:
-
+        
             await cls._ensure_installed()
 
             env = os.environ.copy()
-
-            env["GEMINI_API_KEY"] = getattr(Config, "GEMINI_API_KEY")
-            env["GEMINI_MODEL"] = getattr(Config, "GEMINI_MODEL", "gemini-2.0-flash")
-
-            log_gemini(f"ENV MODEL: {env['GEMINI_MODEL']}")
-            log_gemini(f"ENV KEY SET: {'GEMINI_API_KEY' in env}")
 
             base_persona = getattr(Config, "INSTRUCTIONS", "")
 
@@ -174,57 +165,70 @@ class GeminiBridge:
             if specialist_key:
                 persona += f"\nMODE: {specialist_key.upper()}"
 
-            safe_prompt = f"{persona}\n\nTask: {prompt}".replace('"', '\\"')
+            full_prompt = f"{persona}\n\nTask: {prompt}"
 
-            full_cmd = f'/usr/bin/gemini-cli --yolo --allowed-mcp-server-names emmu-core --output-format text "{safe_prompt}"'
+            cmd = [
+                "/usr/bin/gemini-cli",
+                "--yolo",
+                "--allowed-mcp-server-names", "emmu-core",
+                "--output-format", "json",
+                full_prompt,
+            ]
 
-            log_gemini(f"COMMAND: {full_cmd}")
+            log_gemini(f"COMMAND: {cmd}")
             log_gemini("PROCESS STARTING...")
 
             proc = await asyncio.create_subprocess_exec(
-                "bash", "-c", full_cmd,
+                *cmd,
                 env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                timeout=100,
             )
 
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=None)
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
 
             out_str = stdout.decode(errors="ignore")
             err_str = stderr.decode(errors="ignore")
 
             log_gemini("PROCESS FINISHED")
             log_gemini(f"RETURN CODE: {proc.returncode}")
-
             log_gemini("STDOUT FULL:\n" + out_str)
             log_gemini("STDERR FULL:\n" + err_str)
 
             duration = round(time.time() - start_time, 2)
             log_gemini(f"EXECUTION TIME: {duration}s")
 
-            if proc.returncode == 0:
+            # Extract JSON block from stdout (ignore any error lines before it)
+            json_start = out_str.find("{")
+            json_end = out_str.rfind("}") + 1
 
-                if not out_str.strip() or "[EMMU_IDLE]" in out_str:
+            if json_start == -1 or json_end == 0:
+                log_gemini("RESULT: No JSON found in output.")
+                return False, "No JSON output"
 
-                    log_gemini("RESULT: Gemini returned idle response.")
-                    return False, "Gemini idle"
+            json_str = out_str[json_start:json_end]
 
-                log_gemini("RESULT: SUCCESS")
-                return True, out_str
+            try:
+                parsed = json.loads(json_str)
+            except json.JSONDecodeError as e:
+                log_gemini(f"RESULT: JSON parse error: {e}")
+                return False, f"JSON parse error: {e}"
 
-            else:
+            response_text = parsed.get("response", "").strip()
 
-                log_gemini("RESULT: FAILURE")
-                return False, err_str
+            if not response_text or "[EMMU_IDLE]" in response_text:
+                log_gemini("RESULT: Gemini returned idle response.")
+                return False, "Gemini idle"
+
+            log_gemini("RESULT: SUCCESS")
+            log_gemini(f"RESPONSE: {response_text[:300]}")
+            return True, response_text
 
         except asyncio.TimeoutError:
-
-            log_gemini("TIMEOUT: Gemini execution exceeded 100s.")
+            log_gemini("TIMEOUT: Gemini execution exceeded 120s.")
             return False, "Timeout"
 
         except Exception:
-
             err = traceback.format_exc()
             log_gemini("EXCEPTION OCCURRED:\n" + err)
             return False, err
@@ -235,23 +239,13 @@ class GeminiBridge:
 
     @classmethod
     async def run_swarm(cls, tasks: dict) -> dict:
-
         log_gemini(f"SWARM START: {len(tasks)} tasks")
-
         async def _run_single(tid, prompt):
-
             log_gemini(f"SWARM TASK START: {tid}")
-
             success, result = await cls.run(prompt)
-
             log_gemini(f"SWARM TASK END: {tid} success={success}")
-
             return tid, result if success else f"Error: {result}"
-
         jobs = [asyncio.create_task(_run_single(tid, p)) for tid, p in tasks.items()]
-
         results = await asyncio.gather(*jobs)
-
         log_gemini("SWARM COMPLETE")
-
         return {tid: res for tid, res in results}
