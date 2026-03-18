@@ -170,6 +170,7 @@ class GeminiBridge:
             cmd = [
                 "/usr/bin/gemini-cli",
                 "--yolo",
+                "--model", "gemini-2.5-flash",  # you could comment this if you have payed account aka mony 💸
                 "--allowed-mcp-server-names", "emmu-core",
                 "--output-format", "json",
                 full_prompt,
@@ -185,7 +186,8 @@ class GeminiBridge:
                 stderr=asyncio.subprocess.PIPE,
             )
 
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+            # stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
+            stdout, stderr = await proc.communicate()
 
             out_str = stdout.decode(errors="ignore")
             err_str = stderr.decode(errors="ignore")

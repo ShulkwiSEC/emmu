@@ -41,6 +41,81 @@ The table below previews emmu’s key demonstrations. Click the videos to play t
 
 ---
 
+# Emmu for CTF Challenges
+
+Emmu autonomously solves CTF challenges across multiple categories. Expand a category to see Emmu in action.
+
+---
+
+<details>
+<summary><strong>🔐 Crypto</strong> &nbsp;—&nbsp; <em>1 challenge</em></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" width="460">
+<video src="https://github.com/user-attachments/assets/edcb3bb6-122e-4f82-9512-20b71bc33af9" controls width="440" height="250" style="border-radius:10px;object-fit:cover;"></video>
+</td>
+<td valign="top" width="360">
+
+### 🔓 Broken Cipher
+**Difficulty:** `Medium`&nbsp; **Category:** `Crypto`
+
+Emmu decodes a multi-layered cipher challenge involving base64 and ROT13 transformations, deriving the flag step by step without guessing.
+
+**Techniques used:**
+- Base64 decoding
+- ROT13 cipher identification
+- Multi-step flag reconstruction
+
+</td>
+</tr>
+</table>
+
+</details>
+
+---
+
+<details>
+<summary><strong>💥 Pwn</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<br>
+<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
+</details>
+
+---
+
+<details>
+<summary><strong>🕵️ OSINT</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<br>
+<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
+</details>
+
+---
+
+<details>
+<summary><strong>🔁 Reverse Engineering</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<br>
+<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
+</details>
+
+---
+
+<details>
+<summary><strong>🌐 Web</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<br>
+<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
+</details>
+
+---
+
+<details>
+<summary><strong>🔬 Forensics</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<br>
+<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
+</details>
+
+---
+
 ## 🛠️ Quick Start
 
 ### 1. Installation
