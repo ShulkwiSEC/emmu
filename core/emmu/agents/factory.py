@@ -1,4 +1,6 @@
 from typing import List, Optional
+import re
+import asyncio
 
 from core.emmu.agents.specialists import SpecialistRegistry
 from openai import AsyncOpenAI
@@ -6,6 +8,62 @@ from openai import AsyncOpenAI
 from cai.sdk.agents import Agent, OpenAIChatCompletionsModel
 from cai.tools.reconnaissance.generic_linux_command import generic_linux_command
 from core.core.config import Config
+
+
+class ThinkStrippingCompletions:
+    def __init__(self, real_completions):
+        self._real = real_completions
+
+    async def create(self, *args, **kwargs):
+        # Forward the call to the real completions object
+        response = await self._real.create(*args, **kwargs)
+        
+        # If it's a streaming response, we don't strip here (it's handled in the model's stream loop)
+        if kwargs.get("stream"):
+            return response
+            
+        # For non-streaming, strip <think> blocks
+        if hasattr(response, "choices"):
+            for choice in response.choices:
+                if choice.message and choice.message.content:
+                    choice.message.content = re.sub(
+                        r"<think>.*?</think>", 
+                        "", 
+                        choice.message.content, 
+                        flags=re.DOTALL
+                    ).strip()
+                    if not choice.message.content:
+                        choice.message.content = None
+        return response
+
+
+class ThinkStrippingChat:
+    def __init__(self, real_chat):
+        self.completions = ThinkStrippingCompletions(real_chat.completions)
+
+
+class ThinkStrippingClient(AsyncOpenAI):
+    """
+    A subclass of AsyncOpenAI that automatically strips <think>...</think> blocks
+    from non-streaming responses. This is specifically for DeepSeek R1 models
+    that output reasoning in the main content.
+    """
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.chat = ThinkStrippingChat(self.chat)
+
+    async def _strip_think(self, response):
+        """Helper for manual stripping in tests."""
+        if hasattr(response, "choices"):
+            for choice in response.choices:
+                if choice.message and choice.message.content:
+                    choice.message.content = re.sub(
+                        r"<think>.*?</think>", 
+                        "", 
+                        choice.message.content, 
+                        flags=re.DOTALL
+                    ).strip()
+        return response
 
 
 class AgentFactory:
@@ -17,6 +75,7 @@ class AgentFactory:
         base_url: Optional[str],
         instructions: str,
         mcp_servers: List = None,
+        use_think_stripping: bool = False,
     ) -> Agent:
         """Base method to create a CAI agent with specific provider config"""
         # Moved imports inside to fix circular dependency
@@ -33,11 +92,13 @@ class AgentFactory:
         # Ensure we have a valid base URL to prevent global env contamination
         actual_base_url = base_url if base_url else "https://api.openai.com/v1"
 
-        client = AsyncOpenAI(
+        client_cls = ThinkStrippingClient if use_think_stripping else AsyncOpenAI
+        
+        client = client_cls(
             api_key=api_key or "no-key",
             base_url=actual_base_url,
             max_retries=0,
-            timeout=200.0,
+            timeout=300.0,
         )
         llm_model = OpenAIChatCompletionsModel(model=model, openai_client=client)
 
@@ -208,10 +269,11 @@ class AgentFactory:
                 cls.create_agent(
                     "lmstudio-agent",
                     lmstudio_model,
-                    "lm-studio",
+                    "Dummy-api-key-wohMONJ97BltLoejgiR-to-resolve-looping-issue",
                     lmstudio_url,
                     instructions,
                     mcp_servers,
+                    use_think_stripping=True,
                 )
             )
         # 5. OpenAI Agent (New)

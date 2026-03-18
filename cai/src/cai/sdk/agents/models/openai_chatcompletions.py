@@ -101,6 +101,23 @@ from cai.util import (
 )
 
 
+def _strip_think_blocks(response):
+    """Strip <think>...</think> blocks from DeepSeek R1 / reasoning model responses."""
+    if not response or not hasattr(response, "choices"):
+        return response
+    for choice in response.choices:
+        if choice.message and choice.message.content:
+            choice.message.content = re.sub(
+                r"<think>.*?</think>",
+                "",
+                choice.message.content,
+                flags=re.DOTALL
+            ).strip()
+            # If content is now empty after stripping, set to None to avoid empty content issues
+            if not choice.message.content:
+                choice.message.content = None
+    return response
+
 class InputTokensDetails(BaseModel):
     prompt_tokens: int
     """The number of prompt tokens."""
@@ -1457,93 +1474,66 @@ class OpenAIChatCompletionsModel(Model):
                         if not delta:
                             continue
 
-                        # Handle Claude reasoning content first (before regular content)
+                        # Handle reasoning content from various sources
                         reasoning_content = None
 
-                        # Check for Claude reasoning in different possible formats
-                        if (
-                            hasattr(delta, "reasoning_content")
-                            and delta.reasoning_content is not None
-                        ):
+                        # 1. Check for standard reasoning_content field (DeepSeek R1 / Reasoning models)
+                        if hasattr(delta, "reasoning_content") and delta.reasoning_content:
                             reasoning_content = delta.reasoning_content
-                        elif (
-                            isinstance(delta, dict)
-                            and "reasoning_content" in delta
-                            and delta["reasoning_content"] is not None
-                        ):
+                        elif isinstance(delta, dict) and delta.get("reasoning_content"):
                             reasoning_content = delta["reasoning_content"]
-
-                        # Also check for thinking_blocks structure (Claude 4 format)
-                        thinking_blocks = None
-                        if hasattr(delta, "thinking_blocks") and delta.thinking_blocks is not None:
-                            thinking_blocks = delta.thinking_blocks
-                        elif (
-                            isinstance(delta, dict)
-                            and "thinking_blocks" in delta
-                            and delta["thinking_blocks"] is not None
-                        ):
-                            thinking_blocks = delta["thinking_blocks"]
-
-                        # Extract reasoning content from thinking blocks if available
-                        if thinking_blocks and not reasoning_content:
-                            for block in thinking_blocks:
+                        
+                        # 2. Check for Claude-style thinking blocks
+                        elif hasattr(delta, "thinking_blocks") and delta.thinking_blocks:
+                            for block in delta.thinking_blocks:
                                 if isinstance(block, dict) and block.get("type") == "thinking":
                                     reasoning_content = block.get("thinking", "")
                                     break
-                                elif (
-                                    isinstance(block, dict)
-                                    and block.get("type") == "text"
-                                    and "thinking" in str(block)
-                                ):
-                                    # Sometimes thinking content comes as text blocks
-                                    reasoning_content = block.get("text", "")
-                                    break
-
-                        # Check for direct thinking field (some Claude models)
-                        if not reasoning_content:
-                            if hasattr(delta, "thinking") and delta.thinking is not None:
-                                reasoning_content = delta.thinking
-                            elif (
-                                isinstance(delta, dict)
-                                and "thinking" in delta
-                                and delta["thinking"] is not None
-                            ):
-                                reasoning_content = delta["thinking"]
+                        
+                        # 3. Check for inline <think> tags in regular content (DeepSeek R1 fallback)
+                        # If content starts with <think>, we treat it as reasoning until </think>
+                        elif content and ("<think>" in content or hasattr(state, "in_think_block") and state.in_think_block):
+                            if not hasattr(state, "in_think_block"):
+                                state.in_think_block = False
+                            
+                            if "<think>" in content:
+                                state.in_think_block = True
+                                # If there's content after <think>, extract it
+                                parts = content.split("<think>", 1)
+                                if len(parts) > 1:
+                                    # Anything before <think> is real content
+                                    real_prefix = parts[0]
+                                    if real_prefix:
+                                        # Handle real prefix as normal content
+                                        pass # will be handled by regular content logic
+                                    
+                                    # Anything after <think> is reasoning
+                                    reasoning_content = parts[1]
+                                    if "</think>" in reasoning_content:
+                                        r_parts = reasoning_content.split("</think>", 1)
+                                        reasoning_content = r_parts[0]
+                                        content = r_parts[1] # Content after </think> is real
+                                        state.in_think_block = False
+                                    else:
+                                        content = "" # All remaining is reasoning
+                            elif state.in_think_block:
+                                if "</think>" in content:
+                                    parts = content.split("</think>", 1)
+                                    reasoning_content = parts[0]
+                                    content = parts[1]
+                                    state.in_think_block = False
+                                else:
+                                    reasoning_content = content
+                                    content = ""
 
                         # Update thinking display if we have reasoning content
                         if reasoning_content:
                             if thinking_context:
-                                # Streaming mode: Update the rich thinking display
                                 from cai.util import update_claude_thinking_content
-
                                 update_claude_thinking_content(thinking_context, reasoning_content)
                             else:
-                                # Non-streaming mode: Use simple text output
-                                from cai.util import (
-                                    detect_claude_thinking_in_stream,
-                                    print_claude_reasoning_simple,
-                                )
-
-                                # Check if model supports reasoning (Claude or DeepSeek)
-                                model_str_lower = str(self.model).lower()
-                                if (
-                                    detect_claude_thinking_in_stream(str(self.model))
-                                    or "deepseek" in model_str_lower
-                                ):
-                                    print_claude_reasoning_simple(
-                                        reasoning_content, self.agent_name, str(self.model)
-                                    )
-
-                        # Handle text
-                        content = None
-                        if hasattr(delta, "content") and delta.content is not None:
-                            content = delta.content
-                        elif (
-                            isinstance(delta, dict)
-                            and "content" in delta
-                            and delta["content"] is not None
-                        ):
-                            content = delta["content"]
+                                # Fallback display for reasoning
+                                print(color(f"  [Reasoning] {reasoning_content}", fg=242), end="", flush=True)
 
                         if content:
                             # IMPORTANT: If we have content and thinking_context is active,
@@ -3339,76 +3329,22 @@ class OpenAIChatCompletionsModel(Model):
             else:
                 raise e
 
-    async def _fetch_response_litellm_openai(
-        self,
-        kwargs: dict,
-        model_settings: ModelSettings,
-        tool_choice: ChatCompletionToolChoiceOptionParam | NotGiven,
-        stream: bool,
-        parallel_tool_calls: bool,
-    ) -> ChatCompletion | tuple[Response, AsyncStream[ChatCompletionChunk]]:
-        """
-        Handle standard LiteLLM API calls for OpenAI and compatible models.
-        If a ContextWindowExceededError occurs due to a tool_call id being
-        too long, truncate all tool_call ids in the messages to 40 characters
-        and retry once silently.
-        """
-        try:
-            if stream:
-                # Standard LiteLLM handling for streaming
-                ret = await litellm.acompletion(**kwargs)
-                stream_obj = await litellm.acompletion(**kwargs)
 
-                response = Response(
-                    id=FAKE_RESPONSES_ID,
-                    created_at=time.time(),
-                    model=self.model,
-                    object="response",
-                    output=[],
-                    tool_choice="auto"
-                    if tool_choice is None or tool_choice == NOT_GIVEN
-                    else cast(Literal["auto", "required", "none"], tool_choice),
-                    top_p=model_settings.top_p,
-                    temperature=model_settings.temperature,
-                    tools=[],
-                    parallel_tool_calls=parallel_tool_calls or False,
-                )
-                return response, stream_obj
-            else:
-                # Standard OpenAI handling for non-streaming
-                ret = await litellm.acompletion(**kwargs)
-                return ret
-        except Exception as e:
-            error_msg = str(e)
-            # Handle both OpenAI and Anthropic error messages for tool_call_id
-            if (
-                "string too long" in error_msg
-                or "Invalid 'messages" in error_msg
-                and "tool_call_id" in error_msg
-                and "maximum length" in error_msg
-            ):
-                # Truncate all tool_call ids in all messages to 40 characters
-                messages = kwargs.get("messages", [])
-                for msg in messages:
-                    # Truncate tool_call_id in the message itself if present
-                    if (
-                        "tool_call_id" in msg
-                        and isinstance(msg["tool_call_id"], str)
-                        and len(msg["tool_call_id"]) > 40
-                    ):
-                        msg["tool_call_id"] = msg["tool_call_id"][:40]
-                    # Truncate tool_call ids in tool_calls if present
-                    if "tool_calls" in msg and isinstance(msg["tool_calls"], list):
-                        for tool_call in msg["tool_calls"]:
-                            if (
-                                isinstance(tool_call, dict)
-                                and "id" in tool_call
-                                and isinstance(tool_call["id"], str)
-                                and len(tool_call["id"]) > 40
-                            ):
-                                tool_call["id"] = tool_call["id"][:40]
-                kwargs["messages"] = messages
-                # Retry once, silently
+    async def _fetch_response_litellm_openai(
+            self,
+            kwargs: dict,
+            model_settings: ModelSettings,
+            tool_choice: ChatCompletionToolChoiceOptionParam | NotGiven,
+            stream: bool,
+            parallel_tool_calls: bool,
+        ) -> ChatCompletion | tuple[Response, AsyncStream[ChatCompletionChunk]]:
+            """
+            Handle standard LiteLLM API calls for OpenAI and compatible models.
+            If a ContextWindowExceededError occurs due to a tool_call id being
+            too long, truncate all tool_call ids in the messages to 40 characters
+            and retry once silently.
+            """
+            try:
                 if stream:
                     ret = await litellm.acompletion(**kwargs)
                     stream_obj = await litellm.acompletion(**kwargs)
@@ -3429,93 +3365,124 @@ class OpenAIChatCompletionsModel(Model):
                     return response, stream_obj
                 else:
                     ret = await litellm.acompletion(**kwargs)
-                    return ret
-            else:
-                raise
+                    return _strip_think_blocks(ret)
+
+            except Exception as e:
+                error_msg = str(e)
+                if (
+                    "string too long" in error_msg
+                    or "Invalid 'messages" in error_msg
+                    and "tool_call_id" in error_msg
+                    and "maximum length" in error_msg
+                ):
+                    messages = kwargs.get("messages", [])
+                    for msg in messages:
+                        if (
+                            "tool_call_id" in msg
+                            and isinstance(msg["tool_call_id"], str)
+                            and len(msg["tool_call_id"]) > 40
+                        ):
+                            msg["tool_call_id"] = msg["tool_call_id"][:40]
+                        if "tool_calls" in msg and isinstance(msg["tool_calls"], list):
+                            for tool_call in msg["tool_calls"]:
+                                if (
+                                    isinstance(tool_call, dict)
+                                    and "id" in tool_call
+                                    and isinstance(tool_call["id"], str)
+                                    and len(tool_call["id"]) > 40
+                                ):
+                                    tool_call["id"] = tool_call["id"][:40]
+                    kwargs["messages"] = messages
+
+                    if stream:
+                        ret = await litellm.acompletion(**kwargs)
+                        stream_obj = await litellm.acompletion(**kwargs)
+                        response = Response(
+                            id=FAKE_RESPONSES_ID,
+                            created_at=time.time(),
+                            model=self.model,
+                            object="response",
+                            output=[],
+                            tool_choice="auto"
+                            if tool_choice is None or tool_choice == NOT_GIVEN
+                            else cast(Literal["auto", "required", "none"], tool_choice),
+                            top_p=model_settings.top_p,
+                            temperature=model_settings.temperature,
+                            tools=[],
+                            parallel_tool_calls=parallel_tool_calls or False,
+                        )
+                        return response, stream_obj
+                    else:
+                        ret = await litellm.acompletion(**kwargs)
+                        return _strip_think_blocks(ret)
+                else:
+                    raise
 
     async def _fetch_response_litellm_ollama(
-        self,
-        kwargs: dict,
-        model_settings: ModelSettings,
-        tool_choice: ChatCompletionToolChoiceOptionParam | NotGiven,
-        stream: bool,
-        parallel_tool_calls: bool,
-    ) -> ChatCompletion | tuple[Response, AsyncStream[ChatCompletionChunk]]:
-        """
-        Fetches a response from an Ollama or Qwen model using LiteLLM, ensuring
-        that the 'format' parameter is not set to a JSON string, which can cause
-        issues with the Ollama API.
+            self,
+            kwargs: dict,
+            model_settings: ModelSettings,
+            tool_choice: ChatCompletionToolChoiceOptionParam | NotGiven,
+            stream: bool,
+            parallel_tool_calls: bool,
+        ) -> ChatCompletion | tuple[Response, AsyncStream[ChatCompletionChunk]]:
+            """
+            Fetches a response from an Ollama or Qwen model using LiteLLM, ensuring
+            that the 'format' parameter is not set to a JSON string, which can cause
+            issues with the Ollama API.
+            """
+            ollama_supported_params = {
+                "model": kwargs.get("model", ""),
+                "messages": kwargs.get("messages", []),
+                "stream": kwargs.get("stream", False),
+            }
 
-        Args:
-            kwargs (dict): Parameters for the completion request.
-            model_settings (ModelSettings): Model configuration.
-            tool_choice (ChatCompletionToolChoiceOptionParam | NotGiven): Tool choice.
-            stream (bool): Whether to stream the response.
-            parallel_tool_calls (bool): Whether to allow parallel tool calls.
+            for param in ["temperature", "top_p", "max_tokens"]:
+                if param in kwargs and kwargs[param] is not NOT_GIVEN:
+                    ollama_supported_params[param] = kwargs[param]
 
-        Returns:
-            ChatCompletion or tuple[Response, AsyncStream[ChatCompletionChunk]]:
-                The completion response or a tuple for streaming.
-        """
-        # Extract only supported parameters for Ollama
-        ollama_supported_params = {
-            "model": kwargs.get("model", ""),
-            "messages": kwargs.get("messages", []),
-            "stream": kwargs.get("stream", False),
-        }
+            if "extra_headers" in kwargs:
+                ollama_supported_params["extra_headers"] = kwargs["extra_headers"]
 
-        # Add optional parameters if they exist and are not NOT_GIVEN
-        for param in ["temperature", "top_p", "max_tokens"]:
-            if param in kwargs and kwargs[param] is not NOT_GIVEN:
-                ollama_supported_params[param] = kwargs[param]
+            if "tools" in kwargs and kwargs.get("tools") and kwargs.get("tools") is not NOT_GIVEN:
+                ollama_supported_params["tools"] = kwargs.get("tools")
 
-        # Add extra headers if available
-        if "extra_headers" in kwargs:
-            ollama_supported_params["extra_headers"] = kwargs["extra_headers"]
+            ollama_kwargs = {
+                k: v
+                for k, v in ollama_supported_params.items()
+                if v is not None and k not in ["response_format", "store"]
+            }
 
-        # Add tools for compatibility with Qwen
-        if "tools" in kwargs and kwargs.get("tools") and kwargs.get("tools") is not NOT_GIVEN:
-            ollama_supported_params["tools"] = kwargs.get("tools")
+            model_str = str(self.model).lower()
+            is_qwen = "qwen" in model_str
+            api_base = get_ollama_api_base()
 
-        # Remove None values and filter out unsupported parameters
-        ollama_kwargs = {
-            k: v
-            for k, v in ollama_supported_params.items()
-            if v is not None and k not in ["response_format", "store"]
-        }
-
-        # Check if this is a Qwen model
-        model_str = str(self.model).lower()
-        is_qwen = "qwen" in model_str
-        api_base = get_ollama_api_base()
-
-        if stream:
-            response = Response(
-                id=FAKE_RESPONSES_ID,
-                created_at=time.time(),
-                model=self.model,
-                object="response",
-                output=[],
-                tool_choice="auto"
-                if tool_choice is None or tool_choice == NOT_GIVEN
-                else cast(Literal["auto", "required", "none"], tool_choice),
-                top_p=model_settings.top_p,
-                temperature=model_settings.temperature,
-                tools=[],
-                parallel_tool_calls=parallel_tool_calls or False,
-            )
-            # Get streaming response
-            stream_obj = await litellm.acompletion(
-                **ollama_kwargs, api_base=api_base, custom_llm_provider="openai"
-            )
-            return response, stream_obj
-        else:
-            # Get completion response
-            return await litellm.acompletion(
-                **ollama_kwargs,
-                api_base=api_base,
-                custom_llm_provider="openai",
-            )
+            if stream:
+                response = Response(
+                    id=FAKE_RESPONSES_ID,
+                    created_at=time.time(),
+                    model=self.model,
+                    object="response",
+                    output=[],
+                    tool_choice="auto"
+                    if tool_choice is None or tool_choice == NOT_GIVEN
+                    else cast(Literal["auto", "required", "none"], tool_choice),
+                    top_p=model_settings.top_p,
+                    temperature=model_settings.temperature,
+                    tools=[],
+                    parallel_tool_calls=parallel_tool_calls or False,
+                )
+                stream_obj = await litellm.acompletion(
+                    **ollama_kwargs, api_base=api_base, custom_llm_provider="openai"
+                )
+                return response, stream_obj
+            else:
+                ret = await litellm.acompletion(
+                    **ollama_kwargs,
+                    api_base=api_base,
+                    custom_llm_provider="openai",
+                )
+                return _strip_think_blocks(ret)
 
     def _get_model_max_tokens(self, model_name: str) -> int:
         """Get the maximum input tokens for a model from pricing.json or default."""

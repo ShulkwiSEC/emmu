@@ -151,6 +151,11 @@ Once running, the dashboard will be available at:
 http://localhost:5000
 ```
 
+
+Tip: in Windows WSL to Keep (emmu) alive when Windows locks
+```bash
+reg add "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\LxssManager" /v "AutoStartService" /t REG_DWORD /d 1 /f
+```
 This interface allows you to manage missions, monitor agent activity, and review generated findings.
 
 ---
