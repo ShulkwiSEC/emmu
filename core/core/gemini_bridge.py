@@ -184,6 +184,7 @@ class GeminiBridge:
                 env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.DEVNULL,
             )
 
             # stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)

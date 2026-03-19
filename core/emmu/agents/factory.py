@@ -177,6 +177,43 @@ class AgentFactory:
             mcp_servers=mcp_servers or [],
             model=llm_model, # Use the determined llm_model
         )
+    
+    @classmethod
+    def create_cyber_agent(cls, agent_type: str, mcp_servers: List = None) -> Agent:
+        """Create specialized agents based on type"""
+        instructions = Config.CAI_INSTRUCTIONS
+        model, api_key, base_url = Config.get_primary_config()
+
+        if agent_type == "recon":
+            name = "emmu-recon"
+            instructions += "\nFocus on target discovery, subdomain enumeration, and service fingerprinting."
+        elif agent_type == "exploit":
+            name = "emmu-exploit"
+            instructions += "\nFocus on vulnerability validation, payload generation, and exploit development."
+        else:
+            name = "emmu-standard"
+
+        return cls.create_agent(
+            name, model, api_key, base_url, instructions, mcp_servers
+        )
+    
+    @classmethod
+    def create_specialist(cls, key: str, mcp_servers: List = None) -> Optional[Agent]:
+        """Dynamically create a specialist agent from the registry"""
+        description = SpecialistRegistry.get_specialist(key)
+        if not description:
+            return None
+
+        instructions = f"{Config.CAI_INSTRUCTIONS}\n\nSPECIALIST FOCUS: {description}"
+        model, api_key, base_url = Config.get_primary_config()
+        return cls.create_agent(
+            name=f"emmu-{key}",
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+            instructions=instructions,
+            mcp_servers=mcp_servers,
+        )
 
     @classmethod
     def create_fallback_agents(cls, mcp_servers: List = None) -> List[Agent]:
