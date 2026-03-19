@@ -103,19 +103,43 @@ from cai.util import (
 
 def _strip_think_blocks(response):
     """Strip <think>...</think> blocks from DeepSeek R1 / reasoning model responses."""
-    if not response or not hasattr(response, "choices"):
+    if not response:
         return response
-    for choice in response.choices:
-        if choice.message and choice.message.content:
-            choice.message.content = re.sub(
-                r"<think>.*?</think>",
-                "",
-                choice.message.content,
-                flags=re.DOTALL
-            ).strip()
-            # If content is now empty after stripping, set to None to avoid empty content issues
-            if not choice.message.content:
-                choice.message.content = None
+    
+    # Handle full Response/ChatCompletion objects
+    if hasattr(response, "choices"):
+        for choice in response.choices:
+            if hasattr(choice, "message") and choice.message and choice.message.content:
+                choice.message.content = re.sub(
+                    r"<think>.*?</think>",
+                    "",
+                    choice.message.content,
+                    flags=re.DOTALL
+                ).strip()
+                # If content is now empty after stripping, set to None to avoid empty content issues
+                if not choice.message.content:
+                    choice.message.content = None
+            elif isinstance(choice, dict) and choice.get("message") and choice["message"].get("content"):
+                choice["message"]["content"] = re.sub(
+                    r"<think>.*?</think>",
+                    "",
+                    choice["message"]["content"],
+                    flags=re.DOTALL
+                ).strip()
+                if not choice["message"]["content"]:
+                    choice["message"]["content"] = None
+    
+    # Handle Stream chunks (ChatCompletionChunk)
+    if hasattr(response, "choices") and response.choices:
+        for choice in response.choices:
+            if hasattr(choice, "delta") and choice.delta and hasattr(choice.delta, "content") and choice.delta.content:
+                choice.delta.content = re.sub(
+                    r"<think>.*?</think>",
+                    "",
+                    choice.delta.content,
+                    flags=re.DOTALL
+                ).strip()
+    
     return response
 
 class InputTokensDetails(BaseModel):
@@ -698,15 +722,35 @@ class OpenAIChatCompletionsModel(Model):
             context_usage = estimated_input_tokens / max_tokens if max_tokens > 0 else 0.0
             os.environ['CAI_CONTEXT_USAGE'] = str(context_usage)
 
-            # Check if auto-compaction is needed
-            input, system_instructions, compacted = await self._auto_compact_if_needed(estimated_input_tokens, input, system_instructions)
+            # Check if auto-compaction is needed (now includes tools and system instructions in estimation)
+            input, system_instructions, compacted = await self._auto_compact_if_needed(input, system_instructions, tools=tools)
             
             # If compaction occurred, recalculate tokens with new input
             if compacted:
+                # CRITICAL: Since _auto_compact_if_needed cleared self.message_history, 
+                # we MUST recreate the messages list so the oversized history is actually gone
+                # from the prompt sent to the LLM.
                 converted_messages = self._converter.items_to_messages(input, model_instance=self)
                 if system_instructions:
-                    converted_messages.insert(0, {"role": "system", "content": system_instructions})
+                    # Check if we already have a system message
+                    has_system = any(msg.get("role") == "system" for msg in converted_messages)
+                    if not has_system:
+                        converted_messages.insert(
+                            0,
+                            {
+                                "content": system_instructions,
+                                "role": "system",
+                            },
+                        )
                 estimated_input_tokens, _ = count_tokens_with_tiktoken(converted_messages)
+                # Update context usage after compaction
+                max_tokens = self._get_model_max_tokens(str(self.model))
+                context_usage = estimated_input_tokens / max_tokens if max_tokens > 0 else 0.0
+                os.environ['CAI_CONTEXT_USAGE'] = str(context_usage)
+                
+                # Update tracing data
+                if tracing.include_data():
+                    span_generation.span_data.input = converted_messages
 
             # Pre-check price limit using estimated input tokens and a conservative estimate for output
             # This prevents starting a request that would immediately exceed the price limit
@@ -1491,40 +1535,40 @@ class OpenAIChatCompletionsModel(Model):
                                     break
                         
                         # 3. Check for inline <think> tags in regular content (DeepSeek R1 fallback)
-                        # If content starts with <think>, we treat it as reasoning until </think>
-                        elif content and ("<think>" in content or hasattr(state, "in_think_block") and state.in_think_block):
+                        # CRITICAL: We MUST strip these from 'content' to prevent the agent loop.
+                        # The agent loop happens because the agent sees "<think>..." as assistant content.
+                        if content:
                             if not hasattr(state, "in_think_block"):
                                 state.in_think_block = False
                             
-                            if "<think>" in content:
-                                state.in_think_block = True
-                                # If there's content after <think>, extract it
-                                parts = content.split("<think>", 1)
-                                if len(parts) > 1:
-                                    # Anything before <think> is real content
-                                    real_prefix = parts[0]
-                                    if real_prefix:
-                                        # Handle real prefix as normal content
-                                        pass # will be handled by regular content logic
-                                    
-                                    # Anything after <think> is reasoning
-                                    reasoning_content = parts[1]
-                                    if "</think>" in reasoning_content:
-                                        r_parts = reasoning_content.split("</think>", 1)
-                                        reasoning_content = r_parts[0]
-                                        content = r_parts[1] # Content after </think> is real
-                                        state.in_think_block = False
-                                    else:
-                                        content = "" # All remaining is reasoning
-                            elif state.in_think_block:
+                            # If we are currently inside a think block, extract content as reasoning
+                            if state.in_think_block:
                                 if "</think>" in content:
                                     parts = content.split("</think>", 1)
-                                    reasoning_content = parts[0]
-                                    content = parts[1]
+                                    reasoning_content = (reasoning_content or "") + parts[0]
+                                    content = parts[1] # Actual content is AFTER </think>
                                     state.in_think_block = False
                                 else:
-                                    reasoning_content = content
-                                    content = ""
+                                    reasoning_content = (reasoning_content or "") + content
+                                    content = "" # Entire chunk was reasoning
+                            
+                            # Check if a new think block starts in this chunk
+                            if "<think>" in content:
+                                parts = content.split("<think>", 1)
+                                # Content before <think> is REAL content
+                                real_content_before = parts[0]
+                                # Content after <think> is REASONING
+                                rest = parts[1]
+                                
+                                if "</think>" in rest:
+                                    r_parts = rest.split("</think>", 1)
+                                    reasoning_content = (reasoning_content or "") + r_parts[0]
+                                    content = real_content_before + r_parts[1]
+                                    state.in_think_block = False
+                                else:
+                                    reasoning_content = (reasoning_content or "") + rest
+                                    content = real_content_before
+                                    state.in_think_block = True
 
                         # Update thinking display if we have reasoning content
                         if reasoning_content:
@@ -1535,7 +1579,7 @@ class OpenAIChatCompletionsModel(Model):
                                 # Fallback display for reasoning
                                 print(color(f"  [Reasoning] {reasoning_content}", fg=242), end="", flush=True)
 
-                        if content:
+                        if content and content.strip():
                             # IMPORTANT: If we have content and thinking_context is active,
                             # it means thinking is complete and normal content is starting
                             # Close the thinking display automatically
@@ -2684,8 +2728,96 @@ class OpenAIChatCompletionsModel(Model):
             logger.debug(f"Using agent model: {agent_model} instead of {self.model}")
 
         # Prepare kwargs for the API call
+        model_name = agent_model if agent_model else self.model
+        max_tokens = self._get_model_max_tokens(str(model_name))
+        # --- Dynamic Model Guard for Local Models (LM Studio/Ollama) ---
+        # Only apply if we have tools or huge system prompt, and it's a local model with limited context
+        is_local = any(p in str(model_name).lower() for p in ["lm_studio", "ollama", "localhost", "127.0.0.1", "local-model"])
+        if is_local and max_tokens <= 16384:
+            # 1. Calculate REAL tool size with a safety multiplier (local tokenizers are less efficient than cl100k)
+            tool_tokens = 0
+            if converted_tools:
+                try:
+                    tool_json = json.dumps(converted_tools)
+                    tool_tokens, _ = count_tokens_with_tiktoken(tool_json)
+                    # Safety factor for different tokenizers
+                    tool_tokens = int(tool_tokens * 1.3)
+                except Exception:
+                    tool_tokens = int(len(str(converted_tools)) / 3) # More aggressive fallback
+            
+            # 2. Hard Pruning of tool descriptions if they are HUGE
+            if tool_tokens > (max_tokens * 0.7):
+                logger.warning(f"⚠️ Tools taking {tool_tokens:,}/{max_tokens:,} tokens. Pruning descriptions to save space.")
+                for tool_item in converted_tools:
+                    if "function" in tool_item and "description" in tool_item["function"]:
+                        desc = tool_item["function"]["description"]
+                        if len(desc) > 300:
+                            tool_item["function"]["description"] = desc[:250] + "... [Pruned]"
+                # Recalculate
+                tool_json = json.dumps(converted_tools)
+                tool_tokens, _ = count_tokens_with_tiktoken(tool_json)
+                tool_tokens = int(tool_tokens * 1.2) # lower buffer after pruning
+
+            # 3. Dynamic budget allocation
+            # reserve at least 20% for the response
+            safety_buffer = int(max_tokens * 0.2)
+            available_for_fixed = max_tokens - tool_tokens - safety_buffer
+            
+            # If we're practically out of space, floor it to 10% to ensure basic prompt fits
+            if available_for_fixed < (max_tokens * 0.1):
+                available_for_fixed = int(max_tokens * 0.1)
+                logger.warning(f"⚠️ EXTREME CONTEXT PRESSURE: Using minimum budget for instructions ({available_for_fixed} tokens).")
+
+            # Limits (proportional)
+            sys_limit = int(available_for_fixed * 0.6)
+            hist_limit = int(available_for_fixed * 0.3)
+            
+            if tool_tokens > (max_tokens * 0.3):
+                try:
+                    from rich.console import Console
+                    console = Console()
+                    console.print(f"[yellow]⚠️  Tool definitions taking {tool_tokens:,} tokens (est). Budget: Sys={sys_limit}, Hist={hist_limit}[/yellow]")
+                except:
+                    pass
+
+            # 4. Apply Truncation
+            # A. System
+            for msg in converted_messages:
+                if msg.get("role") == "system":
+                    content = str(msg.get("content", ""))
+                    tokens, _ = count_tokens_with_tiktoken(content)
+                    if tokens > sys_limit:
+                        char_limit = len(content) * (sys_limit / tokens) if tokens > 0 else len(content)
+                        msg["content"] = content[:int(char_limit*0.7)] + "\n... [TRUNCATED] ..." + content[-int(char_limit*0.2):]
+            
+            # B. History (prune oldest messages until they fit hist_limit)
+            while True:
+                # Get all non-system messages to check history size
+                # We exclude the VERY last message because it's the current input we just added
+                hist_msgs = [m for m in converted_messages if m.get("role") != "system"]
+                if len(hist_msgs) <= 1:
+                    break
+                
+                # Check tokens of history excluding the current query
+                current_hist_to_count = hist_msgs[:-1]
+                tokens, _ = count_tokens_with_tiktoken(current_hist_to_count)
+                
+                if tokens > hist_limit:
+                    # Remove the oldest history message
+                    found = False
+                    for i, m in enumerate(converted_messages):
+                        if m.get("role") != "system":
+                            converted_messages.pop(i)
+                            found = True
+                            break
+                    if not found:
+                        break
+                else:
+                    break
+        # --- End Model Guard ---
+
         kwargs = {
-            "model": agent_model if agent_model else self.model,
+            "model": model_name,
             "messages": converted_messages,
             "tools": converted_tools or NOT_GIVEN,
             "temperature": self._non_null_or_not_given(model_settings.temperature),
@@ -2706,29 +2838,25 @@ class OpenAIChatCompletionsModel(Model):
         client = self._get_client()
         if client:
             if hasattr(client, "api_key") and client.api_key and client.api_key not in ["sk-alias-1234567890", "no-key"]:
-                # Always inject the API key if provided, as LiteLLM respects this for all providers
                 kwargs["api_key"] = client.api_key
-                
-                # If we are explicitly setting an api_key, remove any leaked Authorization header
-                # from previous calls that might have polluted the global headers.
                 if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], dict):
                     kwargs["extra_headers"].pop("Authorization", None)
             
-            # Only inject api_base if it's explicitly set and not the default OpenAI URL
-            # This prevents breaking native providers like Gemini that don't need it
             if hasattr(client, "base_url") and client.base_url:
                 base_url_str = str(client.base_url)
                 if base_url_str and "api.openai.com" not in base_url_str:
                     kwargs["api_base"] = base_url_str
                     
-                    # FORCE custom_llm_provider to openai to ensure api_base is respected
-                    # ONLY for generic local endpoints (like LM Studio or vLLM).
-                    # DO NOT force it for known litellm providers (openrouter, groq, ollama)
-                    # because it breaks their native header/parameter formatting.
-                    model_for_check = str(kwargs.get("model", "")).lower()
-                    known_providers = ["openrouter/", "groq/", "ollama/", "gemini/"]
-                    if not any(model_for_check.startswith(p) for p in known_providers):
-                        kwargs["custom_llm_provider"] = "openai"
+                    # DYNAMIC PROVIDER DETECTION
+                    model_low = str(kwargs.get("model", "")).lower()
+                    if "lm_studio/" in model_low:
+                        kwargs["custom_llm_provider"] = "lm_studio"
+                    elif "ollama/" in model_low:
+                        kwargs["custom_llm_provider"] = "ollama"
+                    else:
+                        known_providers = ["openrouter/", "groq/", "gemini/"]
+                        if not any(model_low.startswith(p) for p in known_providers):
+                            kwargs["custom_llm_provider"] = "openai"
 
         # LOG final kwargs for debugging (especially helps with 401 issues)
         debug_level = os.getenv("DEBUG_LEVEL", os.getenv("DEBUG_LEVLE", "info")).lower()
@@ -2978,29 +3106,40 @@ class OpenAIChatCompletionsModel(Model):
                     return await self._fetch_response_litellm_openai(
                         kwargs, model_settings, tool_choice, stream, parallel_tool_calls
                     )
-            except litellm.exceptions.RateLimitError as e:
+            except (litellm.exceptions.RateLimitError, litellm.exceptions.ServiceUnavailableError) as e:
                 retry_count += 1
                 if retry_count >= max_retries:
                     print(f"\n⏳ Rate limit reached for {kwargs.get('model', 'model')}. Max retries ({max_retries}) exceeded. Bubbling up...")
                     raise e
                 
                 wait_time = 5 * retry_count
-                print(f"\n⏳ Rate limit reached for {kwargs.get('model', 'model')}. Retrying in {wait_time}s... (Attempt {retry_count}/{max_retries})")
-                import asyncio
+                print(f"\n⏳ Rate limit/Service error for {kwargs.get('model', 'model')}. Retrying in {wait_time}s... (Attempt {retry_count}/{max_retries})")
                 await asyncio.sleep(wait_time)
                 continue
             
-            except litellm.exceptions.AuthenticationError as e:
-                # 401 Unauthorized — API key is invalid or expired.
-                # Never retry auth failures — immediately raise so emmu falls back.
-                print(f"\n🔑 Authentication failed for {kwargs.get('model', 'model')}: {e}")
-                print("   → Check your API key in .env. Bubbling up for instant fallback...")
+            except (litellm.exceptions.AuthenticationError, litellm.exceptions.PermissionDeniedError) as e:
+                # Fatal errors - never retry
                 raise e
 
-            except litellm.exceptions.PermissionDeniedError as e:
-                # 403 Forbidden — similarly non-retryable.
-                print(f"\n🚫 Permission denied for {kwargs.get('model', 'model')}. Bubbling up for instant fallback...")
-                raise e
+            except Exception as e:
+                # Check for specific non-retryable errors or prevent tight loops
+                error_msg = str(e).lower()
+                
+                # Connection errors usually mean the server is down
+                if "connection refused" in error_msg or "failed to connect" in error_msg or "404" in error_msg:
+                    print(f"\n❌ Connection error for {kwargs.get('model', 'model')}: {e}")
+                    raise e
+                
+                retry_count += 1
+                if retry_count >= max_retries:
+                    print(f"\n❌ Error for {kwargs.get('model', 'model')} after {max_retries} attempts. Bubbling up...")
+                    raise e
+                
+                # Tight loop prevention: always sleep a bit before retrying a general exception
+                print(f"\n⚠️ Unexpected error for {kwargs.get('model', 'model')}. Detail: {str(e)}")
+                print(f"Retrying in 2s... ({retry_count}/{max_retries})")
+                await asyncio.sleep(2)
+                continue
 
 
             except litellm.exceptions.BadRequestError as e:
@@ -3280,47 +3419,58 @@ class OpenAIChatCompletionsModel(Model):
                     print("⚠️  There's a bug in the code trying to format strings as numbers")
                     print(f"Error: {str(e)}")
                     raise
-                # Check for context length errors in BadRequestError
+                # Check for context length errors in BadRequestError (pattern matching for all major providers)
+                error_str = str(e).lower()
                 if (
-                    "context_length_exceeded" in str(e) 
-                    or "prompt is too long" in str(e).lower()
-                    or "maximum context length" in str(e).lower()
-                    or "max_tokens" in str(e) and "exceeded" in str(e).lower()
-                    or "too many tokens" in str(e).lower()
-                    or "token limit" in str(e).lower()
+                    "context_length_exceeded" in error_str 
+                    or "prompt is too long" in error_str
+                    or "maximum context length" in error_str
+                    or "max_tokens" in error_str and "exceeded" in error_str
+                    or "too many tokens" in error_str
+                    or "token limit" in error_str
+                    or "n_ctx" in error_str # LM Studio / llama.cpp
+                    or "n_keep" in error_str # LM Studio / llama.cpp
                 ):
-                    print("\n📦 Context window exceeded - Message history too long")
+                    print("\n[red]📦 Context window exceeded - Prompt is too large for the model's context window.[/red]")
                     
                     # Try to extract token info from different error formats
-                    import re
-                    error_str = str(e)
-                    
-                    # Pattern 1: "X tokens > Y maximum" (Anthropic)
                     match1 = re.search(r'(\d+)\s*tokens?\s*>\s*(\d+)\s*maximum', error_str)
-                    # Pattern 2: "requested X tokens...maximum context length is Y" (OpenAI)
                     match2 = re.search(r'requested\s+(\d+)\s+tokens.*maximum.*?(\d+)', error_str)
-                    # Pattern 3: "This model's maximum context length is X tokens, however you requested Y"
                     match3 = re.search(r'maximum context length is\s+(\d+).*requested\s+(\d+)', error_str)
+                    match_lms = re.search(r'n_keep\s*\((\d+)\)\s*>=\s*n_ctx\s*\((\d+)\)', error_str)
                     
                     if match1:
-                        used_tokens = int(match1.group(1))
-                        max_tokens = int(match1.group(2))
+                        used_tokens, max_tokens = int(match1.group(1)), int(match1.group(2))
                         print(f"🎯 Actual: {used_tokens:,} / {max_tokens:,} tokens")
                     elif match2:
-                        used_tokens = int(match2.group(1))
-                        max_tokens = int(match2.group(2))
+                        used_tokens, max_tokens = int(match2.group(1)), int(match2.group(2))
                         print(f"🎯 Requested: {used_tokens:,} tokens (max: {max_tokens:,})")
                     elif match3:
-                        max_tokens = int(match3.group(1))
-                        used_tokens = int(match3.group(2))
+                        max_tokens, used_tokens = int(match3.group(1)), int(match3.group(2))
                         print(f"🎯 Requested: {used_tokens:,} tokens (max: {max_tokens:,})")
-                    elif 'estimated_input_tokens' in locals():
-                        print(f"📊 Estimated tokens: ~{estimated_input_tokens:,}")
-                        # Get model's max tokens
-                        model_max = self._get_model_max_tokens(str(self.model))
-                        print(f"🎯 Model limit: {model_max:,} tokens")
+                    elif match_lms:
+                        used_tokens, max_tokens = int(match_lms.group(1)), int(match_lms.group(2))
+                        print(f"🎯 LM Studio: {used_tokens:,} tokens (max: {max_tokens:,})")
                     
-                    print("\n💡 Quick fixes:")
+                    model_max = self._get_model_max_tokens(str(self.model))
+                    print(f"📊 Model Context limit: {model_max:,} tokens")
+
+                    # AUTOMATIC RECOVERY: Try to compact and retry if possible
+                    if not getattr(self, "_auto_recovery_attempted", False):
+                        self._auto_recovery_attempted = True
+                        print("\n[yellow]🔄 AUTOMATIC RECOVERY: Flashing memory and retrying with minimal context...[/yellow]")
+                        self.message_history.clear()
+                        # If we have a system instruction, keep it but try to truncate it harder
+                        if system_instructions:
+                            system_instructions = system_instructions[:2000] + "... [System Pruned]"
+                        
+                        # Re-run the entire fetch process with empty history
+                        return await self._fetch_response(
+                            system_instructions, input, model_settings, tools, 
+                            output_schema, handoffs, span, tracing, stream
+                        )
+                    
+                    print("\n💡 Manual fixes if recovery failed:")
                     print("  • /flush - Clear conversation history")
                     print("  • /compact - Manually compact context")
                     print("  • /model <larger-model> - Switch to model with more context")
@@ -3344,9 +3494,22 @@ class OpenAIChatCompletionsModel(Model):
             too long, truncate all tool_call ids in the messages to 40 characters
             and retry once silently.
             """
+            # Set standard parameters
+            kwargs["api_key"] = self._client.api_key
+            kwargs["api_base"] = str(self._client.base_url)
+            
+            # DYNAMIC PROVIDER DETECTION:
+            # If model starts with a provider prefix (e.g. lm_studio/), let LiteLLM handle it.
+            # Otherwise default to openai for backward compatibility.
+            model_str = str(kwargs.get("model", "")).lower()
+            if "/" in model_str and not any(model_str.startswith(p) for p in ["openai/", "gpt-", "o1-", "o3-"]):
+                # LiteLLM will extract provider from the prefix (e.g. "lm_studio/...")
+                pass
+            else:
+                kwargs["custom_llm_provider"] = "openai"
+
             try:
                 if stream:
-                    ret = await litellm.acompletion(**kwargs)
                     stream_obj = await litellm.acompletion(**kwargs)
                     response = Response(
                         id=FAKE_RESPONSES_ID,
@@ -3395,7 +3558,6 @@ class OpenAIChatCompletionsModel(Model):
                     kwargs["messages"] = messages
 
                     if stream:
-                        ret = await litellm.acompletion(**kwargs)
                         stream_obj = await litellm.acompletion(**kwargs)
                         response = Response(
                             id=FAKE_RESPONSES_ID,
@@ -3486,6 +3648,30 @@ class OpenAIChatCompletionsModel(Model):
 
     def _get_model_max_tokens(self, model_name: str) -> int:
         """Get the maximum input tokens for a model from pricing.json or default."""
+        model_str = str(model_name).lower()
+        
+        # 1. Check for manual override in environment
+        env_override = os.getenv("CAI_MAX_TOKENS")
+        if env_override:
+            try:
+                return int(env_override)
+            except:
+                pass
+
+        # 2. Specific handling for local models (LM Studio / Ollama)
+        if "lm_studio" in model_str or "ollama" in model_str or self.is_ollama:
+            # Local models typically default to 4096-32768
+            # 4096 is too small for agents with many tools (like EMMU which has ~3.2k tokens of tools)
+            # Defaulting to 16k is a safer middle ground for modern models (Qwen2.5/Llama3)
+            return int(os.getenv("LOCAL_MODEL_MAX_TOKENS", "16384"))
+
+        # 3. Check for specific reasoning models that have smaller context windows or need buffers
+        if "deepseek-r1" in model_str:
+            # DeepSeek R1 context varies, but 32k is common for distilled versions
+            # However, if it's local (handled above), it's already capped.
+            pass
+
+        # 4. Check pricing.json
         try:
             import pathlib
             pricing_path = pathlib.Path("pricing.json")
@@ -3493,13 +3679,28 @@ class OpenAIChatCompletionsModel(Model):
                 with open(pricing_path, encoding="utf-8") as f:
                     pricing_data = json.load(f)
                     model_info = pricing_data.get(model_name, {})
-                    return model_info.get("max_input_tokens", 200000)
+                    if "max_input_tokens" in model_info:
+                        return model_info["max_input_tokens"]
         except Exception:
             pass
-        # Default to 200k if not found
-        return 200000
 
-    async def _auto_compact_if_needed(self, estimated_tokens: int, input: str | list[TResponseInputItem], system_instructions: str | None) -> tuple[str | list[TResponseInputItem], str | None, bool]:
+        # 5. Generic defaults based on provider
+        if "gpt-4" in model_str:
+            return 128000
+        elif "claude-3" in model_str:
+            return 200000
+        elif "gemini" in model_str:
+            return 1000000
+            
+        # Default to 128k for unknown cloud models, 4k for local
+        return 128000
+
+    async def _auto_compact_if_needed(
+        self, 
+        input: str | list[TResponseInputItem], 
+        system_instructions: str | None,
+        tools: list[Tool] | None = None
+    ) -> tuple[str | list[TResponseInputItem], str | None, bool]:
         """Check if auto-compaction is needed and perform it if necessary.
         
         Returns:
@@ -3510,7 +3711,29 @@ class OpenAIChatCompletionsModel(Model):
             return input, system_instructions, False
             
         max_tokens = self._get_model_max_tokens(str(self.model))
-        threshold_percent = float(os.getenv("CAI_AUTO_COMPACT_THRESHOLD", "0.8"))
+        is_local = "lm_studio" in str(self.model).lower() or "ollama" in str(self.model).lower() or self.is_ollama
+        
+        # Calculate TRUE estimated tokens including tools and system instructions
+        messages_to_count = self._converter.items_to_messages(input, model_instance=self)
+        if system_instructions:
+            messages_to_count.insert(0, {"role": "system", "content": system_instructions})
+        
+        estimated_tokens, _ = count_tokens_with_tiktoken(messages_to_count)
+        
+        # Add tool tokens to estimate
+        if tools:
+            try:
+                converted_tools = [ToolConverter.to_openai(tool) for tool in tools]
+                tool_json = json.dumps(converted_tools)
+                tool_tokens, _ = count_tokens_with_tiktoken(tool_json)
+                estimated_tokens += tool_tokens
+            except Exception:
+                estimated_tokens += int(len(str(tools)) / 4) # rough fallback
+        
+        # Local models need a more conservative threshold because tokenizers differ
+        # We use 65% for local models by default if tools are present
+        default_threshold = "0.65" if (is_local and tools) else ("0.7" if is_local else "0.85")
+        threshold_percent = float(os.getenv("CAI_AUTO_COMPACT_THRESHOLD", default_threshold))
         threshold = max_tokens * threshold_percent
         
         if estimated_tokens <= threshold:
@@ -3520,72 +3743,60 @@ class OpenAIChatCompletionsModel(Model):
         from rich.console import Console
         console = Console()
         
-        # Update context usage in environment for toolbar
-        context_usage = estimated_tokens / max_tokens
-        os.environ['CAI_CONTEXT_USAGE'] = str(context_usage)
+        console.print(f"\n[yellow]⚠️  Context window pressure: {estimated_tokens:,}/{max_tokens:,} tokens ({(estimated_tokens/max_tokens)*100:.1f}%)[/yellow]")
+        console.print("[yellow]Triggering aggressive context compaction...[/yellow]\n")
         
-        console.print(f"\n[yellow]⚠️  Context usage at {(estimated_tokens/max_tokens)*100:.1f}% ({estimated_tokens:,}/{max_tokens:,} tokens)[/yellow]")
-        console.print("[yellow]Triggering automatic context compaction...[/yellow]\n")
-        
-        # Import compact command components
         try:
             from cai.repl.commands.memory import MEMORY_COMMAND_INSTANCE
             
-            # Generate AI summary of the conversation
+            # 1. AI Summary
             summary = await MEMORY_COMMAND_INSTANCE._ai_summarize_history(self.agent_name)
             
             if summary:
-                # Store the summary
                 from cai.repl.commands.memory import COMPACTED_SUMMARIES
                 COMPACTED_SUMMARIES[self.agent_name] = summary
                 
-                # Clear the message history and keep only essential messages
+                # Clear history
                 self.message_history.clear()
-                # Reset context usage after clearing
                 os.environ['CAI_CONTEXT_USAGE'] = '0.0'
                 
-                # Reset context usage since we cleared history
-                os.environ['CAI_CONTEXT_USAGE'] = '0.0'
-                
-                # Create new input with summary
+                # New compressed instructions
                 new_system_instructions = system_instructions or ""
                 if new_system_instructions:
+                    # If system instructions are HUGE (common in EMMU), truncate them too
+                    if len(new_system_instructions) > (max_tokens * 2): # Very rough char estimate
+                         new_system_instructions = new_system_instructions[:int(max_tokens*1.5)] + "... [Truncated for Context]"
+                    
                     new_system_instructions += "\n\n"
-                new_system_instructions += f"Previous conversation summary:\n{summary}"
                 
-                # Keep only the current input (user's latest message)
+                new_system_instructions += f"CRITICAL: The following is a summary of our past conversation to save space:\n{summary}"
+                
+                # Truncate the current input if it's abnormally large
                 if isinstance(input, str):
                     new_input = input
+                    if len(new_input) > (max_tokens * 3): # approx 1 token per 4 chars
+                        new_input = "[Large Input Truncated]..." + new_input[-int(max_tokens*2):]
                 else:
-                    # For list input, keep only user messages
                     new_input = []
                     for item in input:
                         if hasattr(item, 'role') and item.role == 'user':
                             new_input.append(item)
                         elif isinstance(item, dict) and item.get('role') == 'user':
                             new_input.append(item)
-                    
-                    # If no user messages found, keep the original input
-                    if not new_input:
-                        new_input = input
-                
-                # Re-estimate tokens with compacted context
+                    if not new_input: new_input = input
+
+                # Final token check
                 test_messages = self._converter.items_to_messages(new_input, model_instance=self)
                 if new_system_instructions:
                     test_messages.insert(0, {"role": "system", "content": new_system_instructions})
                 new_tokens, _ = count_tokens_with_tiktoken(test_messages)
                 
-                console.print(f"[green]✓ Context compacted: {estimated_tokens:,} → {new_tokens:,} tokens ({(1-new_tokens/estimated_tokens)*100:.1f}% reduction)[/green]\n")
-                
-                # Update context usage after compaction
-                new_context_usage = new_tokens / max_tokens if max_tokens > 0 else 0.0
-                os.environ['CAI_CONTEXT_USAGE'] = str(new_context_usage)
-                
+                console.print(f"[green]✓ Compacted: {estimated_tokens:,} → {new_tokens:,} tokens[/green]\n")
                 return new_input, new_system_instructions, True
                 
         except Exception as e:
-            console.print(f"[red]Auto-compaction failed: {e}[/red]")
-            console.print("[yellow]Continuing with full context...[/yellow]\n")
+            console.print(f"[red]Compaction failed: {e}. Falling back to history flush.[/red]")
+            self.message_history.clear()
         
         return input, system_instructions, False
 
@@ -3603,7 +3814,15 @@ class OpenAIChatCompletionsModel(Model):
         if self._client is None:
             # Determine API key and base URL from environment if not provided
             api_key = os.getenv("ALIAS_API_KEY", os.getenv("OPENAI_API_KEY", "sk-alias-1234567890"))
+            
+            # Determine base URL for local models
             base_url = os.getenv("OPENAI_BASE_URL")
+            if "lm_studio" in str(self.model).lower() or os.getenv("LMSTUDIO_API_BASE"):
+                base_url = os.getenv("LMSTUDIO_API_BASE") or "http://localhost:1234/v1"
+                # Ensure LM Studio base URL has /v1 for LiteLLM compatibility
+                if base_url and not base_url.endswith("/v1"):
+                    base_url = f"{base_url.rstrip('/')}/v1"
+
             self._client = AsyncOpenAI(api_key=api_key, base_url=base_url)
         return self._client
 

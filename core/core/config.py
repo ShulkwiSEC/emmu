@@ -169,6 +169,55 @@ class Config:
         """Robust attribute retriever for Config class."""
         return getattr(cls, key, default)
 
+    # DISABLED AGENTS LIST
+    @classmethod
+    def get_disabled_agents(cls) -> list:
+        # Re-load from env to get latest
+        load_dotenv(override=True)
+        raw = os.getenv("DISABLED_AGENTS", "")
+        return [item.strip() for item in raw.split(",") if item.strip()]
+
+    @classmethod
+    def is_agent_disabled(cls, agent_id: str) -> bool:
+        return agent_id in cls.get_disabled_agents()
+
+    @classmethod
+    def set_agent_status(cls, agent_id: str, enabled: bool):
+        """Update .env to enable/disable an agent without touching its key."""
+        disabled_list = cls.get_disabled_agents()
+        
+        if enabled:
+            if agent_id in disabled_list:
+                disabled_list.remove(agent_id)
+        else:
+            if agent_id not in disabled_list:
+                disabled_list.append(agent_id)
+        
+        new_val = ",".join(disabled_list)
+        
+        # Update .env file
+        env_path = os.path.join(cls.BASE_DIR, ".env")
+        lines = []
+        found = False
+        if os.path.exists(env_path):
+            with open(env_path, "r") as f:
+                for line in f:
+                    if line.startswith("DISABLED_AGENTS="):
+                        lines.append(f"DISABLED_AGENTS={new_val}\n")
+                        found = True
+                    else:
+                        lines.append(line)
+        
+        if not found:
+            lines.append(f"\nDISABLED_AGENTS={new_val}\n")
+            
+        with open(env_path, "w") as f:
+            f.writelines(lines)
+        
+        # Reload immediately
+        os.environ["DISABLED_AGENTS"] = new_val
+        load_dotenv(env_path, override=True)
+
     @classmethod
     def get_primary_config(cls):
         """Returns the primary (best available) LLM config as (model, api_key, base_url)."""

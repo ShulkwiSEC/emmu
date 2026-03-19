@@ -1,6 +1,7 @@
-from typing import List, Optional
+from typing import List, Optional, Dict
 import re
 import asyncio
+import os
 
 from core.emmu.agents.specialists import SpecialistRegistry
 from openai import AsyncOpenAI
@@ -67,6 +68,52 @@ class ThinkStrippingClient(AsyncOpenAI):
 
 
 class AgentFactory:
+    # This registry defines the UI metadata for agents
+    # If you add a new agent to create_fallback_agents, simply add its metadata here
+    AGENT_METADATA = [
+        {
+            "id": "groq-agent",
+            "name": "Groq Agent (High Speed)",
+            "env_key": "GROQ_API_KEY",
+            "description": "Uses Groq Cloud for ultra-fast inference."
+        },
+        {
+            "id": "openrouter-agent",
+            "name": "OpenRouter Agent",
+            "env_key": "OPENROUTER_API_KEY",
+            "description": "Gateway to various models (Claude, GPT-4, etc.) via OpenRouter."
+        },
+        {
+            "id": "lmstudio-agent",
+            "name": "LM Studio (Local)",
+            "env_key": "LMSTUDIO_API_BASE",
+            "description": "Connects to your local DeepSeek R1 / Qwen instances."
+        },
+        {
+            "id": "openai-agent",
+            "name": "OpenAI Agent",
+            "env_key": "OPENAI_API_KEY",
+            "description": "Standard GPT-4o / o1-preview access."
+        },
+        {
+            "id": "gemini-agent",
+            "name": "Gemini API Agent",
+            "env_key": "GEMINI_API_KEY",
+            "description": "Direct access to Google's Gemini Pro/Flash models."
+        },
+        {
+            "id": "apifreellm-agent",
+            "name": "ApiFreeLLM Agent",
+            "env_key": "APIFREE_API_KEY",
+            "description": "A completely free model provider fallback."
+        }
+    ]
+
+    @classmethod
+    def get_available_agents_metadata(cls) -> List[dict]:
+        """Returns metadata about all possible agents this factory can create"""
+        return cls.AGENT_METADATA
+
     @staticmethod
     def create_agent(
         name: str,
@@ -132,50 +179,13 @@ class AgentFactory:
         )
 
     @classmethod
-    def create_specialist(cls, key: str, mcp_servers: List = None) -> Optional[Agent]:
-        """Dynamically create a specialist agent from the registry"""
-        description = SpecialistRegistry.get_specialist(key)
-        if not description:
-            return None
-
-        instructions = f"{Config.CAI_INSTRUCTIONS}\n\nSPECIALIST FOCUS: {description}"
-        model, api_key, base_url = Config.get_primary_config()
-        return cls.create_agent(
-            name=f"emmu-{key}",
-            model=model,
-            api_key=api_key,
-            base_url=base_url,
-            instructions=instructions,
-            mcp_servers=mcp_servers,
-        )
-
-    @classmethod
-    def create_cyber_agent(cls, agent_type: str, mcp_servers: List = None) -> Agent:
-        """Create specialized agents based on type"""
-        instructions = Config.CAI_INSTRUCTIONS
-        model, api_key, base_url = Config.get_primary_config()
-
-        if agent_type == "recon":
-            name = "emmu-recon"
-            instructions += "\nFocus on target discovery, subdomain enumeration, and service fingerprinting."
-        elif agent_type == "exploit":
-            name = "emmu-exploit"
-            instructions += "\nFocus on vulnerability validation, payload generation, and exploit development."
-        else:
-            name = "emmu-standard"
-
-        return cls.create_agent(
-            name, model, api_key, base_url, instructions, mcp_servers
-        )
-
-    @classmethod
     def create_fallback_agents(cls, mcp_servers: List = None) -> List[Agent]:
         """Create the standard set of fallback agents (Groq -> OpenRouter -> Ollama -> Gemini)"""
         agents = []
         instructions = Config.CAI_INSTRUCTIONS
 
         # 1. Groq (Primary)
-        if Config.GROQ_API_KEY:
+        if Config.GROQ_API_KEY and not Config.is_agent_disabled("groq-agent"):
             model = (
                 Config.GROQ_MODEL
                 if Config.GROQ_MODEL.startswith("groq/")
@@ -193,7 +203,7 @@ class AgentFactory:
             )
 
         # 2. OpenRouter (Secondary)
-        if Config.OPENROUTER_API_KEY:
+        if Config.OPENROUTER_API_KEY and not Config.is_agent_disabled("openrouter-agent"):
             model = (
                 Config.OPENROUTER_MODEL
                 if Config.OPENROUTER_MODEL.startswith("openrouter/")
@@ -210,55 +220,7 @@ class AgentFactory:
                 )
             )
 
-        # # 3. Docker Model (Internal Containerized Fallback)
-        # if Config.DOCKER_MODEL_API_BASE:
-        #     docker_url = Config.DOCKER_MODEL_API_BASE
-        #     if docker_url.endswith("/api"):
-        #         docker_url = docker_url[:-4] + "/v1"
-        #     elif not docker_url.endswith("/v1") and not docker_url.endswith("/v1/"):
-        #         docker_url = docker_url.rstrip("/") + "/v1"
-
-        #     model = (
-        #         Config.DOCKER_MODEL
-        #         if Config.DOCKER_MODEL.startswith("ollama/")
-        #         else f"ollama/{Config.DOCKER_MODEL}"
-        #     )
-        #     agents.append(
-        #         cls.create_agent(
-        #             "docker-model-agent",
-        #             model,
-        #             "ollama",
-        #             docker_url,
-        #             instructions,
-        #             mcp_servers,
-        #         )
-        #     )
-
-        # # 4. Ollama (Tertiary Local Fallback)
-        # if Config.OLLAMA_API_BASE:
-        #     ollama_url = Config.OLLAMA_API_BASE
-        #     if ollama_url.endswith("/api"):
-        #         ollama_url = ollama_url[:-4] + "/v1"
-        #     elif not ollama_url.endswith("/v1") and not ollama_url.endswith("/v1/"):
-        #         ollama_url = ollama_url.rstrip("/") + "/v1"
-
-        #     model = (
-        #         Config.OLLAMA_MODEL
-        #         if Config.OLLAMA_MODEL.startswith("ollama/")
-        #         else f"ollama/{Config.OLLAMA_MODEL}"
-        #     )
-        #     agents.append(
-        #         cls.create_agent(
-        #             "ollama-agent",
-        #             model,
-        #             "ollama",
-        #             ollama_url,
-        #             instructions,
-        #             mcp_servers,
-        #         )
-        #     )
-
-        if getattr(Config, "LMSTUDIO_API_BASE", None):
+        if getattr(Config, "LMSTUDIO_API_BASE", None) and not Config.is_agent_disabled("lmstudio-agent"):
             lmstudio_url = Config.LMSTUDIO_API_BASE.rstrip("/")
             if not lmstudio_url.endswith("/v1"):
                 lmstudio_url = lmstudio_url + "/v1"
@@ -277,7 +239,7 @@ class AgentFactory:
                 )
             )
         # 5. OpenAI Agent (New)
-        if Config.OPENAI_API_KEY:
+        if Config.OPENAI_API_KEY and not Config.is_agent_disabled("openai-agent"):
             openai_model = Config.OPENAI_MODEL or "gpt-4"
             agents.append(
                 cls.create_agent(
@@ -290,7 +252,7 @@ class AgentFactory:
                 )
             )
         # 6. ApiFreeLLM (Completely Free)
-        if Config.APIFREE_API_KEY:
+        if Config.APIFREE_API_KEY and not Config.is_agent_disabled("apifreellm-agent"):
             apifree_model = Config.APIFREE_MODEL or "default"
             agents.append(
                 cls.create_agent(
@@ -302,25 +264,5 @@ class AgentFactory:
                     mcp_servers,
                 )
             )
-
-        # 4. Gemini (Experimental)
-        # keep it commented cuz its have problem (its just keep looping and not return any response)
- 
-        # if Config.GEMINI_API_KEY:
-        #     model = (
-        #         Config.GEMINI_MODEL
-        #         if Config.GEMINI_MODEL and Config.GEMINI_MODEL.startswith("gemini/")
-        #         else f"gemini/{Config.GEMINI_MODEL or 'gemini-pro'}"
-        #     )
-        #     agents.append(
-        #         cls.create_agent(
-        #             "gemini-agent",
-        #             model,
-        #             Config.GEMINI_API_KEY,
-        #             Config.GEMINI_BASE_URL,
-        #             instructions,
-        #             mcp_servers,
-        #         )
-        #     )
 
         return agents

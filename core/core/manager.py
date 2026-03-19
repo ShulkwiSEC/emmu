@@ -35,8 +35,15 @@ class EmmuManager:
         """Background task to load MCP servers without blocking the main event loop"""
         await self._load_mcp_servers()
         # Refresh agents with the newly connected servers
-        self.agents = AgentFactory.create_fallback_agents(self.mcp_servers)
+        await self.refresh_agents()
         logger.info(f"✨ Background MCP loading complete. Total active: {len(self.mcp_servers)}")
+
+    async def refresh_agents(self):
+        """Dynamically reload agents based on current config and MCP servers"""
+        logger.info("🔄 Refreshing Emmu Agents...")
+        # Clear existing and recreate
+        self.agents = AgentFactory.create_fallback_agents(self.mcp_servers)
+        logger.info(f"✅ Agents refreshed. Total active: {len(self.agents)}")
 
     async def _load_mcp_servers(self):
         # Use absolute path for mcp.json relative to project root (2 levels up from manager.py)

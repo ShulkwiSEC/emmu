@@ -42,17 +42,26 @@ def create_generic_agent_factory(
             model_name = os.getenv(f"CAI_{agent_key}_MODEL")
         
         if not model_name:
-            # Third priority: global CAI_MODEL
-            model_name = os.environ.get("CAI_MODEL", "alias1")
-            
+            # Third priority: global CAI_MODEL or common local models
+            model_name = os.getenv("CAI_MODEL") or os.getenv("LMSTUDIO_MODEL") or os.getenv("GROQ_MODEL") or "alias1"
             
         api_key = os.getenv("OPENAI_API_KEY", "sk-placeholder-key-for-local-models")
+        
+        # Determine base URL for local models
+        base_url = None
+        if "lm_studio" in str(model_name).lower() or os.getenv("LMSTUDIO_API_BASE"):
+            base_url = os.getenv("LMSTUDIO_API_BASE") or "http://localhost:1234/v1"
+            # Ensure LM Studio base URL has /v1 for LiteLLM compatibility
+            if base_url and not base_url.endswith("/v1"):
+                base_url = f"{base_url.rstrip('/')}/v1"
+        elif "groq" in str(model_name).lower():
+            base_url = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
+            api_key = os.getenv("GROQ_API_KEY") or api_key
 
         # Create a new model instance with the original agent name
-        # Custom name is only for display purposes, not for the model
         new_model = OpenAIChatCompletionsModel(
             model=model_name,
-            openai_client=AsyncOpenAI(api_key=api_key),
+            openai_client=AsyncOpenAI(api_key=api_key, base_url=base_url),
             agent_name=original_agent.name,  # Always use original agent name
             agent_id=agent_id,
             agent_type=agent_var_name,  # Pass the agent type for registry

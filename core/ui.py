@@ -30,6 +30,7 @@ from core.bugbounty.mobile.patterns import CATEGORIES
 from core.core.missions import MISSION_MANAGER
 from core.core.manager import EMMU_MANAGER
 from integrations import INTEGRATIONS
+from core.emmu.agents.factory import AgentFactory
 from utils.issues_template import load_issue_templates
 from core.bugbounty.utils.integration.bugbounty_programs_suggestions import fetch_bugbounty_suggestions
 
@@ -1344,8 +1345,111 @@ def proxy_event():
     except Exception as e:
         return jsonify({"ok": False, "reply": f"Internal Bridge Error: {str(e)}"}), 500
 
+class BridgeRegistry:
+    # DEFINITION OF ALL EXTERNAL BRIDGES
+    BRIDGES = [
+        {
+            "id": "gemini-cli",
+            "name": "Gemini CLI Bridge (Master)",
+            "env_key": "GEMINI_BRIDGE_ENABLED",
+            "description": "The primary reasoning engine using Google's official CLI tool."
+        },
+        {
+            "id": "codex-bridge",
+            "name": "Codex Bridge",
+            "env_key": "CODEX_BRIDGE_ENABLED",
+            "description": "Specialized code generation and analysis bridge."
+        },
+        {
+            "id": "claude-code",
+            "name": "Claude Code Bridge",
+            "env_key": "CLAUDE_CODE_ENABLED",
+            "description": "Anthropic's specialized coding agent integration."
+        }
+    ]
+
+    @staticmethod
+    def get_all_bridges():
+        """Returns metadata about all external bridges with real-time status."""
+        env_path = os.path.join(BASE_DIR, ".env")
+        env_data = {}
+        if os.path.exists(env_path):
+            with open(env_path, "r") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        key, value = line.split("=", 1)
+                        env_data[key.strip()] = value.strip()
+
+        results = []
+        for bridge in BridgeRegistry.BRIDGES:
+            # Check if enabled in env (default to true for gemini-cli, false for others)
+            default_val = "true" if bridge["id"] == "gemini-cli" else "false"
+            is_enabled = env_data.get(bridge["env_key"], default_val).lower() == "true"
+            
+            results.append({
+                **bridge,
+                "enabled": is_enabled,
+                "active": is_enabled, # Bridge is 'active' if enabled
+                "has_key": True # Bridges usually use global auth
+            })
+        return results
+
+@app.route("/api/agents/<agent_id>/toggle", methods=["POST"])
+async def api_agent_toggle(agent_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    data = request.json
+    enable = data.get("enable", True)
+    
+    try:
+        # Check if it's a bridge or a standard agent
+        is_bridge = any(b["id"] == agent_id for b in BridgeRegistry.BRIDGES)
+        
+        if is_bridge:
+            bridge_info = next(b for b in BridgeRegistry.BRIDGES if b["id"] == agent_id)
+            env_key = bridge_info["env_key"]
+            
+            env_path = os.path.join(BASE_DIR, ".env")
+            lines = []
+            found = False
+            if os.path.exists(env_path):
+                with open(env_path, "r") as f:
+                    for line in f:
+                        if line.startswith(f"{env_key}="):
+                            lines.append(f"{env_key}={'true' if enable else 'false'}\n")
+                            found = True
+                        else:
+                            lines.append(line)
+            if not found:
+                lines.append(f"{env_key}={'true' if enable else 'false'}\n")
+            
+            with open(env_path, "w") as f:
+                f.writelines(lines)
+            os.environ[env_key] = "true" if enable else "false"
+        else:
+            Config.set_agent_status(agent_id, enable)
+            
+        # Refresh agents in memory
+        await EMMU_MANAGER.refresh_agents()
+        return jsonify({"ok": True, "enabled": enable, "agent_id": agent_id})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/agents/refresh", methods=["POST"])
+async def api_agents_refresh():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        await EMMU_MANAGER.refresh_agents()
+        return jsonify({"ok": True, "message": "Agents refreshed successfully"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route("/settings", methods=["GET", "POST"])
-def settings():
+async def settings():
     if not session.get("authed"):
         return redirect(url_for("login"))
 
@@ -1390,11 +1494,17 @@ def settings():
         with open(env_path, "w") as f:
             f.writelines(lines)
 
-        # Reload .env in backend (optional)
+        # Reload .env in backend
         from dotenv import load_dotenv
         load_dotenv(env_path, override=True)
+        
+        # Trigger real-time agent refresh
+        try:
+            await EMMU_MANAGER.refresh_agents()
+            flash("Configuration updated and agents re-initialized!", "success")
+        except Exception as e:
+            flash(f"Config saved but agent refresh failed: {e}", "warning")
 
-        flash("Configuration updated successfully. Restart automatically wait a bit may be required for some time.")
         return redirect(url_for("settings"))
 
     # Prepare integration status
@@ -1406,11 +1516,41 @@ def settings():
         integration_status.append(
             {"id": key, "name": info["name"], "description": info["description"], "running": is_running}
         )
+        
+    # Get active agent names
+    active_agent_names = [a.name for a in EMMU_MANAGER.agents]
+    
+    # 1. Load Dynamic CAI Agents from Factory
+    potential_agents = AgentFactory.get_available_agents_metadata()
+    
+    # Enrich with running status
+    agents_status = []
+    for pa in potential_agents:
+        # An agent is 'active' if it's currently in EMMU_MANAGER.agents
+        is_active = pa["id"] in active_agent_names
+        
+        # An agent is 'enabled' if its key is present AND it's not in the disabled list
+        has_key = bool(env_data.get(pa["env_key"]))
+        is_disabled = Config.is_agent_disabled(pa["id"])
+        
+        agents_status.append({
+            "id": pa["id"],
+            "name": pa["name"],
+            "enabled": not is_disabled,
+            "has_key": has_key,
+            "active": is_active,
+            "env_key": pa["env_key"],
+            "description": pa.get("description", "")
+        })
+
+    # 2. Load Dynamic Bridges
+    bridges = BridgeRegistry.get_all_bridges()
 
     return render_template(
         "ui/settings.html",
         env=env_data,
         integrations=integration_status,
+        agents=agents_status + bridges, # Merge both lists
         active_page="settings",
     )
 

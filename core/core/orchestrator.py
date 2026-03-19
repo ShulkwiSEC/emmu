@@ -1,5 +1,6 @@
 import logging
 import asyncio
+import os
 from typing import Tuple, Optional, List, Dict
 
 from cai.sdk.agents import Runner
@@ -19,16 +20,19 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
     # Determine specialist routing
     specialist_key = SpecialistRouter.find_best_specialist_key(original_text)
     
-    # 1. Primary: Gemini CLI Bridge
-    logger.info(f"🧠 Routing to Gemini Bridge (Specialist: {specialist_key or 'None'})")
-    try:
-        success, result = await GeminiBridge.run(prompt, specialist_key)
-        if success and result:
-            return True, result, f"Gemini-{specialist_key or 'EMMU'}"
-        else:
-            logger.warning(f"⚠️ Gemini Bridge returned failure or empty: {result}")
-    except Exception as e:
-        logger.error(f"❌ Gemini Bridge Exception in Orchestrator: {e}")
+    # 1. Primary: Gemini CLI Bridge (if enabled)
+    if os.getenv("GEMINI_BRIDGE_ENABLED", "true").lower() == "true":
+        logger.info(f"🧠 Routing to Gemini Bridge (Specialist: {specialist_key or 'None'})")
+        try:
+            success, result = await GeminiBridge.run(prompt, specialist_key)
+            if success and result:
+                return True, result, f"Gemini-{specialist_key or 'EMMU'}"
+            else:
+                logger.warning(f"⚠️ Gemini Bridge returned failure or empty: {result}")
+        except Exception as e:
+            logger.error(f"❌ Gemini Bridge Exception in Orchestrator: {e}")
+    else:
+        logger.info("⏭️ Gemini Bridge is disabled. Skipping to fallback agents.")
 
     # 2. Fallback: Original Agent Orchestrator
     logger.warning("🔄 FALLBACK: Activating original specialist agents...")
@@ -48,7 +52,7 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
             logger.error(f"❌ {agent.name} failed: {e}")
             continue
 
-    return False, "⚠️ All agents (including Gemini) failed to respond.", None
+    return False, "⚠️ All agents failed to respond.", None
 
 
 async def run_swarm(tasks: Dict[str, str]) -> Dict[str, str]:

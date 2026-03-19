@@ -31,6 +31,53 @@
     </div>
 </div>
 
+<!-- EMMU AGENTS MANAGEMENT -->
+<div class="card" style="margin-top: 2rem;">
+    <h2>Emmu Agents Management</h2>
+    <p class="section-desc">Enable or disable specific AI agents in real-time. This updates the <code>DISABLED_AGENTS</code> list without deleting your API keys.</p>
+
+    <div class="agent-grid">
+        {% for agent in agents %}
+        <div class="agent-card {{ 'agent-card--active' if agent.enabled else 'agent-card--inactive' }}" id="agent-card-{{ agent.id }}">
+            <div class="agent-status-indicator {{ 'status-online' if agent.enabled else 'status-offline' }}" id="agent-indicator-{{ agent.id }}"></div>
+            <div class="agent-main">
+                <div class="agent-header">
+                    <h3 class="agent-name">{{ agent.name }}</h3>
+                    <span class="agent-id-tag">{{ agent.id }}</span>
+                </div>
+                <div class="agent-meta">
+                    <span id="agent-badge-{{ agent.id }}" class="badge {{ 'badge-success' if agent.enabled else 'badge-secondary' }}">
+                        {{ 'ENABLED' if agent.enabled else 'DISABLED' }}
+                    </span>
+                    <span class="env-info">Key: <code>{{ agent.env_key }}</code></span>
+                    {% if not agent.has_key and agent.id != 'gemini-cli' %}
+                    <span class="badge badge-warning" style="font-size: 0.5rem;">MISSING KEY</span>
+                    {% endif %}
+                </div>
+                <p class="agent-desc-text">{{ agent.description }}</p>
+            </div>
+            <div class="agent-actions">
+                <div class="switch-container">
+                    <label class="switch">
+                        <input type="checkbox" {{ 'checked' if agent.enabled else '' }} onchange="realtimeToggleAgent('{{ agent.id }}', this.checked)">
+                        <span class="slider round"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    
+    <div style="margin-top: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
+        <div id="sync-status" style="font-size: 0.7rem; color: #666;">
+            All agents synchronized with <code>EMMU_MANAGER</code>.
+        </div>
+        <button onclick="refreshAgents()" class="btn btn-outline btn-sm">
+            <span id="refresh-spinner" style="display: none;">⌛</span> 🔄 FORCE ENGINE REFRESH
+        </button>
+    </div>
+</div>
+
 <!-- ENV CONFIGURATION -->
 <div class="card env-section">
     <h2>Environment Configuration</h2>
@@ -82,47 +129,173 @@
         gap: 1rem;
     }
 
-    .intg-info {
+    /* AGENTS MANAGEMENT */
+    .agent-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+        gap: 1rem;
+    }
+
+    .agent-card {
+        background: #09090b;
+        border: 1px solid #222;
+        padding: 1rem;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        position: relative;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .agent-card--active {
+        border-left: 4px solid #22c55e;
+        background: #0c0c0e;
+    }
+
+    .agent-card--inactive {
+        border-left: 4px solid #3f3f46;
+        opacity: 0.6;
+        filter: grayscale(0.5);
+    }
+
+    .agent-status-indicator {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    .status-online { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .status-offline { background: #3f3f46; }
+
+    .agent-main {
         flex: 1;
         min-width: 0;
     }
 
-    .intg-name {
+    .agent-header {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+    }
+
+    .agent-name {
         margin: 0;
+        font-size: 1rem;
     }
 
-    .intg-desc {
-        font-size: 0.8rem;
-        color: var(--text-secondary);
-        margin: 0.25rem 0 0;
+    .agent-id-tag {
+        font-size: 0.7rem;
+        color: #555;
+        font-family: monospace;
     }
 
-    .intg-controls {
+    .agent-meta {
         display: flex;
         align-items: center;
-        gap: 1rem;
-        flex-shrink: 0;
+        gap: 0.5rem;
+        margin-top: 0.25rem;
     }
 
-    .intg-badge--running {
-        border-color: #22c55e;
+    .agent-desc-text {
+        font-size: 0.75rem;
+        color: #888;
+        margin: 0.5rem 0 0;
+        line-height: 1.2;
+    }
+
+    .env-info {
+        font-size: 0.7rem;
+        color: #666;
+    }
+
+    .env-info code {
+        background: #1a1a1a;
+        padding: 1px 4px;
+        border-radius: 3px;
+    }
+
+    .badge-success {
+        background: rgba(34, 197, 94, 0.1);
         color: #22c55e;
+        border: 1px solid rgba(34, 197, 94, 0.2);
+        font-size: 0.6rem;
+        padding: 1px 6px;
     }
 
-    .intg-badge--stopped {
-        border-color: #ef4444;
-        color: #ef4444;
+    .badge-secondary {
+        background: #1a1a1a;
+        color: #71717a;
+        border: 1px solid #27272a;
+        font-size: 0.6rem;
+        padding: 1px 6px;
     }
 
-    .intg-btn {
-        min-width: 100px;
+    .badge-warning {
+        background: rgba(234, 179, 8, 0.1);
+        color: #eab308;
+        border: 1px solid rgba(234, 179, 8, 0.2);
+    }
+
+    /* SWITCH TOGGLE */
+    .switch {
+        position: relative;
+        display: inline-block;
+        width: 40px;
+        height: 20px;
+    }
+
+    .switch input { 
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+    .slider {
+        position: absolute;
+        cursor: pointer;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: #27272a;
+        transition: .4s;
+    }
+
+    .slider:before {
+        position: absolute;
+        content: "";
+        height: 14px;
+        width: 14px;
+        left: 3px;
+        bottom: 3px;
+        background-color: white;
+        transition: .4s;
+    }
+
+    input:checked + .slider {
+        background-color: #22c55e;
+    }
+
+    input:focus + .slider {
+        box-shadow: 0 0 1px #22c55e;
+    }
+
+    input:checked + .slider:before {
+        transform: translateX(20px);
+    }
+
+    .slider.round {
+        border-radius: 34px;
+    }
+
+    .slider.round:before {
+        border-radius: 50%;
     }
 
     /* ENV SECTION */
-    .env-section {
-        margin-top: 2rem;
-    }
-
+    .env-section { margin-top: 2rem; }
     .env-header {
         display: grid;
         grid-template-columns: 1fr 2fr auto;
@@ -134,7 +307,6 @@
         color: var(--text-secondary);
         text-transform: uppercase;
     }
-
     .env-row {
         display: grid;
         grid-template-columns: 1fr 2fr auto;
@@ -142,7 +314,6 @@
         align-items: center;
         margin-bottom: 0.75rem;
     }
-
     .env-input {
         background: #09090b;
         border: 1px solid #27272a;
@@ -151,85 +322,18 @@
         border-radius: 4px;
         font-family: monospace;
         font-size: 0.9rem;
-        min-width: 0;
         width: 100%;
         box-sizing: border-box;
     }
+    .env-input--key { background: transparent; border: none; color: #888; }
+    .env-delete { background: none; border: none; color: #ef4444; cursor: pointer; padding: 0.25rem 0.5rem; font-size: 1rem; }
+    .env-actions { margin-top: 2rem; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 
-    .env-input--key {
-        background: transparent;
-        border: none;
-        color: #888;
-    }
-
-    .env-delete {
-        background: none;
-        border: none;
-        color: #ef4444;
-        cursor: pointer;
-        padding: 0.25rem 0.5rem;
-        font-size: 1rem;
-        line-height: 1;
-    }
-
-    .env-actions {
-        margin-top: 2rem;
-        display: flex;
-        justify-content: space-between;
-        gap: 1rem;
-        flex-wrap: wrap;
-    }
-
-    /* RESPONSIVE */
     @media (max-width: 600px) {
-        .intg-card {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-
-        .intg-controls {
-            width: 100%;
-            justify-content: space-between;
-        }
-
-        .intg-btn {
-            flex: 1;
-            text-align: center;
-        }
-
-        .env-header {
-            display: none;
-        }
-
-        .env-row {
-            grid-template-columns: 1fr auto;
-            grid-template-rows: auto auto;
-        }
-
-        .env-input--key {
-            grid-column: 1;
-            grid-row: 1;
-        }
-
-        .env-input--value {
-            grid-column: 1;
-            grid-row: 2;
-        }
-
-        .env-delete {
-            grid-column: 2;
-            grid-row: 1 / 3;
-            align-self: center;
-        }
-
-        .env-actions {
-            flex-direction: column-reverse;
-        }
-
-        .env-actions .btn {
-            width: 100%;
-            text-align: center;
-        }
+        .intg-card { flex-direction: column; align-items: flex-start; }
+        .agent-grid { grid-template-columns: 1fr; }
+        .env-header { display: none; }
+        .env-row { grid-template-columns: 1fr auto; grid-template-rows: auto auto; }
     }
 </style>
 
@@ -238,17 +342,71 @@
         const btn = document.getElementById(`btn-${id}`);
         btn.disabled = true;
         btn.textContent = '...';
-
         fetch(`/api/integrations/${id}/${action}`, { method: 'POST' })
             .then(r => r.json())
-            .then(data => {
-                if (data.error) alert('Error: ' + data.error);
-                location.reload();
-            })
-            .catch(() => {
-                alert('Fatal error communicating with server');
-                location.reload();
+            .then(() => location.reload())
+            .catch(() => location.reload());
+    }
+
+    async function realtimeToggleAgent(agentId, enabled) {
+        const card = document.getElementById(`agent-card-${agentId}`);
+        const indicator = document.getElementById(`agent-indicator-${agentId}`);
+        const badge = document.getElementById(`agent-badge-${agentId}`);
+        const syncStatus = document.getElementById('sync-status');
+
+        syncStatus.innerHTML = `<span style="color: #eab308;">⌛ Syncing ${agentId}...</span>`;
+
+        try {
+            const resp = await fetch(`/api/agents/${agentId}/toggle`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enable: enabled })
             });
+            const data = await resp.json();
+
+            if (data.ok) {
+                // Update UI visually
+                if (enabled) {
+                    card.classList.remove('agent-card--inactive');
+                    card.classList.add('agent-card--active');
+                    indicator.className = 'agent-status-indicator status-online';
+                    badge.className = 'badge badge-success';
+                    badge.textContent = 'ENABLED';
+                } else {
+                    card.classList.remove('agent-card--active');
+                    card.classList.add('agent-card--inactive');
+                    indicator.className = 'agent-status-indicator status-offline';
+                    badge.className = 'badge badge-secondary';
+                    badge.textContent = 'DISABLED';
+                }
+                syncStatus.innerHTML = `<span style="color: #22c55e;">✅ ${agentId} synchronized.</span>`;
+                setTimeout(() => { syncStatus.textContent = 'All agents synchronized with EMMU_MANAGER.'; }, 3000);
+            } else {
+                alert('Toggle failed: ' + data.error);
+                location.reload();
+            }
+        } catch (e) {
+            alert('Network error syncing agent status');
+            location.reload();
+        }
+    }
+
+    async function refreshAgents() {
+        const btn = document.querySelector('button[onclick="refreshAgents()"]');
+        const spinner = document.getElementById('refresh-spinner');
+        btn.disabled = true;
+        spinner.style.display = 'inline-block';
+        try {
+            const resp = await fetch('/api/agents/refresh', { method: 'POST' });
+            const data = await resp.json();
+            if (data.ok) location.reload();
+            else alert('Refresh failed: ' + data.error);
+        } catch (e) {
+            alert('Network error refreshing agents');
+        } finally {
+            btn.disabled = false;
+            spinner.style.display = 'none';
+        }
     }
 
     function addEnvRow() {
@@ -260,12 +418,8 @@
             <input type="text" placeholder="value" class="env-input env-input--value">
             <button type="button" class="env-delete" onclick="this.parentElement.remove()">×</button>
         `;
-
         const inputs = div.querySelectorAll('input');
-        inputs[0].addEventListener('input', (e) => {
-            inputs[1].name = e.target.value;
-        });
-
+        inputs[0].addEventListener('input', (e) => { inputs[1].name = e.target.value; });
         container.appendChild(div);
     }
 </script>
