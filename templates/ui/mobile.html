@@ -2,8 +2,6 @@
 {% block title %}Mobile Arsenal{% endblock %}
 
 {% block content %}
-<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-
 <div class="ma-root">
 
   <!-- Scanline overlay -->
@@ -121,7 +119,7 @@
     </div>
   </div>
 
-  <!-- ═══ TARGET GRID ═══ -->
+<!-- ═══ TARGET GRID ═══ -->
   {% if targets %}
   <div class="ma-grid" id="targets-grid">
     {% for t in targets %}
@@ -169,22 +167,6 @@
           <button type="submit" class="ma-del" title="Delete">✕</button>
         </form>
       </div>
-      ...
-  </div>
-
-  <!-- ── FLOATING BULK BAR -->
-  <div id="bulk-bar" class="ma-floatbar">
-    <div class="ma-floatbar__left">
-      <span id="selected-count" class="ma-floatbar__count">0</span>
-      <span class="ma-floatbar__lbl">SELECTED</span>
-    </div>
-    <div class="ma-floatbar__actions">
-      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="bulkAction('pause')">PAUSE</button>
-      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="bulkAction('resume')">RESUME</button>
-      <button class="ma-btn ma-btn--danger ma-btn--sm" onclick="bulkAction('delete')">DELETE</button>
-      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="cancelSelection()">✕</button>
-    </div>
-  </div>
 
       <!-- Progress bar -->
       <div class="ma-prog status-badge" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
@@ -205,23 +187,26 @@
       <!-- Actions -->
       <div class="ma-card__actions">
         <a href="{{ url_for('target_detail', target_id=t.id) }}" class="ma-btn ma-btn--ghost ma-btn--audit">AUDIT →</a>
-        {% if t.status == 'Scanning' %}
-        <button class="ma-btn ma-btn--ghost ma-btn--sm btn-pause"
-                onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
-          {{ 'RESUME' if t.paused else 'PAUSE' }}
-        </button>
-        {% else %}
-        <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
-          <button class="ma-btn ma-btn--primary ma-btn--sm">RELAUNCH</button>
-        </form>
-        <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id, full='true') }}" style="margin:0">
-          <button class="ma-btn ma-btn--ghost ma-btn--sm">FULL</button>
-        </form>
-        {% endif %}
+        <div class="ma-card__actions-secondary">
+          {% if t.status == 'Scanning' %}
+          <button class="ma-btn ma-btn--ghost ma-btn--sm btn-pause"
+                  onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
+            {{ 'RESUME' if t.paused else 'PAUSE' }}
+          </button>
+          {% else %}
+          <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
+            <button class="ma-btn ma-btn--primary ma-btn--sm">RELAUNCH</button>
+          </form>
+          <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id, full='true') }}" style="margin:0">
+            <button class="ma-btn ma-btn--ghost ma-btn--sm">FULL</button>
+          </form>
+          {% endif %}
+        </div>
       </div>
-    </div>
+
+    </div><!-- /ma-card -->
     {% endfor %}
-  </div>
+  </div><!-- /ma-grid -->
 
   {% else %}
   <div class="ma-empty">
@@ -231,8 +216,6 @@
     <button class="ma-btn ma-btn--primary" onclick="openModal()">＋ ADD FIRST APP</button>
   </div>
   {% endif %}
-
-</div><!-- /ma-root -->
 
 
 <!-- ═══ MODAL ═══ -->
@@ -491,8 +474,9 @@ function applySort(){
   background: var(--ma-bg);
   color: var(--ma-text);
   min-height: 100vh;
-  padding: 1.25rem 1rem 5rem;
   position: relative;
+  isolation: isolate !important;
+
 }
 
 /* Scanlines */
@@ -500,7 +484,7 @@ function applySort(){
   pointer-events: none;
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 10;
   background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px);
 }
 
@@ -655,6 +639,45 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
   color: var(--ma-muted);
   letter-spacing: .08em;
 }
+
+/* ── CARD ACTIONS */
+.ma-card__actions {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding-top: .5rem;
+  border-top: 1px solid rgba(0,255,100,.06);
+  flex-wrap: wrap;
+}
+.ma-btn--audit {
+  flex: 1;
+  min-width: 80px;
+  justify-content: center;
+  font-size: .68rem;
+  padding: .4rem .6rem;
+  border-color: rgba(0,255,100,.2);
+  color: var(--ma-green);
+}
+.ma-btn--audit:hover {
+  background: rgba(0,255,100,.06);
+  border-color: var(--ma-green);
+}
+.ma-card__actions-secondary {
+  display: flex;
+  gap: .3rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.ma-card__actions-secondary .ma-btn--sm {
+  padding: .35rem .65rem;
+  font-size: .62rem;
+  min-width: 0;
+}
+.ma-card__actions-secondary form {
+  margin: 0;
+}
+.ma-btn--audit { flex: 1; }
+
 .ma-state--err { color: var(--ma-red); }
 .ma-spinner {
   width: 14px; height: 14px;
