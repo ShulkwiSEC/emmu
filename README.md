@@ -160,6 +160,7 @@ Emmu exploits a Server-Side Template Injection (SSTI) vulnerability to achieve r
 </table>
 
 <br>
+</details>
 ---
 
 ## 🛠️ Quick Start
