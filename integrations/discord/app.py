@@ -27,7 +27,8 @@ load_dotenv()
 
 # Configuration
 DISCORD_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
-EMMU_ENDPOINT = os.getenv("EMMU_ENDPOINT", "http://127.0.0.1:8765/event")
+# Try GEMINI_ENDPOINT first (consistency with Telegram), then EMMU_ENDPOINT (legacy/alt)
+EMMU_ENDPOINT = os.getenv("GEMINI_ENDPOINT") or os.getenv("EMMU_ENDPOINT") or "http://127.0.0.1:8765/event"
 COMMAND_PREFIX = os.getenv("COMMAND_PREFIX", "!")
 DISCORD_ALLOWED_USERS = (
     os.getenv("DISCORD_ALLOWED_USERS", "").split(",") if os.getenv("DISCORD_ALLOWED_USERS") else []
@@ -174,6 +175,22 @@ async def on_ready():
     logger.info(f"📡 Forwarding to: {EMMU_ENDPOINT}")
     logger.info(f"🎯 Command prefix: {COMMAND_PREFIX}")
 
+async def extract_attachments(message):
+    """Extract and download attachments from a Discord message"""
+    files = []
+    for attachment in message.attachments:
+        if attachment.filename:
+            # Use attachment.id to ensure uniqueness and avoid collisions/overwrites
+            safe_filename = f"{attachment.id}_{attachment.filename}"
+            file_path = os.path.join(DOWNLOADS_DIR, safe_filename)
+            try:
+                await attachment.save(file_path)
+                files.append(os.path.abspath(file_path))
+                logger.info(f"📁 Downloaded attachment: {attachment.filename} -> {safe_filename}")
+            except Exception as e:
+                logger.error(f"❌ Failed to download attachment {attachment.filename}: {e}")
+    return files
+
 async def process_message(ctx, text: str, files: list = None):
     """Process message by sending to EMMU endpoint"""
     user = ctx.author
@@ -196,7 +213,7 @@ async def process_message(ctx, text: str, files: list = None):
             async with session.post(
                 EMMU_ENDPOINT,
                 json=payload,
-                timeout=aiohttp.ClientTimeout(total=200),
+                timeout=aiohttp.ClientTimeout(total=300), # Increased timeout for larger payloads
             ) as response:
                 if response.status == 200:
                     data = await response.json()
@@ -216,7 +233,7 @@ async def process_message(ctx, text: str, files: list = None):
                     else:
                         await ctx.send(reply)
                 else:
-                    await ctx.send(f"❌ Bridge Error ({response.status_code})")
+                    await ctx.send(f"❌ Bridge Error ({response.status})")
     except aiohttp.ClientError as e:
         logger.error(f"❌ Connection error: {str(e)}")
         await ctx.send(f"❌ Connection error: {str(e)}")
@@ -226,7 +243,7 @@ async def process_message(ctx, text: str, files: list = None):
 
 
 @bot.command(name="ask")
-async def ask_command(ctx, *, question: str):
+async def ask_command(ctx, *, question: str = None):
     """
     Ask emmu a question
     Usage: !ask <your question>
@@ -236,12 +253,17 @@ async def ask_command(ctx, *, question: str):
         await ctx.send("⛔ You are not authorized to use this bot.")
         return
 
-    if not question:
-        await ctx.send("❓ Usage: `!ask <question>`")
+    # In case of only attachments and no text
+    question_text = question or ""
+    
+    files = await extract_attachments(ctx.message)
+    
+    if not question_text and not files:
+        await ctx.send("❓ Usage: `!ask <question>` or upload a file.")
         return
 
     async with ctx.typing():
-        await process_message(ctx, question)
+        await process_message(ctx, question_text, files)
 
 @bot.command(name="start")
 async def start_command(ctx):
@@ -264,16 +286,16 @@ async def help_command(ctx):
     help_text = [
         "**📚 EMMU Command Suite**\n",
         "**Core:**",
-        f"/{COMMAND_PREFIX}ask <text> - General AI query",
-        f"/{COMMAND_PREFIX}health - Check Bridge state\n",
+        f"`{COMMAND_PREFIX}ask <text>` - General AI query (supports attachments)",
+        f"`{COMMAND_PREFIX}health` - Check Bridge state\n",
         "**🎯 Specialized Templates:**",
     ]
 
     for name, info in COMMAND_TEMPLATES.items():
-        help_text.append(f"/{COMMAND_PREFIX}{name} - {info['description']}")
+        help_text.append(f"`{COMMAND_PREFIX}{name}` - {info['description']}")
 
     help_text.append(
-        f"\n**💡 Pro Tip:** You can also just send raw text without a command (if '{COMMAND_PREFIX}' is not prefixing it)!"
+        f"\n**💡 Pro Tip:** You can also just send raw text or files without a command!"
     )
 
     await ctx.send("\n".join(help_text))
@@ -298,9 +320,12 @@ async def template_handler(ctx, *, args: str = None):
 
     # Build the final prompt using the template
     final_prompt = config["template"].replace("{args}", args)
+    
+    # Template commands also support attachments
+    files = await extract_attachments(ctx.message)
 
     async with ctx.typing():
-        await process_message(ctx, final_prompt)
+        await process_message(ctx, final_prompt, files)
 
 @bot.command(name="health")
 async def health_command(ctx):
@@ -314,7 +339,7 @@ async def health_command(ctx):
         health_url = EMMU_ENDPOINT.replace("/event", "/health")
         async with aiohttp.ClientSession() as session:
             async with session.get(
-                health_url, timeout=aiohttp.ClientTimeout(total=200)
+                health_url, timeout=aiohttp.ClientTimeout(total=10)
             ) as response:
                 if response.status == 200:
                     data = await response.json()
@@ -332,28 +357,22 @@ async def handle_message(message):
         return
 
     text = message.content
-    files = []
+    files = await extract_attachments(message)
 
-    # Handle Attachments (Documents)
-    for attachment in message.attachments:
-        if attachment.filename:
-            file_path = os.path.join(DOWNLOADS_DIR, attachment.filename)
-            await attachment.save(file_path)
-            files.append(os.path.abspath(file_path))
-            logger.info(f"📁 Downloaded document: {attachment.filename}")
-
-    # Process if not a command and not just an attachment
-    if not message.content.startswith(COMMAND_PREFIX) and (message.content or files):
+    # Process if not a command and (text or files)
+    if not text.startswith(COMMAND_PREFIX) and (text or files):
         ctx = await bot.get_context(message)
-        await ctx.typing()
-        await process_message(ctx, text, files)
+        async with ctx.typing():
+            await process_message(ctx, text, files)
 
 async def error_handler(ctx, error):
     """Handle errors"""
     logger.error(f"Discord Command Error: {error}")
 
     if isinstance(error, commands.CommandNotFound):
-        await ctx.send(f"❌ Unknown command. Try `{COMMAND_PREFIX}help` for a list of commands.")
+        # We handle non-commands in on_message, so this might not be reached
+        # unless it's a mistyped command prefix
+        pass 
     elif isinstance(error, commands.MissingRequiredArgument):
         await ctx.send(f"❌ Missing argument for command `{ctx.command.name}`. Check `{COMMAND_PREFIX}help`.")
     else:
@@ -386,14 +405,6 @@ def main():
     # Register with bridge after a small delay to ensure server is up
     threading.Timer(2.0, register_listener).start()
 
-    # Register handlers
-    # Commands are functions decorated with @bot.command and are automatically registered.
-    # No need for explicit bot.add_command() calls here.
-    # bot.add_command(start_command)
-    # bot.add_command(help_command)
-    # bot.add_command(ask_command)
-    # bot.add_command(health_command)
-
     # Register dynamic template commands
     for name in COMMAND_TEMPLATES.keys():
         # Create a dynamic command for each template
@@ -412,9 +423,16 @@ def main():
         # 🔒 Block unauthorized users immediately
         if not is_user_allowed(message.author.id):
             return
+
+        ctx = await bot.get_context(message)
+        
+        # 1. Process commands if prefix is present
+        if ctx.valid:
+            await bot.process_commands(message)
+            return
     
-        # Mention trigger (must start with mention)
-        if message.mentions and message.mentions[0] == bot.user:
+        # 2. Mention trigger
+        if message.mentions and bot.user in message.mentions:
             cleaned = (
                 message.content
                 .replace(f"<@{bot.user.id}>", "")
@@ -422,12 +440,14 @@ def main():
                 .strip()
             )
     
-            if cleaned:
-                ctx = await bot.get_context(message)
-                await process_message(ctx, cleaned)
+            files = await extract_attachments(message)
+            if cleaned or files:
+                async with ctx.typing():
+                    await process_message(ctx, cleaned, files)
+            return
     
-        # Process prefixed commands normally
-        await bot.process_commands(message)
+        # 3. Regular message or attachment (non-command)
+        await handle_message(message)
 
     # Start bot
     logger.info("✅ Bot is running! Press Ctrl+C to stop.")
