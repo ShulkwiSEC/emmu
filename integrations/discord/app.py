@@ -356,6 +356,17 @@ async def handle_message(message):
     if not is_user_allowed(message.author.id):
         return
 
+    # In server channels (guilds), only respond if mentioned OR if it's a DM
+    is_dm = message.guild is None
+    is_mentioned = bot.user in message.mentions
+
+    if not is_dm and not is_mentioned:
+        # If it's a server message but not a mention, we might still want to 
+        # download attachments if the user wants to reference them later,
+        # but we DON'T trigger a process_message/response.
+        # However, to avoid spamming the bridge, let's just return.
+        return
+
     text = message.content
     files = await extract_attachments(message)
 
@@ -363,6 +374,13 @@ async def handle_message(message):
     if not text.startswith(COMMAND_PREFIX) and (text or files):
         ctx = await bot.get_context(message)
         async with ctx.typing():
+            # If it was a mention, clean the text
+            if is_mentioned:
+                text = (
+                    text.replace(f"<@{bot.user.id}>", "")
+                    .replace(f"<@!{bot.user.id}>", "")
+                    .strip()
+                )
             await process_message(ctx, text, files)
 
 async def error_handler(ctx, error):
@@ -431,22 +449,54 @@ def main():
             await bot.process_commands(message)
             return
     
-        # 2. Mention trigger
-        if message.mentions and bot.user in message.mentions:
-            cleaned = (
-                message.content
-                .replace(f"<@{bot.user.id}>", "")
-                .replace(f"<@!{bot.user.id}>", "")
-                .strip()
-            )
-    
+        # 2. Mention trigger (Real Mention or Soft Mention)
+        is_dm = message.guild is None
+        # Check for real mention object
+        is_mentioned = bot.user in message.mentions
+        
+        # Check for "soft mention" (typing bot name as text, e.g. "@emmu" or "@ emmu")
+        bot_name_patterns = [
+            f"@{bot.user.name.lower()}",
+            f"@ {bot.user.name.lower()}",
+            "@emmu",
+            "@ emmu"
+        ]
+        
+        # If there's a display name (nickname), check that too
+        if message.guild and message.guild.me.display_name:
+            dn = message.guild.me.display_name.lower()
+            bot_name_patterns.append(f"@{dn}")
+            bot_name_patterns.append(f"@ {dn}")
+
+        content_lower = message.content.lower()
+        soft_mention_found = any(pattern in content_lower for pattern in bot_name_patterns)
+
+        if is_dm or is_mentioned or soft_mention_found:
+            cleaned = message.content
+            # If it was a mention, we might want to clean the trigger out of the text
+            if is_mentioned:
+                cleaned = (
+                    cleaned.replace(f"<@{bot.user.id}>", "")
+                    .replace(f"<@!{bot.user.id}>", "")
+                )
+            
+            # If it was a soft mention, clean those too
+            if soft_mention_found:
+                for pattern in bot_name_patterns:
+                    # Case insensitive replacement for soft mentions
+                    import re
+                    cleaned = re.sub(re.escape(pattern), "", cleaned, flags=re.IGNORECASE)
+            
+            cleaned = cleaned.strip()
+            
             files = await extract_attachments(message)
             if cleaned or files:
                 async with ctx.typing():
                     await process_message(ctx, cleaned, files)
             return
     
-        # 3. Regular message or attachment (non-command)
+        # 3. Regular message or attachment (non-command, non-mention) - Handled by handle_message
+        # But handle_message already has the DM/Mention logic, so we call it as fallback
         await handle_message(message)
 
     # Start bot

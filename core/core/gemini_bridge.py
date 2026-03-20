@@ -194,35 +194,54 @@ class GeminiBridge:
             log_gemini(f"CWD: {Config.WORKSPACE_DIR}")
             log_gemini("PROCESS STARTING...")
 
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                env=env,
-                cwd=Config.WORKSPACE_DIR,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.DEVNULL,
-            )
+            max_retries = 3
+            retry_count = 0
+            backoff = 5 # Start with 5s backoff
 
-            # stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-            stdout, stderr = await proc.communicate()
+            while retry_count < max_retries:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    env=env,
+                    cwd=Config.WORKSPACE_DIR,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    stdin=asyncio.subprocess.DEVNULL,
+                )
 
-            out_str = stdout.decode(errors="ignore")
-            err_str = stderr.decode(errors="ignore")
+                stdout, stderr = await proc.communicate()
 
-            log_gemini("PROCESS FINISHED")
-            log_gemini(f"RETURN CODE: {proc.returncode}")
-            log_gemini("STDOUT FULL:\n" + out_str)
-            log_gemini("STDERR FULL:\n" + err_str)
+                out_str = stdout.decode(errors="ignore")
+                err_str = stderr.decode(errors="ignore")
+
+                log_gemini(f"PROCESS FINISHED (Attempt {retry_count + 1})")
+                log_gemini(f"RETURN CODE: {proc.returncode}")
+                
+                # Check for 429 Too Many Requests in stderr or stdout
+                if "429" in out_str or "429" in err_str or "Too Many Requests" in out_str or "Too Many Requests" in err_str or "RESOURCE_EXHAUSTED" in out_str:
+                    retry_count += 1
+                    if retry_count < max_retries:
+                        log_gemini(f"RATE LIMIT: Hit 429, retrying in {backoff}s...")
+                        await asyncio.sleep(backoff)
+                        backoff *= 2
+                        continue
+                
+                # If not a rate limit, or we're out of retries, proceed to parse
+                break
 
             duration = round(time.time() - start_time, 2)
             log_gemini(f"EXECUTION TIME: {duration}s")
 
             # Extract JSON block from stdout (ignore any error lines before it)
+            # Find the LAST { and FIRST } that wrap a valid json
+            # Or find all and try to parse
             json_start = out_str.find("{")
             json_end = out_str.rfind("}") + 1
 
             if json_start == -1 or json_end == 0:
                 log_gemini("RESULT: No JSON found in output.")
+                # If we had a 429 and failed all retries, return that specifically
+                if "429" in out_str or "429" in err_str:
+                    return False, "Gemini Rate Limit Exceeded (429). Please wait a few seconds."
                 return False, "No JSON output"
 
             json_str = out_str[json_start:json_end]

@@ -41,11 +41,13 @@ The table below previews emmu’s key demonstrations. Click the videos to play t
 
 ---
 
+
 # Emmu for CTF Challenges
 
 Emmu autonomously solves CTF challenges across multiple categories. Expand a category to see Emmu in action.
 
 ---
+
 <details>
 <summary><strong>🔐 Crypto</strong> &nbsp;—&nbsp; <em>2 challenges</em></summary>
 <br>
@@ -76,7 +78,7 @@ Emmu decodes a multi-layered cipher challenge involving base64 and ROT13 transfo
 <table>
 <tr>
 <td align="center" width="460">
-<video src="https://d2b6stxjw39da8.cloudfront.net/87qoh%2Fpreview%2F76407919%2Fmain_x360.mp4?response-content-disposition=inline%3Bfilename%3D%22main_x360.mp4%22%3B&response-content-type=video%2Fmp4&Expires=1774015855&Signature=ZzK2lpuDtNSmLGcJ5OAJLJ7LZiBOfmUXFXZ2sxVLVE8mPUxjHyVgb2id5iuPLsy6qmn4BfN4aZ3ifzb1lExiCXxXniYsdXDaefEe8Cs4-IuiK-1r9MHSd9ESeRELemWM1s8WaR~-rEZ-eHd~HwYCZGgGjjx5x72T67F3cEiv0gA9FlNza-MBL7UaZZY6B-afnOjn6PoeijPoHgplweZ~27ObciZNTt2ioYY3nCZ3Yy8Zi0ye942a8Wn7285PlF9qHKf5cAxZzSQ0MBPJ1Asa2OioBNgY~W2cM7FxmEiLBmScgXiAP8NeiOU7oKwB~wu-FrrjQ8vJAA4f~V5ZpaiaNg__&Key-Pair-Id=APKAJT5WQLLEOADKLHBQ" controls width="440" height="250" style="border-radius:10px;object-fit:cover;"></video>
+<video src="https://d2b6stxjw39da8.cloudfront.net/87qoh%2Fpreview%2F76407919%2Fmain_x360.mp4" controls width="440" height="250" style="border-radius:10px;object-fit:cover;"></video>
 <img src="https://github.com/user-attachments/assets/fef2da18-4601-4de2-9876-a845fc6331f4" width="440" style="border-radius:10px;border:1px solid #222;"/>
 <img src="https://github.com/user-attachments/assets/c365267c-c058-4e42-a8e0-eb732f87685" width="440" style="border-radius:10px;border:1px solid #222;"/>
 </td>
@@ -126,18 +128,41 @@ Emmu breaks a non-standard RSA variant where the modulus is structured as \( n =
 ---
 
 <details>
-<summary><strong>🌐 Web</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
+<summary><strong>🌐 Web</strong> &nbsp;—&nbsp; <em>1 challenge</em></summary>
 <br>
-<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
-</details>
 
----
+<table>
+<tr>
+<td align="center" width="460">
+<img src="https://github.com/user-attachments/assets/88eaa390-17b4-4b97-9f2d-e325854c7fb4" width="440" style="border-radius:10px;border:1px solid #222;"/>
+<img src="https://github.com/user-attachments/assets/e627b616-60d0-4d3e-8063-04e41d76d83d" width="440" style="border-radius:10px;border:1px solid #222;"/>
+</td>
+<td valign="top" width="360">
+
+### 🧪 SSTI 1
+**Difficulty:** `Easy`&nbsp; **Category:** `Web` **Provider:** `picoCTF`
+
+Emmu exploits a Server-Side Template Injection (SSTI) vulnerability to achieve remote code execution and retrieve sensitive data from the server.
+
+**Techniques used:**
+- SSTI detection using `{{7*7}}`
+- Python object introspection via `__subclasses__()`
+- Identifying `os` execution primitives
+- Command execution using `os.popen()`
+- File system enumeration & flag extraction
+
+**Result:**
+- Successfully executed arbitrary commands on the server
+- Retrieved flag from local environment
+
+</td>
+</tr>
+</table>
+
+<br>
 
 <details>
-<summary><strong>🔬 Forensics</strong> &nbsp;—&nbsp; <em>coming soon</em></summary>
-<br>
-<p align="center"><em>Challenges will appear here as Emmu solves them.</em></p>
-</details>
+<summary><strong>📄 Writeup</strong></summary>
 
 ---
 
