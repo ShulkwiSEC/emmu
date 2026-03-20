@@ -26,6 +26,7 @@ def log_gemini(message: str):
 class GeminiBridge:
     _mcp_registered = False
     _installed = False
+    _history = {} # Session-based history: {session_id: [{"role": "user", "content": "..."}, ...]}
 
     # -------------------------------------------------------
     # INSTALL + CONFIG
@@ -137,12 +138,12 @@ class GeminiBridge:
     # -------------------------------------------------------
 
     @classmethod
-    async def run(cls, prompt: str, specialist_key: Optional[str] = None) -> Tuple[bool, str]:
+    async def run(cls, prompt: str, specialist_key: Optional[str] = None, session_id: str = "default") -> Tuple[bool, str]:
     
         start_time = time.time()
 
         log_gemini("----------------------------------------------------")
-        log_gemini("NEW GEMINI RUN")
+        log_gemini(f"NEW GEMINI RUN [Session: {session_id}]")
         log_gemini(f"Prompt length: {len(prompt)}")
 
         try:
@@ -165,12 +166,25 @@ class GeminiBridge:
             if specialist_key:
                 persona += f"\nMODE: {specialist_key.upper()}"
 
-            full_prompt = f"{persona}\n\nTask: {prompt}"
+            # ── BUILD CONTEXT FROM HISTORY ──
+            history_str = ""
+            if session_id not in cls._history:
+                cls._history[session_id] = []
+            
+            # Use last 10 messages for context
+            recent_history = cls._history[session_id][-10:]
+            if recent_history:
+                history_str = "\n\nCONVERSATION HISTORY:\n"
+                for msg in recent_history:
+                    role = "User" if msg["role"] == "user" else "Assistant"
+                    history_str += f"{role}: {msg['content']}\n"
+
+            full_prompt = f"{persona}{history_str}\n\nTask: {prompt}"
 
             cmd = [
                 "gemini-cli",
                 "--yolo",
-                "--model", "gemini-2.5-pro",  # you could comment this if you have payed account aka mony 💸
+                "--model", "gemini-3-flash-preview",  # you could comment this if you have payed account aka mony 💸
                 "--allowed-mcp-server-names", "emmu-core",
                 "--output-format", "json",
                 full_prompt,
@@ -224,6 +238,13 @@ class GeminiBridge:
             if not response_text or "[EMMU_IDLE]" in response_text:
                 log_gemini("RESULT: Gemini returned idle response.")
                 return False, "Gemini idle"
+
+            # ── SAVE TO HISTORY ──
+            cls._history[session_id].append({"role": "user", "content": prompt})
+            cls._history[session_id].append({"role": "assistant", "content": response_text})
+            # Keep buffer lean (last 20 messages max)
+            if len(cls._history[session_id]) > 20:
+                cls._history[session_id] = cls._history[session_id][-20:]
 
             log_gemini("RESULT: SUCCESS")
             log_gemini(f"RESPONSE: {response_text[:300]}")

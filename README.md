@@ -46,9 +46,8 @@ The table below previews emmu’s key demonstrations. Click the videos to play t
 Emmu autonomously solves CTF challenges across multiple categories. Expand a category to see Emmu in action.
 
 ---
-
 <details>
-<summary><strong>🔐 Crypto</strong> &nbsp;—&nbsp; <em>1 challenge</em></summary>
+<summary><strong>🔐 Crypto</strong> &nbsp;—&nbsp; <em>2 challenges</em></summary>
 <br>
 
 <table>
@@ -59,7 +58,7 @@ Emmu autonomously solves CTF challenges across multiple categories. Expand a cat
 <td valign="top" width="360">
 
 ### 🔓 Broken Cipher
-**Difficulty:** `Medium`&nbsp; **Category:** `Crypto`
+**Difficulty:** `Medium`&nbsp; **Category:** `Crypto` **Porvider**: `AI GENRATED`
 
 Emmu decodes a multi-layered cipher challenge involving base64 and ROT13 transformations, deriving the flag step by step without guessing.
 
@@ -67,6 +66,32 @@ Emmu decodes a multi-layered cipher challenge involving base64 and ROT13 transfo
 - Base64 decoding
 - ROT13 cipher identification
 - Multi-step flag reconstruction
+
+</td>
+</tr>
+</table>
+
+<br>
+
+<table>
+<tr>
+<td align="center" width="460">
+<video src="https://d2b6stxjw39da8.cloudfront.net/87qoh%2Fpreview%2F76407919%2Fmain_x360.mp4?response-content-disposition=inline%3Bfilename%3D%22main_x360.mp4%22%3B&response-content-type=video%2Fmp4&Expires=1774015855&Signature=ZzK2lpuDtNSmLGcJ5OAJLJ7LZiBOfmUXFXZ2sxVLVE8mPUxjHyVgb2id5iuPLsy6qmn4BfN4aZ3ifzb1lExiCXxXniYsdXDaefEe8Cs4-IuiK-1r9MHSd9ESeRELemWM1s8WaR~-rEZ-eHd~HwYCZGgGjjx5x72T67F3cEiv0gA9FlNza-MBL7UaZZY6B-afnOjn6PoeijPoHgplweZ~27ObciZNTt2ioYY3nCZ3Yy8Zi0ye942a8Wn7285PlF9qHKf5cAxZzSQ0MBPJ1Asa2OioBNgY~W2cM7FxmEiLBmScgXiAP8NeiOU7oKwB~wu-FrrjQ8vJAA4f~V5ZpaiaNg__&Key-Pair-Id=APKAJT5WQLLEOADKLHBQ" controls width="440" height="250" style="border-radius:10px;object-fit:cover;"></video>
+<img src="https://github.com/user-attachments/assets/fef2da18-4601-4de2-9876-a845fc6331f4" width="440" style="border-radius:10px;border:1px solid #222;"/>
+<img src="https://github.com/user-attachments/assets/c365267c-c058-4e42-a8e0-eb732f87685" width="440" style="border-radius:10px;border:1px solid #222;"/>
+</td>
+<td valign="top" width="360">
+
+### 🧩 Square Pea
+**Difficulty:** `Hard`&nbsp; **Category:** `Crypto` , **Porvider**: FlagYard 
+
+Emmu breaks a non-standard RSA variant where the modulus is structured as \( n = p^2 q \), leveraging algebraic hints to recover prime factors and solve a discrete logarithm efficiently.
+
+**Techniques used:**
+- GCD-based factor recovery from crafted hints
+- Exploiting modulus structure \( p^2 q \)
+- Discrete logarithm reduction modulo \( p^2 \)
+- Binomial expansion & lifting techniques (Paillier-style attack)
 
 </td>
 </tr>
@@ -187,9 +212,9 @@ After deployment, the web dashboard will also be available at:
 ```
 http://localhost:5000
 ```
+---
 
 This approach ensures a **reproducible environment** and simplifies dependency management for security tooling.
----
 
 
 ## 🏗️ Architecture

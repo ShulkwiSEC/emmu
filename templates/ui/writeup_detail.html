@@ -7,106 +7,478 @@
 
 <!-- Mermaid for UML -->
 <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-<script>mermaid.initialize({ startOnLoad: true, theme: 'dark' });</script>
+<script>mermaid.initialize({ startOnLoad: false, theme: 'dark' });</script>
 
-<!-- Markdown rendering in frontend for flexibility -->
+<!-- Markdown rendering -->
 <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.0.0/dist/markdown-it.min.js"></script>
 
-<div style="max-width: 900px; margin: 0 auto;">
-    <a href="/writeups"
-        style="text-decoration: none; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; margin-bottom: 2rem; font-weight: 600;">
-        <i class="fas fa-chevron-left">🔙 BACK</i>
-    </a>
-
-    <div style="margin-bottom: 4rem;">
-        <div
-            style="height: 450px; width: 100%; border-radius: 1.5rem; overflow: hidden; margin-bottom: 3rem; border: 1px solid var(--border-color); position: relative;">
-            <img src="{{ writeup.image_url }}" alt="{{ writeup.title }}"
-                style="width: 100%; height: 100%; object-fit: cover;">
-            <div
-                style="position: absolute; bottom: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(0deg, rgba(0,0,0,0.8) 0%, transparent 100%);">
-            </div>
-
-            <div style="position: absolute; bottom: 2.5rem; left: 2.5rem; right: 2.5rem;">
-                <div
-                    style="color: var(--accent-color); font-weight: 800; text-transform: uppercase; letter-spacing: 2px; font-size: 0.9rem; margin-bottom: 0.5rem;">
-                    {{ writeup.date }} | {{ writeup.author }}</div>
-                <h1
-                    style="color: white; font-size: 3.5rem; line-height: 1.1; letter-spacing: -2px; margin-bottom: 1rem;">
-                    {{ writeup.title }}</h1>
-                <p style="color: rgba(255,255,255,0.8); font-size: 1.25rem;">{{ writeup.subtitle }}</p>
-            </div>
-        </div>
-
-        <div id="markdown-content" class="technical-writeup"
-            style="color: rgba(255,255,255,0.9); line-height: 1.8; font-size: 1.15rem;">
-            <!-- Content will be rendered here -->
-            <div style="display: none;" id="raw-content">{{ writeup.content }}</div>
-        </div>
-    </div>
-</div>
-
 <style>
-    .technical-writeup p {
-        margin-bottom: 2rem;
-    }
+/* ── Scoped vars ── */
+.wu-page {
+  --wu-accent:      #39ff14;
+  --wu-accent-dim:  rgba(57,255,20,0.10);
+  --wu-accent-glow: 0 0 20px rgba(57,255,20,0.3);
+  --wu-surface:     #0f0f0f;
+  --wu-surface2:    #161616;
+  --wu-border:      rgba(255,255,255,0.07);
+  --wu-text:        rgba(255,255,255,0.88);
+  --wu-muted:       rgba(255,255,255,0.42);
+  --wu-red:         #ff4444;
+  --wu-yellow:      #ffd166;
+  --wu-radius:      1rem;
+  --wu-mono:        'IBM Plex Mono', monospace;
+  --wu-display:     'Syne', sans-serif;
+  --wu-serif:       'Instrument Serif', serif;
 
-    .technical-writeup h2 {
-        color: white;
-        margin-top: 3rem;
-        margin-bottom: 1.5rem;
-        border-bottom: 1px solid #333;
-        padding-bottom: 0.5rem;
-    }
+  color: var(--wu-text);
+}
 
-    .technical-writeup h3 {
-        color: var(--accent-color);
-        margin-top: 2rem;
-    }
+/* ── Wrapper ── */
+.wu-wrap {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 7rem;
+}
 
-    .technical-writeup code {
-        background: #111;
-        padding: 0.2rem 0.5rem;
-        border-radius: 0.3rem;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.9rem;
-        border: 1px solid #333;
-    }
+/* ── Back link ── */
+.wu-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--wu-display);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--wu-muted);
+  text-decoration: none;
+  margin-bottom: 2.25rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid transparent;
+  transition: color .18s, border-color .18s;
+}
+.wu-back:hover { color: var(--wu-accent); border-color: var(--wu-accent); }
+.wu-back svg { width:13px; height:13px; stroke:currentColor; fill:none; stroke-width:2.5; flex-shrink:0; }
 
-    .technical-writeup pre {
-        background: #050505;
-        padding: 2rem;
-        border-radius: 1rem;
-        border: 1px solid var(--border-color);
-        overflow-x: auto;
-        margin-bottom: 2.5rem;
-    }
+/* ── Hero ── */
+.wu-hero {
+  position: relative;
+  border-radius: 1.35rem;
+  overflow: hidden;
+  margin-bottom: 2rem;
+  aspect-ratio: 16 / 7;
+  border: 1px solid var(--wu-border);
+}
+@media(max-width:600px){ .wu-hero { aspect-ratio: 4/3; border-radius:.9rem; } }
 
-    .technical-writeup blockquote {
-        border-left: 4px solid var(--accent-color);
-        padding-left: 2rem;
-        font-style: italic;
-        color: var(--text-secondary);
-        margin: 3rem 0;
-    }
+.wu-hero img {
+  width:100%; height:100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 9s ease;
+}
+.wu-hero:hover img { transform: scale(1.05); }
+
+/* gradient + scanlines overlay */
+.wu-hero::after {
+  content:'';
+  position:absolute; inset:0;
+  background:
+    repeating-linear-gradient(0deg, rgba(0,0,0,.025) 0, rgba(0,0,0,.025) 1px, transparent 1px, transparent 3px),
+    linear-gradient(170deg, rgba(0,0,0,0) 25%, rgba(0,0,0,.88) 100%);
+  pointer-events:none;
+}
+
+.wu-hero-body {
+  position:absolute; bottom:0; left:0; right:0;
+  padding: clamp(1.1rem,4vw,2.25rem);
+  z-index:2;
+}
+.wu-hero-meta {
+  font-family: var(--wu-display);
+  font-size:.7rem; font-weight:700;
+  letter-spacing:.14em; text-transform:uppercase;
+  color: var(--wu-accent);
+  display:flex; flex-wrap:wrap; gap:.4rem .8rem;
+  margin-bottom:.6rem;
+}
+.wu-hero-meta .sep { opacity:.3; }
+.wu-hero-title {
+  font-family: var(--wu-display);
+  font-weight:800;
+  font-size: clamp(1.65rem, 5vw, 3rem);
+  line-height:1.05; letter-spacing:-.03em;
+  color:#fff; margin:0 0 .6rem;
+}
+.wu-hero-sub {
+  font-family: var(--wu-serif);
+  font-style:italic;
+  font-size: clamp(.95rem, 2.2vw, 1.15rem);
+  color:rgba(255,255,255,.68);
+  margin:0;
+}
+
+/* ── Tag strip ── */
+.wu-tags {
+  display:flex; flex-wrap:wrap; gap:.4rem;
+  margin-bottom:2.25rem;
+}
+.wu-tag {
+  font-family:var(--wu-display); font-size:.67rem; font-weight:700;
+  letter-spacing:.1em; text-transform:uppercase;
+  padding:.3rem .8rem; border-radius:999px;
+  border:1px solid var(--wu-border);
+  color:var(--wu-muted); background:var(--wu-surface);
+  white-space:nowrap;
+}
+.wu-tag.g { border-color:rgba(57,255,20,.35); color:var(--wu-accent); background:var(--wu-accent-dim); }
+.wu-tag.r { border-color:rgba(255,68,68,.3);  color:var(--wu-red);    background:rgba(255,68,68,.07); }
+.wu-tag.y { border-color:rgba(255,209,102,.3);color:var(--wu-yellow); background:rgba(255,209,102,.07); }
+
+/* ── Reading progress ── */
+#wu-prog {
+  position:fixed; top:0; left:0; height:2px;
+  background:var(--wu-accent);
+  box-shadow: var(--wu-accent-glow);
+  z-index:9999; width:0%;
+  transition: width .08s linear;
+}
+
+/* ── TOC ── */
+.wu-toc {
+  background:var(--wu-surface);
+  border:1px solid var(--wu-border);
+  border-radius:var(--wu-radius);
+  padding:1.1rem 1.35rem;
+  margin-bottom:2.25rem;
+}
+.wu-toc summary {
+  font-family:var(--wu-display); font-size:.72rem; font-weight:700;
+  letter-spacing:.12em; text-transform:uppercase;
+  color:var(--wu-accent); cursor:pointer; list-style:none;
+  display:flex; align-items:center; gap:.5rem; user-select:none;
+}
+.wu-toc summary::-webkit-details-marker { display:none; }
+.wu-toc summary::after { content:'▾'; margin-left:auto; color:var(--wu-muted); transition:transform .2s; }
+.wu-toc[open] summary::after { transform:rotate(180deg); }
+.wu-toc ul {
+  margin:.9rem 0 0; padding:0; list-style:none;
+  display:flex; flex-direction:column; gap:.15rem;
+}
+.wu-toc a {
+  display:block; font-family:var(--wu-display); font-size:.8rem;
+  color:var(--wu-muted); text-decoration:none;
+  padding:.28rem .65rem; border-left:2px solid transparent;
+  transition:color .15s, border-color .15s;
+}
+.wu-toc a:hover, .wu-toc a.on { color:var(--wu-accent); border-color:var(--wu-accent); }
+.wu-toc li.l3 a { padding-left:1.6rem; font-size:.75rem; }
+
+/* ── Article ── */
+.wu-article {
+  color:var(--wu-text);
+  line-height:1.88;
+  font-size: clamp(.98rem, 2.2vw, 1.11rem);
+  opacity:0; transform:translateY(16px);
+  transition: opacity .5s ease, transform .5s ease;
+}
+.wu-article.in { opacity:1; transform:none; }
+
+.wu-article h2 {
+  font-family:var(--wu-display); font-weight:800;
+  font-size:clamp(1.25rem,3.5vw,1.65rem);
+  color:#fff; margin:3.25rem 0 1.1rem;
+  padding-bottom:.5rem; border-bottom:1px solid var(--wu-border);
+  letter-spacing:-.02em; scroll-margin-top:4.5rem;
+}
+.wu-article h3 {
+  font-family:var(--wu-display); font-weight:700;
+  font-size:clamp(1rem,2.5vw,1.2rem);
+  color:var(--wu-accent); margin:2.25rem 0 .8rem;
+  scroll-margin-top:4.5rem;
+}
+.wu-article h4 {
+  font-family:var(--wu-display); font-weight:600; font-size:.98rem;
+  color:var(--wu-yellow); margin:1.8rem 0 .65rem;
+  scroll-margin-top:4.5rem;
+}
+.wu-article p { margin-bottom:1.5rem; }
+.wu-article a {
+  color:var(--wu-accent); text-decoration:underline;
+  text-decoration-color:rgba(57,255,20,.32); text-underline-offset:3px;
+  transition:text-decoration-color .15s;
+}
+.wu-article a:hover { text-decoration-color:var(--wu-accent); }
+
+/* inline code */
+.wu-article code {
+  font-family:var(--wu-mono); font-size:.84em;
+  background:var(--wu-surface2); color:var(--wu-accent);
+  padding:.13em .42em; border-radius:.28rem;
+  border:1px solid var(--wu-border); word-break:break-word;
+}
+
+/* code block */
+.wu-article pre {
+  position:relative;
+  background:#050505;
+  border:1px solid var(--wu-border);
+  border-left:3px solid var(--wu-accent);
+  border-radius:.85rem;
+  padding:1.4rem 1.4rem 1.4rem 1.6rem;
+  overflow-x:auto; -webkit-overflow-scrolling:touch;
+  margin:0 0 1.8rem;
+}
+.wu-article pre code {
+  background:none; border:none;
+  color:rgba(255,255,255,.8);
+  padding:0; font-size:.8rem; line-height:1.72;
+  white-space:pre; word-break:normal;
+}
+
+/* copy btn */
+.wu-copy {
+  position:absolute; top:.55rem; right:.55rem;
+  font-family:var(--wu-display); font-size:.62rem; font-weight:700;
+  letter-spacing:.09em; text-transform:uppercase;
+  background:var(--wu-surface2); color:var(--wu-muted);
+  border:1px solid var(--wu-border); border-radius:.35rem;
+  padding:.22rem .55rem; cursor:pointer;
+  transition:color .15s, border-color .15s;
+}
+.wu-copy:hover, .wu-copy.ok { color:var(--wu-accent); border-color:var(--wu-accent); }
+
+/* blockquote */
+.wu-article blockquote {
+  margin:2.25rem 0;
+  padding:1.1rem 1.4rem;
+  border-left:3px solid var(--wu-accent);
+  background:var(--wu-accent-dim);
+  border-radius:0 .7rem .7rem 0;
+  font-style:italic; color:rgba(255,255,255,.68);
+}
+.wu-article blockquote p { margin:0; }
+
+/* table */
+.wu-article table {
+  width:100%; border-collapse:collapse;
+  margin-bottom:1.8rem; font-size:.88rem;
+  display:block; overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.wu-article th {
+  font-family:var(--wu-display); font-weight:700;
+  font-size:.68rem; letter-spacing:.1em; text-transform:uppercase;
+  background:var(--wu-surface2); color:var(--wu-accent);
+  padding:.6rem .95rem; border:1px solid var(--wu-border);
+  text-align:left; white-space:nowrap;
+}
+.wu-article td {
+  padding:.55rem .95rem;
+  border:1px solid var(--wu-border); vertical-align:top;
+}
+.wu-article tr:nth-child(even) td { background:rgba(255,255,255,.02); }
+
+/* images */
+.wu-article img {
+  max-width:100%; border-radius:.7rem;
+  border:1px solid var(--wu-border);
+  display:block; margin:1.5rem auto;
+}
+
+/* lists */
+.wu-article ul, .wu-article ol { padding-left:1.4rem; margin-bottom:1.5rem; }
+.wu-article li { margin-bottom:.35rem; }
+.wu-article ul li::marker { color:var(--wu-accent); }
+.wu-article ol li::marker { color:var(--wu-accent); font-family:var(--wu-display); font-weight:700; }
+
+/* hr */
+.wu-article hr { border:none; border-top:1px solid var(--wu-border); margin:2.75rem 0; }
+
+/* mermaid */
+.wu-article .mermaid {
+  background:var(--wu-surface); border:1px solid var(--wu-border);
+  border-radius:.85rem; padding:1.4rem;
+  margin:1.8rem 0; overflow-x:auto; text-align:center;
+}
+
+/* ── Footer card ── */
+.wu-foot {
+  margin-top:3.75rem;
+  padding:1.75rem;
+  background:var(--wu-surface);
+  border:1px solid var(--wu-border);
+  border-radius:var(--wu-radius);
+  display:flex; flex-wrap:wrap;
+  align-items:center; justify-content:space-between;
+  gap:1rem;
+}
+.wu-foot-item label {
+  display:block;
+  font-family:var(--wu-display); font-size:.65rem; font-weight:700;
+  letter-spacing:.12em; text-transform:uppercase;
+  color:var(--wu-muted); margin-bottom:.3rem;
+}
+.wu-foot-item span {
+  font-family:var(--wu-display); font-weight:800;
+  font-size:1rem; color:#fff;
+}
+.wu-foot-btn {
+  display:inline-flex; align-items:center; gap:.45rem;
+  font-family:var(--wu-display); font-size:.72rem; font-weight:700;
+  letter-spacing:.1em; text-transform:uppercase;
+  padding:.6rem 1.3rem; border-radius:999px;
+  border:1.5px solid var(--wu-accent);
+  color:var(--wu-accent); text-decoration:none;
+  transition:background .18s;
+}
+.wu-foot-btn:hover { background:var(--wu-accent-dim); }
+.wu-foot-btn svg { width:12px; height:12px; stroke:currentColor; fill:none; stroke-width:2.5; }
+
+@media(max-width:480px){
+  .wu-wrap { padding:1.4rem .9rem 5rem; }
+  .wu-foot { flex-direction:column; align-items:flex-start; }
+}
 </style>
 
+<!-- Progress bar -->
+<div id="wu-prog"></div>
+
+<div class="wu-page">
+<div class="wu-wrap">
+
+  <!-- Back -->
+  <a href="/writeups" class="wu-back">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+    All Writeups
+  </a>
+
+  <!-- Hero -->
+  <div class="wu-hero">
+    <img src="{{ writeup.image_url }}" alt="{{ writeup.title }}" loading="eager">
+    <div class="wu-hero-body">
+      <div class="wu-hero-meta">
+        <span>{{ writeup.date }}</span>
+        <span class="sep">·</span>
+        <span>{{ writeup.author }}</span>
+      </div>
+      <h1 class="wu-hero-title">{{ writeup.title }}</h1>
+      <p class="wu-hero-sub">{{ writeup.subtitle }}</p>
+    </div>
+  </div>
+
+  <!-- Tags -->
+  <div class="wu-tags">
+    <span class="wu-tag g">Writeup</span>
+    <span class="wu-tag r">Security</span>
+    <span class="wu-tag y">CTF / Bug Bounty</span>
+  </div>
+
+  <!-- TOC -->
+  <details class="wu-toc" id="wu-toc">
+    <summary>Table of Contents</summary>
+    <ul id="wu-toc-list"></ul>
+  </details>
+
+  <!-- Article -->
+  <article class="wu-article" id="wu-article">
+    <div style="display:none" id="wu-raw">{{ writeup.content }}</div>
+  </article>
+
+  <!-- Footer -->
+  <div class="wu-foot">
+    <div class="wu-foot-item">
+      <label>Author</label>
+      <span>{{ writeup.author }}</span>
+    </div>
+    <div class="wu-foot-item">
+      <label>Published</label>
+      <span>{{ writeup.date }}</span>
+    </div>
+    <a href="/writeups" class="wu-foot-btn">
+      <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+      Back to Writeups
+    </a>
+  </div>
+
+</div>
+</div>
+
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const md = window.markdownit({
-            html: true,
-            linkify: true,
-            typographer: true // SmartyPants equivalent
-        });
+(function(){
+  /* 1 ── Render markdown */
+  var md = window.markdownit({ html:true, linkify:true, typographer:true });
+  var raw = document.getElementById('wu-raw').textContent;
+  var art = document.getElementById('wu-article');
+  art.innerHTML = md.render(raw);
 
-        // Add custom rendering for Mermaid and Math if needed, or just let the lib handle blocks
-        const raw = document.getElementById('raw-content').textContent;
-        const result = md.render(raw);
-        document.getElementById('markdown-content').innerHTML = result;
-
-        // Re-process Mermaid diagrams if any were rendered as <pre class="mermaid">
-        // (This would need specific logic if we want standard markdown fence -> mermaid)
-        // For now, let's assume agents write <div class="mermaid"> blocks or we handle fences.
+  /* 2 ── Copy buttons */
+  art.querySelectorAll('pre').forEach(function(pre){
+    var btn = document.createElement('button');
+    btn.className = 'wu-copy';
+    btn.textContent = 'Copy';
+    pre.appendChild(btn);
+    btn.addEventListener('click', function(){
+      var code = pre.querySelector('code');
+      var text = (code ? code.textContent : pre.textContent).replace(/Copy$/,'').trim();
+      navigator.clipboard.writeText(text).then(function(){
+        btn.textContent = 'Copied!'; btn.classList.add('ok');
+        setTimeout(function(){ btn.textContent='Copy'; btn.classList.remove('ok'); }, 2000);
+      });
     });
+  });
+
+  /* 3 ── Auto TOC */
+  var tocList = document.getElementById('wu-toc-list');
+  var heads = art.querySelectorAll('h2, h3');
+  if(heads.length < 2){
+    document.getElementById('wu-toc').style.display = 'none';
+  } else {
+    heads.forEach(function(h, i){
+      if(!h.id) h.id = 'wuh' + i;
+      var li = document.createElement('li');
+      li.className = h.tagName === 'H3' ? 'l3' : '';
+      var a = document.createElement('a');
+      a.href = '#' + h.id;
+      a.textContent = h.textContent;
+      li.appendChild(a); tocList.appendChild(li);
+    });
+  }
+
+  /* 4 ── Scroll: progress + active TOC */
+  var prog = document.getElementById('wu-prog');
+  var links = tocList.querySelectorAll('a');
+  var hArr = Array.from(heads);
+  function onScroll(){
+    var doc = document.documentElement;
+    var top = doc.scrollTop || document.body.scrollTop;
+    var h = doc.scrollHeight - doc.clientHeight;
+    prog.style.width = (h > 0 ? (top/h)*100 : 0) + '%';
+    var scrollY = window.scrollY + 110;
+    var active = null;
+    hArr.forEach(function(hd){ if(hd.getBoundingClientRect().top + window.scrollY <= scrollY) active = hd; });
+    links.forEach(function(a){ a.classList.toggle('on', active && a.hash === '#' + active.id); });
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+
+  /* 5 ── TOC smooth scroll */
+  tocList.addEventListener('click', function(e){
+    var a = e.target.closest('a');
+    if(!a) return;
+    e.preventDefault();
+    var t = document.getElementById(a.hash.slice(1));
+    if(t) t.scrollIntoView({behavior:'smooth', block:'start'});
+  });
+
+  /* 6 ── Mermaid */
+  if(window.mermaid){
+    try { mermaid.run({ nodes: art.querySelectorAll('.mermaid') }); } catch(e){}
+  }
+
+  /* 7 ── Fade-in article */
+  requestAnimationFrame(function(){
+    requestAnimationFrame(function(){ art.classList.add('in'); });
+  });
+})();
 </script>
 {% endblock %}
