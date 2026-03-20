@@ -152,7 +152,7 @@ class GeminiBridge:
 
             env = os.environ.copy()
 
-            base_persona = getattr(Config, "INSTRUCTIONS", "")
+            base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
 
             persona = (
                 f"{base_persona}\n\n"
