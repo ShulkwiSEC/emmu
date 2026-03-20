@@ -9,14 +9,16 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+from core.core.config import Config
 from mcp.server.fastmcp import FastMCP
 
-# Setup logging to file (so we don't pollute stdout, which we need for MCP over stdio)
-os.makedirs("emmu_logs", exist_ok=True)
+# Setup logging to file using absolute path from Config
+log_dir = Config.LOGS_DIR
+os.makedirs(log_dir, exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    filename="emmu_logs/emmu_mcp_server.log",
+    filename=os.path.join(log_dir, "emmu_mcp_server.log"),
 )
 logger = logging.getLogger("mcp-emmu-server")
 

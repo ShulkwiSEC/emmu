@@ -83,7 +83,7 @@ class GeminiBridge:
 
         settings_path = os.path.join(gemini_dir, "settings.json")
 
-        root = "/mnt/c/Users/shulkwi/Desktop/Work/emmu"
+        root = Config.BASE_DIR
 
         settings_data = {
             "ide": {"hasSeenNudge": True},
@@ -168,20 +168,22 @@ class GeminiBridge:
             full_prompt = f"{persona}\n\nTask: {prompt}"
 
             cmd = [
-                "/usr/bin/gemini-cli",
+                "gemini-cli",
                 "--yolo",
-                "--model", "gemini-2.5-flash",  # you could comment this if you have payed account aka mony 💸
+                "--model", "gemini-2.5-pro",  # you could comment this if you have payed account aka mony 💸
                 "--allowed-mcp-server-names", "emmu-core",
                 "--output-format", "json",
                 full_prompt,
             ]
 
             log_gemini(f"COMMAND: {cmd}")
+            log_gemini(f"CWD: {Config.WORKSPACE_DIR}")
             log_gemini("PROCESS STARTING...")
 
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 env=env,
+                cwd=Config.WORKSPACE_DIR,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 stdin=asyncio.subprocess.DEVNULL,

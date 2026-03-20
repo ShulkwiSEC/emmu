@@ -208,6 +208,19 @@
     {% endfor %}
   </div><!-- /ma-grid -->
 
+  <!-- ═══ FLOATING BULK BAR ═══ -->
+  <div id="bulk-bar" class="ma-floatbar">
+    <div class="ma-floatbar__left">
+      <span id="selected-count" class="ma-floatbar__count">0</span>
+      <span class="ma-floatbar__lbl">selected</span>
+    </div>
+    <div class="ma-floatbar__actions">
+      <button class="ma-btn ma-btn--ghost ma-btn--sm" onclick="cancelSelection()">CANCEL</button>
+      <button class="ma-btn ma-btn--primary ma-btn--sm" onclick="bulkAction('relaunch')">RELAUNCH</button>
+      <button class="ma-btn ma-btn--primary ma-btn--sm" style="background:var(--ma-red); border-color:var(--ma-red); color:white" onclick="bulkAction('delete')">DELETE</button>
+    </div>
+  </div>
+
   {% else %}
   <div class="ma-empty">
     <div class="ma-empty__glyph">📱</div>
@@ -951,7 +964,7 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
 .ma-floatbar__lbl { font-size: .65rem; color: var(--ma-muted); letter-spacing: .08em; }
 .ma-floatbar__actions { display: flex; gap: .35rem; flex-wrap: wrap; }
 
-.ma-card__check { position: absolute; top: .9rem; right: .9rem; z-index: 5; }
+.ma-card__check { position: absolute; top: .9rem; left: .5rem; z-index: 5; }
 .ma-card.selected-target { border-color: rgba(0,255,100,.5); background: rgba(0,255,100,.03); }
 .ma-selectall { display: flex; align-items: center; gap: .4rem; padding-right: .9rem; border-right: 1px solid rgba(255,255,255,.06); }
 .ma-selectall__lbl { font-size: .65rem; font-weight: 700; color: var(--ma-muted); }
