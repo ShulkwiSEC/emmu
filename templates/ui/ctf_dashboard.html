@@ -1,0 +1,966 @@
+{% extends "ui/layout.html" %}
+{% block title %}CTF Manager{% endblock %}
+
+{% block content %}
+<div class="cm-root">
+  <div class="cm-grid-bg" aria-hidden="true"></div>
+
+  <!-- ══ HEADER ══════════════════════════════════════ -->
+  <header class="cm-header">
+    <div class="cm-header__left">
+      <div class="cm-header__badge">
+        <span class="cm-pulse-dot"></span>
+        Autonomous mode active
+      </div>
+      <h1 class="cm-title">CTF <span class="cm-title__accent">Manager</span></h1>
+      <p class="cm-subtitle">Orchestrate specialist AI nodes to automate competition mangment, challenge soultions, and writeups generation.</p>
+    </div>
+    <div class="cm-header__actions">
+      <a href="{{ url_for('ctf_templates') }}" class="cm-btn cm-btn--ghost">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><rect x="1.5" y="1.5" width="10" height="10" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 5h5M4 7.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+        Prompt Templates
+      </a>
+      <button class="cm-btn cm-btn--primary" onclick="openModal('addEventModal')">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Add Competition
+      </button>
+    </div>
+  </header>
+
+  <!-- ══ STATS ════════════════════════════════════════ -->
+  <div class="cm-stats">
+    <div class="cm-stat cm-stat--wide">
+      <div class="cm-stat__icon">🚩</div>
+      <div class="cm-stat__body">
+        <span class="cm-stat__label">Total Score</span>
+        <div class="cm-stat__val-row">
+          <span class="cm-stat__val">{{ stats.earned_points }}</span>
+          <span class="cm-stat__denom">/ {{ stats.total_points }}</span>
+        </div>
+        {% set total_p = stats.total_points if stats.total_points > 0 else 1 %}
+        <div class="cm-prog-track">
+          <div class="cm-prog-fill" style="width: {{ (stats.earned_points / total_p * 100)|round }}%"></div>
+        </div>
+      </div>
+    </div>
+    <div class="cm-stat">
+      <div class="cm-stat__icon cm-stat__icon--green">✓</div>
+      <div class="cm-stat__body">
+        <span class="cm-stat__label">Challenges Solved</span>
+        <div class="cm-stat__val-row">
+          <span class="cm-stat__val cm-stat__val--green">{{ stats.solved_challenges }}</span>
+          <span class="cm-stat__denom">/ {{ stats.total_challenges }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="cm-stat">
+      <div class="cm-stat__icon cm-stat__icon--blue">◈</div>
+      <div class="cm-stat__body">
+        <span class="cm-stat__label">Active Solvers</span>
+        <div class="cm-stat__val-row">
+          <span class="cm-stat__val cm-stat__val--blue">{{ stats.active_solvers }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="cm-stat">
+      <div class="cm-stat__icon cm-stat__icon--amber">⚔</div>
+      <div class="cm-stat__body">
+        <span class="cm-stat__label">Competitions</span>
+        <div class="cm-stat__val-row">
+          <span class="cm-stat__val">{{ stats.event_count }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ MAIN GRID ════════════════════════════════════ -->
+  <div class="cm-dash-grid">
+
+    <!-- Events -->
+    <main class="cm-events">
+      <div class="cm-events__head">
+        <h2 class="cm-events__title">Active Competitions</h2>
+        <span class="cm-events__count">{{ events|length }} Active</span>
+      </div>
+
+      {% if not events %}
+      <div class="cm-empty">
+        <div class="cm-empty__art">🏴‍☠️</div>
+        <h3 class="cm-empty__heading">No active missions</h3>
+        <p class="cm-empty__sub">Register a CTF platform to begin automated challenge extraction.</p>
+        <button class="cm-btn cm-btn--outline" onclick="openModal('addEventModal')">Initialize First Event</button>
+      </div>
+      {% else %}
+      <div class="cm-event-list">
+        {% for event in events %}
+        {% set percent = (event.solved_count / event.challenge_count * 100) if event.challenge_count > 0 else 0 %}
+        <div class="cm-event-row" id="event-card-{{ event.id }}" style="animation-delay: {{ loop.index0 * 60 }}ms">
+
+          <!-- Platform indicator -->
+          <div class="cm-event-row__plat cm-plat--{{ event.platform }}">
+            {{ event.platform[:2]|upper }}
+          </div>
+
+          <!-- Name + meta -->
+          <div class="cm-event-row__info">
+            <h3 class="cm-event-row__name">{{ event.name }}</h3>
+            <div class="cm-event-row__meta">
+              <span class="cm-event-row__platform">{{ event.platform }}</span>
+              {% if event.status == 'Scheduled' %}
+              <span class="cm-event-row__status cm-event-row__status--sched">
+                <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.5" stroke="currentColor" stroke-width="1.1"/><path d="M4.5 2.5v2.1l1.3 1.3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+                {{ event.scheduled_at | format_datetime }}
+              </span>
+              {% else %}
+              <span class="cm-event-row__status cm-event-row__status--live">
+                <span class="cm-live-dot"></span>Live
+              </span>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Progress -->
+          <div class="cm-event-row__prog">
+            <div class="cm-event-row__prog-labels">
+              <span id="progress-text-{{ event.id }}">{{ event.solved_count }}/{{ event.challenge_count }}</span>
+              <span class="cm-event-row__pct">{{ percent|round }}%</span>
+            </div>
+            <div class="cm-prog-track">
+              <div class="cm-prog-fill" id="progress-bar-{{ event.id }}" style="width: {{ percent }}%"></div>
+            </div>
+          </div>
+
+          <!-- Quick stats -->
+          <div class="cm-event-row__qstats">
+            <div class="cm-qstat">
+              <span class="cm-qstat__label">DL</span>
+              <span class="cm-qstat__val" id="stat-downloaded-{{ event.id }}">{{ event.stats.downloaded }}</span>
+            </div>
+            <div class="cm-qstat">
+              <span class="cm-qstat__label">AI</span>
+              <span class="cm-qstat__val cm-qstat__val--blue" id="stat-active-{{ event.id }}">{{ event.stats.active }}</span>
+            </div>
+            <div class="cm-qstat">
+              <span class="cm-qstat__label">OK</span>
+              <span class="cm-qstat__val cm-qstat__val--green" id="stat-solved-{{ event.id }}">{{ event.stats.solved }}</span>
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="cm-event-row__actions">
+            <a href="{{ url_for('ctf_event_detail', event_id=event.id) }}" class="cm-action-btn" title="Open Dashboard">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7h9M7 2.5l4.5 4.5L7 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <form action="{{ url_for('ctf_event_delete', event_id=event.id) }}" method="POST" class="cm-inline-form"
+                  onsubmit="return confirm('WARNING: Delete all event data?')">
+              <button type="submit" class="cm-action-btn cm-action-btn--danger" title="Delete Event">
+                <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 3.25h10M4.75 3.25V2.17a.58.58 0 0 1 .58-.58h2.34a.58.58 0 0 1 .58.58v1.08M8.25 5.92v3.25M4.75 5.92v3.25M2.17 3.25l.54 7.58a.58.58 0 0 0 .58.58h6.42a.58.58 0 0 0 .58-.58l.54-7.58" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </main>
+
+    <!-- Category sidebar -->
+    <aside class="cm-sidebar">
+      <div class="cm-intel-card">
+        <div class="cm-intel-card__head">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M6.5 1l1.5 3.2 3.4.5-2.45 2.38.58 3.37L6.5 8.83l-3.03 1.62.58-3.37L1.6 4.7l3.4-.5z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+          Intelligence Map
+          <span class="cm-intel-card__sub">Solved by category</span>
+        </div>
+        <div class="cm-intel-card__body">
+          {% for cat in stats.top_categories %}
+          <div class="cm-cat-item">
+            <div class="cm-cat-item__row">
+              <span class="cm-cat-item__name">{{ cat.name }}</span>
+              <span class="cm-cat-item__count">{{ cat.solved }}/{{ cat.total }}</span>
+            </div>
+            <div class="cm-prog-track cm-prog-track--mini">
+              <div class="cm-prog-fill cm-prog-fill--dim" style="width: {{ (cat.solved / cat.total * 100)|round }}%"></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </aside>
+
+  </div><!-- /.cm-dash-grid -->
+</div><!-- /.cm-root -->
+
+<!-- ══ MODAL — Add Competition ══════════════════════ -->
+<div id="addEventModal" class="cm-modal" role="dialog" aria-modal="true">
+  <div class="cm-modal__backdrop" onclick="closeModal('addEventModal')"></div>
+  <div class="cm-modal__box">
+
+    <div class="cm-modal__head">
+      <div>
+        <h2 class="cm-modal__title">Initialize Competition</h2>
+        <p class="cm-modal__sub">Register a new CTF event to the autonomous pipeline.</p>
+      </div>
+      <button class="cm-icon-btn" onclick="closeModal('addEventModal')" aria-label="Close">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1.5 1.5l11 11M12.5 1.5l-11 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <form action="{{ url_for('ctf_event_add') }}" method="POST" class="cm-form">
+      <div class="cm-form__body">
+        <div class="cm-form__grid">
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Event Name</label>
+            <input class="cm-input" type="text" name="name" placeholder="e.g. DEF CON Quals 2026" required>
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Platform Interface</label>
+            <div class="cm-sel-wrap">
+              <select class="cm-input cm-sel" name="platform">
+                <option value="ctfd">CTFd (Standard)</option>
+                <option value="rctf">rCTF (Alternative)</option>
+                <option value="custom">Custom Implementation</option>
+              </select>
+              <svg class="cm-sel-arr" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Scheduled Activation (keep it empty if its already active)</label>
+            <input class="cm-input" type="datetime-local" name="scheduled_at">
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Known Flag Format</label>
+            <input class="cm-input" type="text" name="flag_format" placeholder="flag{.*}">
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">API Discovery Endpoint</label>
+            <input class="cm-input" type="url" name="endpoint" placeholder="https://ctf.domain.com" required>
+          </div>
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Authentication Payload</label>
+            <input class="cm-input cm-input--mono" type="text" name="token" placeholder="Bearer eyJ… or session=…">
+          </div>
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Authorize Specialist Entities</label>
+            <div class="cm-agent-grid">
+              {% for agent in available_agents %}
+              <label class="cm-agent">
+                <input type="checkbox" name="agents" value="{{ agent.id }}" checked>
+                <div class="cm-agent__pill">
+                  <span class="cm-agent__name">{{ agent.name }}</span>
+                  <span class="cm-agent__type cm-agent__type--{{ agent.type|lower }}">{{ agent.type }}</span>
+                </div>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+
+        </div>
+      </div><!-- /.cm-form__body -->
+
+      <div class="cm-form__footer">
+        <button type="button" class="cm-btn cm-btn--ghost cm-btn--flex" onclick="closeModal('addEventModal')">Cancel</button>
+        <button type="submit" class="cm-btn cm-btn--primary cm-btn--flex2">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 6.5l3 3 7-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Establish Bridge
+        </button>
+      </div>
+    </form>
+
+  </div>
+</div>
+
+<style>
+/* ── Token scope ─────────────────────────────── */
+.cm-root, .cm-modal {
+  --_bg:    var(--bg-primary);
+  --_surf:  var(--bg-secondary);
+  --_card:  var(--card-bg);
+  --_b:     var(--border-color);
+  --_bhi:   var(--gt-border-hi);
+  --_bmid:  var(--gt-border-mid);
+  --_text:  var(--text-primary);
+  --_muted: var(--text-secondary);
+  --_blue:  var(--primary-color);
+  --_green: var(--success-color);
+  --_amber: var(--warning-color);
+  --_red:   var(--danger-color);
+  --_glass: var(--glass-bg);
+  --_glow:  var(--accent-glow);
+  --_shad:  var(--card-shadow);
+  --_r:     var(--radius);
+  --_rsm:   var(--radius-sm);
+  --_mono:  var(--font-mono);
+  --_ui:    var(--font-ui);
+  --_t:     var(--t);
+  --_ease:  var(--ease);
+}
+
+/* ── Root ────────────────────────────────────── */
+.cm-root {
+  position: relative;
+  padding: 2rem 2rem 5rem;
+  font-family: var(--_ui);
+  color: var(--_text);
+  max-width: 1400px;
+  margin: 0 auto;
+  animation: cm-page-in .6s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes cm-page-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Grid texture */
+.cm-grid-bg {
+  pointer-events: none;
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(var(--_b) 1px, transparent 1px),
+    linear-gradient(90deg, var(--_b) 1px, transparent 1px);
+  background-size: 52px 52px;
+  opacity: .22;
+  z-index: 0;
+}
+.cm-root > * { position: relative; z-index: 1; }
+
+/* ══════════════════════════════════════
+   HEADER
+══════════════════════════════════════ */
+.cm-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-bottom: 2.5rem;
+  padding-bottom: 2rem;
+  border-bottom: 1px solid var(--_b);
+  flex-wrap: wrap;
+}
+.cm-header__left { flex: 1; min-width: 0; }
+
+/* Status badge */
+.cm-header__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.85rem;
+  background: rgba(16,185,129,.08);
+  border: 1px solid rgba(16,185,129,.2);
+  border-radius: 100px;
+  color: var(--_green);
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 0.9rem;
+}
+
+/* Pulsing dot */
+.cm-pulse-dot {
+  width: 6px; height: 6px;
+  background: var(--_green);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--_green);
+  animation: cm-pulse 2s ease-in-out infinite;
+  display: inline-block;
+  flex-shrink: 0;
+}
+@keyframes cm-pulse {
+  0%,100% { transform: scale(1); opacity: 1; }
+  50%     { transform: scale(1.5); opacity: .5; }
+}
+
+.cm-title {
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  margin: 0 0 0.5rem;
+  line-height: 1;
+}
+.cm-title__accent {
+  color: var(--_blue);
+  text-shadow: 0 0 24px rgba(59,130,246,.35);
+}
+.cm-subtitle {
+  font-size: 0.85rem;
+  color: var(--_muted);
+  margin: 0;
+  max-width: 560px;
+  line-height: 1.6;
+}
+
+.cm-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+/* ══════════════════════════════════════
+   STATS
+══════════════════════════════════════ */
+.cm-stats {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr 1fr 1fr;
+  gap: 0.9rem;
+  margin-bottom: 2.5rem;
+}
+.cm-stat {
+  background: var(--_card);
+  border: 1px solid var(--_b);
+  border-radius: var(--_r);
+  padding: 1.25rem 1.4rem;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  transition: var(--_t);
+  position: relative;
+  overflow: hidden;
+}
+.cm-stat::after {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--_bhi);
+}
+.cm-stat:hover { border-color: var(--_bhi); transform: translateY(-2px); box-shadow: var(--_shad); }
+.cm-stat--wide { flex-wrap: nowrap; }
+
+.cm-stat__icon {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  background: var(--_glass);
+  border: 1px solid var(--_b);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+.cm-stat__icon--green { color: var(--_green); }
+.cm-stat__icon--blue  { color: var(--_blue); }
+.cm-stat__icon--amber { color: var(--_amber); }
+
+.cm-stat__body { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 0; }
+.cm-stat__label {
+  font-size: 0.6rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--_muted);
+}
+.cm-stat__val-row { display: flex; align-items: baseline; gap: 0.35rem; }
+.cm-stat__val {
+  font-size: clamp(1.4rem, 2.5vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+.cm-stat__val--green { color: var(--_green); }
+.cm-stat__val--blue  { color: var(--_blue); }
+.cm-stat__denom { font-size: 0.8rem; color: var(--_muted); font-family: var(--_mono); }
+
+/* Shared progress track */
+.cm-prog-track {
+  height: 4px;
+  background: var(--_b);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 0.6rem;
+}
+.cm-prog-track--mini { height: 3px; margin-top: 0; }
+.cm-prog-fill {
+  height: 100%;
+  background: linear-gradient(90deg, rgba(59,130,246,.6), var(--_blue));
+  border-radius: 2px;
+  box-shadow: 0 0 10px rgba(59,130,246,.35);
+  transition: width .8s cubic-bezier(.25,.8,.25,1);
+}
+.cm-prog-fill--dim { background: rgba(59,130,246,.55); box-shadow: none; }
+
+/* ══════════════════════════════════════
+   DASHBOARD GRID
+══════════════════════════════════════ */
+.cm-dash-grid {
+  display: grid;
+  grid-template-columns: 1fr 288px;
+  gap: 1.75rem;
+  align-items: start;
+}
+
+/* ── Events section ──────────────────── */
+.cm-events__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.1rem;
+}
+.cm-events__title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.cm-events__count {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--_muted);
+}
+
+/* ── Empty state ─────────────────────── */
+.cm-empty {
+  text-align: center;
+  padding: 5rem 2rem;
+  border: 1px dashed var(--_bhi);
+  border-radius: var(--_r);
+  background: var(--_card);
+}
+.cm-empty__art { font-size: 3.5rem; opacity: .2; margin-bottom: 1.5rem; }
+.cm-empty__heading { font-size: 1.2rem; font-weight: 800; margin: 0 0 0.5rem; }
+.cm-empty__sub { font-size: 0.8rem; color: var(--_muted); margin: 0 0 1.5rem; }
+
+/* ── Event row card ──────────────────── */
+.cm-event-list { display: flex; flex-direction: column; gap: 0.75rem; }
+
+.cm-event-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 180px 120px 80px;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.25rem 1.5rem;
+  background: var(--_card);
+  border: 1px solid var(--_b);
+  border-radius: var(--_r);
+  transition: var(--_t);
+  animation: cm-slide-up .5s cubic-bezier(.16,1,.3,1) both;
+}
+@keyframes cm-slide-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.cm-event-row:hover {
+  border-color: var(--_bhi);
+  background: rgba(255,255,255,.025);
+  box-shadow: var(--_shad);
+  transform: translateY(-1px);
+}
+
+/* Platform indicator */
+.cm-event-row__plat {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  border: 1px solid var(--_b);
+  background: var(--_glass);
+  flex-shrink: 0;
+}
+.cm-plat--ctfd   { color: var(--_blue);  border-color: rgba(59,130,246,.25);  background: rgba(59,130,246,.06); }
+.cm-plat--rctf   { color: var(--_red);   border-color: rgba(239,68,68,.25);   background: rgba(239,68,68,.06); }
+.cm-plat--custom { color: var(--_amber); border-color: rgba(245,158,11,.25);  background: rgba(245,158,11,.06); }
+
+/* Info col */
+.cm-event-row__name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  margin: 0 0 0.25rem;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-event-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.cm-event-row__platform { color: var(--_muted); }
+
+.cm-event-row__status--sched {
+  display: flex; align-items: center; gap: 0.3rem;
+  color: var(--_blue);
+}
+.cm-event-row__status--live {
+  display: flex; align-items: center; gap: 0.35rem;
+  color: var(--_green);
+}
+.cm-live-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: var(--_green);
+  box-shadow: 0 0 6px var(--_green);
+  animation: cm-pulse 2s ease-in-out infinite;
+}
+
+/* Progress col */
+.cm-event-row__prog { display: flex; flex-direction: column; gap: 0.4rem; }
+.cm-event-row__prog-labels {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--_mono);
+  font-size: 0.68rem;
+  color: var(--_muted);
+}
+.cm-event-row__pct { color: var(--_blue); font-weight: 600; }
+
+/* Quick stats col */
+.cm-event-row__qstats { display: flex; gap: 1rem; justify-content: center; }
+.cm-qstat { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; }
+.cm-qstat__label {
+  font-size: 0.55rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--_muted);
+}
+.cm-qstat__val {
+  font-family: var(--_mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.cm-qstat__val--blue  { color: var(--_blue); }
+.cm-qstat__val--green { color: var(--_green); }
+
+/* Actions col */
+.cm-event-row__actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
+.cm-inline-form { display: inline; }
+
+.cm-action-btn {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  background: var(--_glass);
+  border: 1px solid var(--_b);
+  color: var(--_text);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: var(--_t);
+  flex-shrink: 0;
+}
+.cm-action-btn:hover {
+  background: rgba(59,130,246,.12);
+  border-color: rgba(59,130,246,.35);
+  color: var(--_blue);
+}
+.cm-action-btn--danger { background: rgba(239,68,68,.06); border-color: rgba(239,68,68,.15); color: var(--_red); }
+.cm-action-btn--danger:hover { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.4); }
+
+/* ══════════════════════════════════════
+   INTELLIGENCE SIDEBAR
+══════════════════════════════════════ */
+.cm-intel-card {
+  background: var(--_card);
+  border: 1px solid var(--_b);
+  border-radius: var(--_r);
+  overflow: hidden;
+  position: sticky;
+  top: 1.5rem;
+}
+.cm-intel-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--_b);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--_text);
+}
+.cm-intel-card__sub {
+  font-size: 0.63rem;
+  font-weight: 500;
+  color: var(--_muted);
+  margin-left: auto;
+}
+.cm-intel-card__body { padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.85rem; }
+
+.cm-cat-item { display: flex; flex-direction: column; gap: 0.3rem; }
+.cm-cat-item__row { display: flex; justify-content: space-between; align-items: center; }
+.cm-cat-item__name  { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.cm-cat-item__count { font-family: var(--_mono); font-size: 0.65rem; color: var(--_muted); }
+
+/* ══════════════════════════════════════
+   BUTTONS
+══════════════════════════════════════ */
+.cm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-family: var(--_ui);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.6rem 1.2rem;
+  border-radius: var(--_rsm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: var(--_t);
+  text-decoration: none;
+  white-space: nowrap;
+  line-height: 1;
+}
+.cm-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.cm-btn--primary {
+  background: var(--_blue);
+  border-color: var(--_blue);
+  color: #fff;
+}
+.cm-btn--primary:hover:not(:disabled) { background: #2563eb; box-shadow: 0 0 24px rgba(59,130,246,.4); }
+
+.cm-btn--outline {
+  background: transparent;
+  border-color: var(--_bhi);
+  color: var(--_text);
+}
+.cm-btn--outline:hover:not(:disabled) { background: var(--_glass); border-color: var(--_blue); color: var(--_blue); }
+
+.cm-btn--ghost {
+  background: none;
+  border-color: var(--_b);
+  color: var(--_muted);
+}
+.cm-btn--ghost:hover { border-color: var(--_bhi); color: var(--_text); }
+
+.cm-btn--flex  { flex: 1; }
+.cm-btn--flex2 { flex: 2; }
+
+.cm-icon-btn {
+  background: none; border: 1px solid var(--_b); color: var(--_muted);
+  border-radius: var(--_rsm); width: 30px; height: 30px;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: var(--_t); padding: 0; flex-shrink: 0;
+}
+.cm-icon-btn:hover { border-color: var(--_bhi); color: var(--_text); }
+
+/* ══════════════════════════════════════
+   MODAL
+══════════════════════════════════════ */
+.cm-modal {
+  display: none;
+  position: fixed; inset: 0;
+  z-index: 1000;
+  align-items: center; justify-content: center;
+  height: 100vh;
+  overflow: auto
+}
+.cm-modal[style*="flex"] { display: flex !important; }
+
+.cm-modal__backdrop {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,.7);
+  backdrop-filter: blur(8px);
+}
+.cm-modal__box {
+  position: relative;
+  background: var(--_surf);
+  border: 1px solid var(--_bhi);
+  border-radius: var(--_r);
+  width: 100%;
+  max-width: 700px;
+  max-height: 90vh;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 32px 80px -16px rgba(0,0,0,.75);
+  animation: cm-pop .25s cubic-bezier(.34,1.56,.64,1) both;
+}
+@keyframes cm-pop {
+  from { opacity: 0; transform: scale(.95) translateY(-12px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.cm-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 1.5rem 1.75rem;
+  border-bottom: 1px solid var(--_b);
+  flex-shrink: 0;
+  gap: 1rem;
+}
+.cm-modal__title { font-size: 1.1rem; font-weight: 800; margin: 0 0 0.2rem; letter-spacing: -0.02em; }
+.cm-modal__sub   { font-size: 0.76rem; color: var(--_muted); margin: 0; }
+
+/* Form */
+.cm-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.cm-form__body {
+  flex: 1; overflow-y: auto;
+  padding: 1.5rem 1.75rem;
+  min-height: 0;
+}
+.cm-form__body::-webkit-scrollbar { width: 4px; }
+.cm-form__body::-webkit-scrollbar-thumb { background: var(--_bhi); border-radius: 2px; }
+
+.cm-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.cm-fg { display: flex; flex-direction: column; gap: 0.4rem; }
+.cm-fg--full { grid-column: 1 / -1; }
+
+.cm-label {
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--_muted);
+}
+.cm-input {
+  background: var(--_bg);
+  border: 1px solid var(--_bhi);
+  border-radius: var(--_rsm);
+  color: var(--_text);
+  font-family: var(--_ui);
+  font-size: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  width: 100%; box-sizing: border-box;
+  outline: none; transition: var(--_t);
+}
+.cm-input:focus { border-color: var(--_blue); box-shadow: 0 0 0 3px rgba(59,130,246,.1); }
+.cm-input::placeholder { color: var(--_muted); opacity: .45; }
+.cm-input--mono { font-family: var(--_mono); font-size: 0.77rem; }
+
+.cm-sel-wrap { position: relative; }
+.cm-sel { appearance: none; padding-right: 2rem; cursor: pointer; }
+.cm-sel-arr { position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--_muted); pointer-events: none; }
+
+/* Agent grid — pill style */
+.cm-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.55rem;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cm-agent-grid::-webkit-scrollbar { width: 4px; }
+.cm-agent-grid::-webkit-scrollbar-thumb { background: var(--_bhi); border-radius: 2px; }
+
+.cm-agent { cursor: pointer; }
+.cm-agent input { display: none; }
+
+.cm-agent__pill {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--_glass);
+  border: 1px solid var(--_b);
+  border-radius: var(--_rsm);
+  transition: var(--_t);
+}
+.cm-agent:hover .cm-agent__pill {
+  background: rgba(255,255,255,.04);
+  border-color: var(--_bhi);
+}
+.cm-agent input:checked ~ .cm-agent__pill {
+  background: rgba(59,130,246,.1);
+  border-color: rgba(59,130,246,.35);
+}
+
+.cm-agent__name { font-size: 0.8rem; font-weight: 700; }
+.cm-agent__type {
+  font-size: 0.58rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--_muted);
+  opacity: .7;
+}
+.cm-agent__type--bridge { color: var(--_blue); opacity: 1; }
+
+/* Sticky footer */
+.cm-form__footer {
+  display: flex;
+  gap: 0.75rem;
+  flex-shrink: 0;
+  padding: 1rem 1.75rem 1.25rem;
+  border-top: 1px solid var(--_b);
+  background: var(--_surf);
+}
+
+/* ══════════════════════════════════════
+   RESPONSIVE
+══════════════════════════════════════ */
+@media (max-width: 1100px) {
+  .cm-stats { grid-template-columns: 1fr 1fr; }
+  .cm-stat--wide { grid-column: 1 / -1; flex-direction: row; }
+  .cm-dash-grid { grid-template-columns: 1fr; }
+  .cm-intel-card { position: static; }
+  .cm-intel-card__body { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; }
+}
+
+@media (max-width: 860px) {
+  .cm-event-row { grid-template-columns: 48px 1fr 80px; }
+  .cm-event-row__prog  { display: none; }
+  .cm-event-row__qstats { display: none; }
+}
+
+@media (max-width: 640px) {
+  .cm-root { padding: 1.25rem 1rem 4rem; }
+  .cm-header { flex-direction: column; align-items: flex-start; gap: 1rem; }
+  .cm-title { font-size: 2rem; }
+  .cm-stats { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .cm-event-row { grid-template-columns: 40px 1fr 60px; gap: 0.75rem; padding: 1rem; }
+  .cm-modal__box { max-width: 100%; max-height: 95vh; }
+  .cm-modal__head { padding: 1.1rem 1.25rem; }
+  .cm-form__body { padding: 1rem 1.25rem; }
+  .cm-form__footer { padding: 0.85rem 1.25rem 1rem; }
+  .cm-form__grid { grid-template-columns: 1fr; }
+  .cm-fg--full { grid-column: 1; }
+}
+</style>
+
+<script>
+function openModal(id) {
+  document.getElementById(id).style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+function closeModal(id) {
+  document.getElementById(id).style.display = 'none';
+  document.body.style.overflow = '';
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.cm-modal').forEach(m => m.style.display = 'none');
+    document.body.style.overflow = '';
+  }
+});
+
+/* ── Live stat polling ───────────────────────── */
+async function updateEventStats() {
+  try {
+    const resp = await fetch('/api/ctf/events/stats');
+    if (!resp.ok) return;
+    const events = await resp.json();
+    events.forEach(e => {
+      const text = document.getElementById(`progress-text-${e.id}`);
+      const bar  = document.getElementById(`progress-bar-${e.id}`);
+      const dl   = document.getElementById(`stat-downloaded-${e.id}`);
+      const ai   = document.getElementById(`stat-active-${e.id}`);
+      const ok   = document.getElementById(`stat-solved-${e.id}`);
+      if (text) text.textContent = `${e.solved_count}/${e.challenge_count}`;
+      if (bar)  bar.style.width  = `${(e.challenge_count ? e.solved_count / e.challenge_count * 100 : 0).toFixed(1)}%`;
+      if (dl)   dl.textContent   = e.stats.downloaded;
+      if (ai)   ai.textContent   = e.stats.active;
+      if (ok)   ok.textContent   = e.stats.solved;
+    });
+  } catch(err) { console.error('CTF stats poll failed', err); }
+}
+
+setInterval(updateEventStats, 5000);
+</script>
+{% endblock %}

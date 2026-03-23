@@ -18,6 +18,8 @@ from core.emmu.achievements import ACHIEVEMENT_MANAGER
 from core.emmu.writeups import WRITEUP_MANAGER
 from core.emmu.knowledge.skills import search_skills
 from core.core.config import Config
+from core.ctf.manager import CTF_MANAGER
+from core.core.database import SessionLocal, CTFEvent, CTFChallenge
 from integrations.bugbounty.hackerone import HackerOneClient
 from integrations.bugbounty.Intigriti import IntigritiClient
 
@@ -528,4 +530,83 @@ def get_active_missions() -> str:
         if m.get('is_enabled'):
             summary += f"- [{m.get('status')}] ID: {m.get('id')} | Interval: {m.get('interval_str')} | Next Run: {m.get('scheduled_at_str')} | Prompt: {m.get('prompt')[:60]}...\n"
     return summary
+
+
+# --- CTF Management Tools ---
+
+@function_tool
+def list_ctf_events() -> str:
+    """
+    List all registered CTF competitions and their current status.
+    """
+    events = CTF_MANAGER.get_all_events()
+    return json.dumps(events, indent=2)
+
+@function_tool
+async def get_ctf_event_details(event_id: str) -> str:
+    """
+    Get full details of a specific CTF event including challenges, leaderboard, and notifications.
+    """
+    with SessionLocal() as db_session:
+        event = db_session.query(CTFEvent).filter_by(id=event_id).first()
+        if not event:
+            return f"Event {event_id} not found."
+        
+        challenges = [{
+            "id": c.id,
+            "name": c.name,
+            "category": c.category,
+            "status": c.status,
+            "points": c.points
+        } for c in event.challenges]
+        
+        leaderboard = await CTF_MANAGER.get_event_leaderboard(event_id)
+        notifications = await CTF_MANAGER.get_event_notifications(event_id)
+        
+        details = {
+            "id": event.id,
+            "name": event.name,
+            "platform": event.platform,
+            "api_endpoint": event.api_endpoint,
+            "challenges": challenges,
+            "leaderboard": leaderboard,
+            "notifications": notifications
+        }
+        return json.dumps(details, indent=2)
+
+@function_tool
+def solve_ctf_challenge(challenge_id: str) -> str:
+    """
+    Launch the EMMU AI solver for a specific CTF challenge.
+    """
+    import asyncio
+    # Fire and forget in the current loop if possible, or new loop
+    try:
+        loop = asyncio.get_event_loop()
+        loop.create_task(CTF_MANAGER.solve_challenge(challenge_id))
+    except RuntimeError:
+        # Fallback for thread environments
+        asyncio.run(CTF_MANAGER.solve_challenge(challenge_id))
+        
+    return f"Solver task initiated for challenge {challenge_id}. Check logs for progress."
+
+@function_tool
+def get_ctf_challenge_logs(challenge_id: str) -> str:
+    """
+    Fetch the solver logs for a specific challenge to review AI progress.
+    """
+    with SessionLocal() as db_session:
+        chall = db_session.query(CTFChallenge).filter_by(id=challenge_id).first()
+        if not chall:
+            return "Challenge not found."
+        
+        return f"Status: {chall.status}\nLogs:\n{chall.solver_logs}"
+
+@function_tool
+def delete_ctf_event(event_id: str) -> str:
+    """
+    Permanently delete a CTF event, all its challenges, and all associated downloaded files.
+    """
+    CTF_MANAGER.delete_event(event_id)
+    return f"Event {event_id} and all associated data have been permanently deleted."
 

@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 import uuid
+import asyncio
 from datetime import datetime, timedelta
 import base64
 from urllib.parse import quote
@@ -36,6 +37,8 @@ from core.bugbounty.utils.integration.bugbounty_programs_suggestions import fetc
 
 
 from core.emmu.chat import CHAT_MANAGER
+from core.ctf.manager import CTF_MANAGER
+from core.core.database import CTFEvent, CTFChallenge, SessionLocal
 
 # Define paths relative to project root
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
@@ -234,12 +237,14 @@ def check_auth():
 
 @app.route("/dashboard")
 def dashboard():
+    ctf_stats = CTF_MANAGER.get_global_stats()
     return render_template(
         "ui/dashboard.html",
         active_page="dashboard",
         agents_count=len(SpecialistRegistry.get_all()),
         mcp_count=get_mcp_count(),
         emmu_stats=TARGET_MANAGER.get_global_stats(),
+        ctf_stats=ctf_stats
     )
 
 
@@ -1806,4 +1811,251 @@ def run_ui(port=5000):
     app.config["TEMPLATES_AUTO_RELOAD"] = True
     app.jinja_env.auto_reload = True
     logging.getLogger("waitress").setLevel(logging.INFO)
+    
+    # Start CTF background scheduler
+    CTF_MANAGER.start_scheduler()
+    
     serve(app, host="0.0.0.0", port=port)
+
+# --- CTF Management Routes ---
+
+@app.route("/ctf")
+def ctf_dashboard():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    events = CTF_MANAGER.get_all_events()
+    stats = CTF_MANAGER.get_global_stats()
+
+    # Merge internal agents and external bridges for the selection UI
+    internal_agents = AgentFactory.get_available_agents_metadata()
+    external_bridges = BridgeRegistry.get_all_bridges()
+    
+    all_available = []
+    for a in internal_agents:
+        all_available.append({"id": a["id"], "name": a["name"], "type": "Internal"})
+    for b in external_bridges:
+        all_available.append({"id": b["id"], "name": b["name"], "type": "Bridge"})
+
+    return render_template(
+        "ui/ctf_dashboard.html",
+        active_page="ctf",
+        events=events,
+        stats=stats,
+        available_agents=all_available
+    )
+
+@app.route("/ctf/templates")
+def ctf_templates():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    templates = CTF_MANAGER.get_all_templates()
+    return render_template(
+        "ui/ctf_templates.html",
+        active_page="ctf",
+        templates=templates
+    )
+
+@app.route("/ctf/template/save", methods=["POST"])
+def ctf_template_save():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    category = request.form.get("category")
+    template = request.form.get("template")
+    description = request.form.get("description")
+    
+    try:
+        CTF_MANAGER.save_prompt_template(category, template, description)
+        flash(f"Template for '{category}' saved.", "success")
+    except Exception as e:
+        flash(f"Error saving template: {e}", "error")
+        
+    return redirect(url_for("ctf_templates"))
+
+@app.route("/ctf/template/delete/<int:temp_id>", methods=["POST"])
+def ctf_template_delete(temp_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    with SessionLocal() as db_session:
+        from core.core.database import CTFPromptTemplate
+        temp = db_session.query(CTFPromptTemplate).filter_by(id=temp_id).first()
+        if temp:
+            db_session.delete(temp)
+            db_session.commit()
+            flash("Template deleted.", "success")
+            
+    return redirect(url_for("ctf_templates"))
+
+@app.route("/ctf/event/<event_id>/delete", methods=["POST"])
+def ctf_event_delete(event_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    try:
+        CTF_MANAGER.delete_event(event_id)
+        flash("CTF Event and all data deleted.", "success")
+    except Exception as e:
+        flash(f"Error deleting event: {str(e)}", "error")
+        
+    return redirect(url_for("ctf_dashboard"))
+
+@app.route("/ctf/add", methods=["POST"])
+def ctf_event_add():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    name = request.form.get("name")
+    platform = request.form.get("platform")
+    endpoint = request.form.get("endpoint")
+    token = request.form.get("token")
+    flag_format = request.form.get("flag_format")
+    enabled_agents = request.form.getlist("agents")
+    scheduled_at_str = request.form.get("scheduled_at") # YYYY-MM-DDTHH:MM
+    
+    scheduled_at = None
+    if scheduled_at_str:
+        try:
+            dt = datetime.strptime(scheduled_at_str, "%Y-%m-%dT%H:%M")
+            scheduled_at = dt.timestamp()
+        except: pass
+
+    if not name or not endpoint:
+        flash("Name and API Endpoint are required.", "error")
+        return redirect(url_for("ctf_dashboard"))
+        
+    try:
+        event_id = CTF_MANAGER.add_event(name, platform, endpoint, token, flag_format, enabled_agents, scheduled_at)
+        flash(f"CTF Event '{name}' added successfully!", "success")
+        
+        # If not scheduled for later, trigger background refresh now
+        if not scheduled_at or scheduled_at <= time.time():
+            def run_initial_refresh(eid):
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                loop.run_until_complete(CTF_MANAGER.refresh_event_challenges(eid))
+                loop.close()
+            threading.Thread(target=run_initial_refresh, args=(event_id,), daemon=True).start()
+        
+    except Exception as e:
+        flash(f"Error adding event: {str(e)}", "error")
+        
+    return redirect(url_for("ctf_dashboard"))
+
+@app.route("/ctf/event/<event_id>/refresh", methods=["POST"])
+async def ctf_event_refresh(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        await CTF_MANAGER.refresh_event_challenges(event_id)
+        return jsonify({"ok": True, "message": "Challenges refreshed"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/ctf/challenge/<challenge_id>/solve", methods=["POST"])
+async def ctf_challenge_solve(challenge_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        await CTF_MANAGER.launch_solver(challenge_id)
+        return jsonify({"ok": True, "message": "Solver started"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/ctf/challenge/<challenge_id>/stop", methods=["POST"])
+async def ctf_challenge_stop(challenge_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    try:
+        stopped = await CTF_MANAGER.stop_solver(challenge_id)
+        return jsonify({"ok": True, "stopped": stopped})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/ctf/challenges/solve-bulk", methods=["POST"])
+async def ctf_challenges_solve_bulk():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    data = request.json
+    challenge_ids = data.get("challenge_ids", [])
+    
+    started = 0
+    for cid in challenge_ids:
+        try:
+            await CTF_MANAGER.launch_solver(cid)
+            started += 1
+        except: pass
+        
+    return jsonify({"ok": True, "started": started})
+
+@app.route("/ctf/event/<event_id>")
+def ctf_event_detail(event_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    with SessionLocal() as db_session:
+        event = db_session.query(CTFEvent).filter_by(id=event_id).first()
+        if not event:
+            flash("Event not found", "error")
+            return redirect(url_for("ctf_dashboard"))
+        
+        # Manually convert to dict for template safety
+        event_data = {
+            "id": event.id,
+            "name": event.name,
+            "platform": event.platform,
+            "status": event.status,
+            "flag_format": event.flag_format,
+            "enabled_agents": event.enabled_agents
+        }
+        
+        challenges = [{
+            "id": c.id,
+            "name": c.name,
+            "category": c.category,
+            "points": c.points,
+            "status": c.status,
+            "found_flag": c.found_flag
+        } for c in event.challenges]
+
+    return render_template(
+        "ui/ctf_event_detail.html",
+        active_page="ctf",
+        event=event_data,
+        challenges=challenges
+    )
+
+@app.route("/api/ctf/event/<event_id>/leaderboard")
+async def api_ctf_leaderboard(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    board = await CTF_MANAGER.get_event_leaderboard(event_id)
+    return jsonify(board)
+
+@app.route("/api/ctf/event/<event_id>/notifications")
+async def api_ctf_notifications(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    notifs = await CTF_MANAGER.get_event_notifications(event_id)
+    return jsonify(notifs)
+
+@app.route("/api/ctf/challenge/<challenge_id>/logs")
+def api_ctf_challenge_logs(challenge_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    with SessionLocal() as session_db:
+        chall = session_db.query(CTFChallenge).filter_by(id=challenge_id).first()
+        if not chall:
+            return jsonify({"error": "Challenge not found"}), 404
+        return jsonify({
+            "status": chall.status,
+            "logs": chall.solver_logs,
+            "found_flag": chall.found_flag
+        })

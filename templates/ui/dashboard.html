@@ -14,16 +14,16 @@
         <div class="status-label">⚡ Active Scans</div>
     </div>
     <div class="card status-card">
+        <div class="status-val" style="color: #00ff9d;">{{ ctf_stats.solved_challenges }}</div>
+        <div class="status-label">🏴‍☠️ CTF Solved</div>
+    </div>
+    <div class="card status-card">
+        <div class="status-val" style="color: var(--accent-color);">{{ ctf_stats.active_solvers }}</div>
+        <div class="status-label">🧠 AI Solvers</div>
+    </div>
+    <div class="card status-card">
         <div class="status-val" style="color: #ff4444;">{{ emmu_stats.findings }}</div>
-        <div class="status-label">🛠 Findings Found</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val" style="color: #00ff9d;">{{ emmu_stats.secrets }}</div>
-        <div class="status-label">🔑 Secrets Leaked</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val">{{ emmu_stats.assets }}</div>
-        <div class="status-label">📦 Assets Mapping</div>
+        <div class="status-label">🛠 Findings</div>
     </div>
 </section>
 
@@ -49,8 +49,8 @@
                 <strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong>
             </div>
             <div class="inventory-item">
-                <span>🛡 Reviewer Loop</span>
-                <span class="badge success">ACTIVE</span>
+                <span>🏁 Active CTFs</span>
+                <strong>{{ ctf_stats.event_count }}</strong>
             </div>
         </div>
     </div>
@@ -82,7 +82,7 @@
     <div class="card dashboard-card">
         <h3>Operations</h3>
         <div class="operations">
-            <a href="{{ url_for('template_list') }}" class="btn btn-outline full-btn">PROMPT TEMPLATES</a>
+            <a href="{{ url_for('ctf_dashboard') }}" class="btn btn-outline full-btn">CTF MANAGER</a>
             <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">SCHEDULED MISSIONS</a>
             <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">TOOL CONFIGURATION</a>
         </div>

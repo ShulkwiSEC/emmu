@@ -1,0 +1,1717 @@
+{% extends "ui/layout.html" %}
+{% block title %}{{ event.name }} — CTF Event{% endblock %}
+
+{% block content %}
+<div class="ced-root">
+
+  <!-- ══ MOBILE TOPBAR ═══════════════════════════ -->
+  <div class="ced-topbar">
+    <div class="ced-topbar__left">
+      <span class="ced-badge ced-badge--{{ event.platform }}">{{ event.platform|upper }}</span>
+      <span class="ced-topbar__name">{{ event.name }}</span>
+    </div>
+    <button class="ced-icon-btn" onclick="toggleDrawer()" aria-label="Open menu">
+      <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+        <path d="M2 4h11M2 7.5h11M2 11h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+    </button>
+  </div>
+
+  <div class="ced-layout">
+
+    <!-- ══ SIDEBAR ════════════════════════════════ -->
+    <aside class="ced-sidebar" id="cedSidebar">
+      <button class="ced-sidebar__close" onclick="closeDrawer()" aria-label="Close">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+          <path d="M1 1l11 11M12 1L1 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <div class="ced-sidebar__brand">
+        <span class="ced-badge ced-badge--{{ event.platform }}">{{ event.platform|upper }}</span>
+        <h2 class="ced-sidebar__name">{{ event.name }}</h2>
+      </div>
+
+      <nav class="ced-nav">
+        <button class="ced-nav__item ced-nav__item--active" data-tab="challenges"
+          onclick="switchTab('challenges', this)">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <rect x="1.5" y="1.5" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.2" />
+            <rect x="8" y="1.5" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.2" />
+            <rect x="1.5" y="8" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.2" />
+            <rect x="8" y="8" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.2" />
+          </svg>
+          Challenges
+          <span class="ced-nav__chip">{{ challenges|length }}</span>
+        </button>
+        <button class="ced-nav__item" data-tab="leaderboard"
+          onclick="switchTab('leaderboard', this); loadLeaderboard()">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M7 1l1.5 3 3.2.47-2.35 2.27.55 3.26L7 8.4l-2.9 1.6.55-3.26L2.35 4.47 5.5 4z" stroke="currentColor"
+              stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+          Leaderboard
+        </button>
+        <button class="ced-nav__item" data-tab="notifications"
+          onclick="switchTab('notifications', this); loadNotifications()">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <path d="M7 1.5A4.5 4.5 0 0 1 11.5 6v2l1 2H1.5l1-2V6A4.5 4.5 0 0 1 7 1.5zM5.5 11.5a1.5 1.5 0 0 0 3 0"
+              stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+          Notifications
+        </button>
+        <button class="ced-nav__item" data-tab="settings" onclick="switchTab('settings', this)">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <circle cx="7" cy="7" r="2" stroke="currentColor" stroke-width="1.2" />
+            <path
+              d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.93 2.93l1.06 1.06M10.01 10.01l1.06 1.06M2.93 11.07l1.06-1.06M10.01 3.99l1.06-1.06"
+              stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+          </svg>
+          Settings
+        </button>
+      </nav>
+
+      <div class="ced-sidebar__foot">
+        <button class="ced-btn ced-btn--outline ced-btn--full" onclick="refreshChallenges(this)">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="M10.5 4.5A4.5 4.5 0 1 0 10 8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
+              stroke-linejoin="round" />
+            <path d="M11 2v3H8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
+              stroke-linejoin="round" />
+          </svg>
+          Refresh Challenges
+        </button>
+      </div>
+    </aside>
+
+    <div class="ced-overlay" id="cedOverlay" onclick="closeDrawer()"></div>
+
+    <!-- ══ MAIN ════════════════════════════════════ -->
+    <main class="ced-main">
+
+      <!-- ── Tab: Challenges ──────────────────── -->
+      <div id="tab-challenges" class="ced-tab ced-tab--active">
+        <div class="ced-pane-head">
+          <div>
+            <h3 class="ced-pane-title">Challenges</h3>
+            <p class="ced-pane-sub">
+              {{ challenges|selectattr('status','equalto','Solved')|list|length }} of {{ challenges|length }} solved
+            </p>
+          </div>
+          <!-- Filters -->
+          <div class="ced-filters">
+            <div class="ced-search-wrap">
+              <svg class="ced-search-ico" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <circle cx="5" cy="5" r="3.5" stroke="currentColor" stroke-width="1.2" />
+                <path d="M8 8l2.5 2.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+              </svg>
+              <input class="ced-search" id="searchChall" type="text" placeholder="Search…" onkeyup="filterChallenges()">
+            </div>
+            <div class="ced-sel-wrap">
+              <select class="ced-sel" id="filterCategory" onchange="filterChallenges()">
+                <option value="">All Categories</option>
+                {% set categories = challenges|map(attribute='category')|unique|list %}
+                {% for cat in categories %}
+                <option value="{{ cat|lower }}">{{ cat }}</option>
+                {% endfor %}
+              </select>
+              <svg class="ced-sel-arr" width="9" height="9" viewBox="0 0 9 9" fill="none">
+                <path d="M1.5 3l3 3 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"
+                  stroke-linejoin="round" />
+              </svg>
+            </div>
+            <div class="ced-sel-wrap">
+              <select class="ced-sel" id="filterStatus" onchange="filterChallenges()">
+                <option value="">All Status</option>
+                <option value="unsolved">Unsolved</option>
+                <option value="solving">Solving</option>
+                <option value="solved">Solved</option>
+                <option value="failed">Failed</option>
+              </select>
+              <svg class="ced-sel-arr" width="9" height="9" viewBox="0 0 9 9" fill="none">
+                <path d="M1.5 3l3 3 3-3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"
+                  stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bulk bar -->
+        <div class="ced-bulk" id="bulkActionsBar" style="display:none">
+          <div class="ced-bulk__info">
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+              <path d="M1.5 6.5l3.5 3.5 6.5-6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+                stroke-linejoin="round" />
+            </svg>
+            <span id="selectedCount">0</span> selected
+          </div>
+          <div class="ced-bulk__actions">
+            <button class="ced-btn ced-btn--accent ced-btn--sm" onclick="bulkSolve()">Launch Solvers</button>
+            <button class="ced-btn ced-btn--ghost ced-btn--sm" onclick="toggleSelectAll(false)">Deselect All</button>
+          </div>
+        </div>
+
+        <!-- Select-all row -->
+        <div class="ced-sel-all-row">
+          <label class="ced-chk-label">
+            <input type="checkbox" id="selectAllChall" onchange="toggleSelectAll(this.checked)">
+            <span class="ced-chk"></span>
+            <span class="ced-sel-all-txt">Select all visible</span>
+          </label>
+        </div>
+
+        <!-- Grid -->
+        {% if not challenges %}
+        <div class="ced-empty">
+          <p class="ced-empty__msg">No challenges loaded.</p>
+          <p class="ced-empty__hint">Use Refresh Challenges to pull from the platform.</p>
+        </div>
+        {% else %}
+        <div class="ced-chall-grid" id="challGrid">
+          {% for chall in challenges %}
+          <div class="ced-card ced-card--{{ chall.status|lower }}" id="chall-{{ chall.id }}"
+            data-name="{{ chall.name|lower }}" data-category="{{ chall.category|lower }}"
+            data-status="{{ chall.status|lower }}">
+
+            <div class="ced-card__accent"></div>
+
+            <div class="ced-card__head">
+              <label class="ced-chk-label">
+                <input type="checkbox" class="chall-checkbox" data-id="{{ chall.id }}" onchange="updateBulkBar()">
+                <span class="ced-chk"></span>
+              </label>
+              <span class="ced-cat">{{ chall.category }}</span>
+              <span class="ced-pts">{{ chall.points }}<small>pts</small></span>
+            </div>
+
+            <div class="ced-card__body">
+              <h4 class="ced-card__name">{{ chall.name }}</h4>
+              {% if chall.found_flag %}
+              <code class="ced-flag">{{ chall.found_flag }}</code>
+              {% endif %}
+            </div>
+
+            <div class="ced-card__foot">
+              <span class="ced-status ced-status--{{ chall.status|lower }}">
+                {% if chall.status == 'Solving' %}<span class="ced-dot ced-dot--pulse"></span>
+                {% elif chall.status == 'Solved' %}<svg width="9" height="9" viewBox="0 0 9 9" fill="none">
+                  <path d="M1.5 4.5l2 2 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                </svg>
+                {% elif chall.status == 'Failed' %}✕
+                {% endif %}
+                {{ chall.status }}
+              </span>
+              <div class="ced-card__actions">
+                {% if chall.status == 'Solving' %}
+                <button class="ced-btn ced-btn--danger ced-btn--sm" onclick="stopChallenge('{{ chall.id }}')"
+                  id="stop-btn-{{ chall.id }}">
+                  <svg width="9" height="9" viewBox="0 0 9 9" fill="none">
+                    <rect x="1.5" y="1.5" width="6" height="6" rx=".8" fill="currentColor" />
+                  </svg>
+                  Stop
+                </button>
+                {% elif chall.status != 'Solved' %}
+                <button class="ced-btn ced-btn--accent ced-btn--sm" onclick="solveChallenge('{{ chall.id }}')"
+                  id="solve-btn-{{ chall.id }}">
+                  <svg width="9" height="9" viewBox="0 0 9 9" fill="none">
+                    <path d="M1.5 4.5h6M4.5 1.5l3 3-3 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"
+                      stroke-linejoin="round" />
+                  </svg>
+                  Solve
+                </button>
+                {% else %}
+                <span class="ced-solved-tag">✓ Captured</span>
+                {% endif %}
+                <button class="ced-btn ced-btn--ghost ced-btn--sm"
+                  onclick="viewLogs('{{ chall.id }}', '{{ chall.name }}')">
+                  <svg width="9" height="9" viewBox="0 0 9 9" fill="none">
+                    <rect x="1" y="1" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.1" />
+                    <path d="M2.5 3h4M2.5 4.5h2.5M2.5 6h3" stroke="currentColor" stroke-width="1"
+                      stroke-linecap="round" />
+                  </svg>
+                  Logs
+                </button>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- ── Tab: Leaderboard ─────────────────── -->
+      <div id="tab-leaderboard" class="ced-tab">
+        <div class="ced-pane-head">
+          <div>
+            <h3 class="ced-pane-title">Leaderboard</h3>
+            <p class="ced-pane-sub">Live standings from the platform</p>
+          </div>
+        </div>
+        <div class="ced-table-wrap">
+          <table class="ced-table" id="leaderboardTable">
+            <thead>
+              <tr>
+                <th style="width:56px">Rank</th>
+                <th>Team</th>
+                <th style="width:100px;text-align:right">Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td colspan="3" class="ced-table__ph">Loading rankings…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── Tab: Notifications ──────────────── -->
+      <div id="tab-notifications" class="ced-tab">
+        <div class="ced-pane-head">
+          <div>
+            <h3 class="ced-pane-title">Announcements</h3>
+          </div>
+        </div>
+        <div id="notificationsList" class="ced-notif-list">
+          <p class="ced-muted">Loading announcements…</p>
+        </div>
+      </div>
+
+      <!-- ── Tab: Settings ───────────────────── -->
+      <div id="tab-settings" class="ced-tab">
+        <div class="ced-pane-head">
+          <div>
+            <h3 class="ced-pane-title">Event Management</h3>
+            <p class="ced-pane-sub">AI solver settings and configuration</p>
+          </div>
+        </div>
+        <div class="ced-settings-card">
+          <div class="ced-setting-row">
+            <div class="ced-setting-row__lbl">
+              <span class="ced-setting-row__key">Enabled Specialist Agents</span>
+              <span class="ced-setting-row__hint">Active AI agents assigned to this event</span>
+            </div>
+            <span class="ced-setting-row__val">{{ event.enabled_agents|join(', ') }}</span>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- ══ MODAL — Solver Logs ══════════════════════ -->
+<div id="logsModal" class="ced-modal" role="dialog" aria-modal="true">
+  <div class="ced-modal__backdrop" onclick="stopLogPolling(); closeModal('logsModal')"></div>
+  <div class="ced-modal__box">
+    <div class="ced-modal__head">
+      <div class="ced-modal__title-row">
+        <h2 class="ced-modal__title">Solver Logs</h2>
+        <span class="ced-modal__challname" id="logChallName"></span>
+      </div>
+      <div class="ced-modal__tools">
+        <div class="ced-live-ind" id="logLiveInd">
+          <span class="ced-dot ced-dot--pulse ced-dot--green"></span>
+          <span id="logStatusText">LIVE</span>
+        </div>
+        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="scrollLogBottom()">↓ End</button>
+        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="copyLogs()">⎘ Copy</button>
+        <button class="ced-icon-btn" onclick="stopLogPolling(); closeModal('logsModal')" aria-label="Close">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+            <path d="M1 1l11 11M12 1L1 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="ced-log" id="logContent">
+      <span class="ced-log__ph">Initializing solver stream…</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* ── Token scope ─────────────────────────────── */
+  .ced-root,
+  .ced-modal {
+    --_bg: var(--bg-primary);
+    --_surf: var(--bg-secondary);
+    --_card: var(--card-bg);
+    --_b: var(--border-color);
+    --_bhi: var(--gt-border-hi);
+    --_bmid: var(--gt-border-mid);
+    --_text: var(--text-primary);
+    --_muted: var(--text-secondary);
+    --_blue: var(--primary-color);
+    --_green: var(--success-color);
+    --_amber: var(--warning-color);
+    --_red: var(--danger-color);
+    --_glass: var(--glass-bg);
+    --_shad: var(--card-shadow);
+    --_r: var(--radius);
+    --_rsm: var(--radius-sm);
+    --_mono: var(--font-mono);
+    --_ui: var(--font-ui);
+    --_t: var(--t);
+    --_ease: var(--ease);
+  }
+
+  /* ── Root layout ─────────────────────────────── */
+  .ced-root {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 64px);
+    overflow: hidden;
+    font-family: var(--_ui);
+    color: var(--_text);
+  }
+
+  /* ── Mobile topbar ───────────────────────────── */
+  .ced-topbar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.65rem 1rem;
+    background: var(--_surf);
+    border-bottom: 1px solid var(--_b);
+    flex-shrink: 0;
+    gap: 0.5rem;
+  }
+
+  .ced-topbar__left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .ced-topbar__name {
+    font-size: 0.86rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ── Core grid ───────────────────────────────── */
+  .ced-layout {
+    display: grid;
+    grid-template-columns: 218px 1fr;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* ══════════════════════════════════════
+   SIDEBAR
+══════════════════════════════════════ */
+  .ced-sidebar {
+    background: var(--_surf);
+    border-right: 1px solid var(--_b);
+    display: flex;
+    flex-direction: column;
+    padding: 1.4rem 1rem;
+    overflow-y: auto;
+  }
+
+  .ced-sidebar__close {
+    display: none;
+  }
+
+  .ced-sidebar__brand {
+    padding-bottom: 1.2rem;
+    margin-bottom: 0.9rem;
+    border-bottom: 1px solid var(--_b);
+  }
+
+  .ced-sidebar__name {
+    font-size: 0.92rem;
+    font-weight: 700;
+    margin: 0.45rem 0 0;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+
+  /* Nav */
+  .ced-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    flex: 1;
+  }
+
+  .ced-nav__item {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.58rem 0.75rem;
+    border-radius: var(--_rsm);
+    background: none;
+    border: 1px solid transparent;
+    color: var(--_muted);
+    font-family: var(--_ui);
+    font-size: 0.83rem;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    transition: var(--_t);
+  }
+
+  .ced-nav__item:hover {
+    background: var(--_glass);
+    color: var(--_text);
+    border-color: var(--_b);
+  }
+
+  .ced-nav__item--active,
+  .ced-nav__item.is-active {
+    background: rgba(59, 130, 246, .1);
+    border-color: rgba(59, 130, 246, .18);
+    color: var(--_blue);
+    font-weight: 600;
+  }
+
+  .ced-nav__chip {
+    margin-left: auto;
+    font-size: 0.6rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 20px;
+    background: var(--_glass);
+    border: 1px solid var(--_bmid);
+    color: var(--_muted);
+  }
+
+  .ced-sidebar__foot {
+    margin-top: 1.4rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--_b);
+  }
+
+  /* Overlay */
+  .ced-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .6);
+    backdrop-filter: blur(4px);
+    z-index: 98;
+  }
+
+  .ced-overlay--show {
+    display: block;
+  }
+
+  /* ══════════════════════════════════════
+   MAIN
+══════════════════════════════════════ */
+  .ced-main {
+    overflow-y: auto;
+    padding: 1.75rem 2rem;
+    min-height: 0;
+  }
+
+  .ced-main::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .ced-main::-webkit-scrollbar-thumb {
+    background: var(--_b);
+    border-radius: 2px;
+  }
+
+  .ced-tab {
+    display: none;
+  }
+
+  .ced-tab--active {
+    display: block;
+  }
+
+  /* ── Pane header ─────────────────────────────── */
+  .ced-pane-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+  }
+
+  .ced-pane-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    margin: 0 0 0.2rem;
+    letter-spacing: -0.02em;
+  }
+
+  .ced-pane-sub {
+    font-size: 0.72rem;
+    color: var(--_muted);
+    margin: 0;
+  }
+
+  /* ── Filters ─────────────────────────────────── */
+  .ced-filters {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .ced-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .ced-search-ico {
+    position: absolute;
+    left: 0.65rem;
+    color: var(--_muted);
+    pointer-events: none;
+  }
+
+  .ced-search {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_rsm);
+    color: var(--_text);
+    font-family: var(--_ui);
+    font-size: 0.78rem;
+    padding: 0.42rem 0.7rem 0.42rem 1.9rem;
+    width: 168px;
+    outline: none;
+    transition: var(--_t);
+    box-sizing: border-box;
+  }
+
+  .ced-search:focus {
+    border-color: var(--_blue);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, .1);
+  }
+
+  .ced-search::placeholder {
+    color: var(--_muted);
+    opacity: .45;
+  }
+
+  .ced-sel-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .ced-sel {
+    appearance: none;
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_rsm);
+    color: var(--_text);
+    font-family: var(--_ui);
+    font-size: 0.78rem;
+    padding: 0.42rem 1.8rem 0.42rem 0.7rem;
+    cursor: pointer;
+    outline: none;
+    transition: var(--_t);
+  }
+
+  .ced-sel:focus {
+    border-color: var(--_blue);
+  }
+
+  .ced-sel-arr {
+    position: absolute;
+    right: 0.55rem;
+    color: var(--_muted);
+    pointer-events: none;
+  }
+
+  /* ── Bulk bar ────────────────────────────────── */
+  .ced-bulk {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 1rem;
+    background: rgba(59, 130, 246, .08);
+    border: 1px solid rgba(59, 130, 246, .2);
+    border-radius: var(--_rsm);
+    margin-bottom: 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--_blue);
+    animation: ced-slide-in .15s ease;
+  }
+
+  @keyframes ced-slide-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ced-bulk__info {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .ced-bulk__actions {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  /* ── Select-all row ──────────────────────────── */
+  .ced-sel-all-row {
+    padding: 0.4rem 0 0.65rem;
+    border-bottom: 1px solid var(--_b);
+    margin-bottom: 1rem;
+  }
+
+  .ced-sel-all-txt {
+    font-size: 0.72rem;
+    color: var(--_muted);
+  }
+
+  /* ── Checkbox ────────────────────────────────── */
+  .ced-chk-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+  }
+
+  .ced-chk-label input {
+    display: none;
+  }
+
+  .ced-chk {
+    width: 15px;
+    height: 15px;
+    border: 1.5px solid var(--_bhi);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: var(--_t);
+  }
+
+  .ced-chk-label input:checked~.ced-chk {
+    background: var(--_blue);
+    border-color: var(--_blue);
+  }
+
+  .ced-chk-label input:checked~.ced-chk::after {
+    content: '';
+    display: block;
+    width: 5px;
+    height: 3px;
+    border-left: 1.5px solid #fff;
+    border-bottom: 1.5px solid #fff;
+    transform: rotate(-45deg) translate(1px, -1px);
+  }
+
+  /* ══════════════════════════════════════
+   CHALLENGE CARDS
+══════════════════════════════════════ */
+  .ced-chall-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+    gap: 0.9rem;
+  }
+
+  .ced-card {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_r);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    transition: var(--_t);
+  }
+
+  .ced-card:hover {
+    border-color: var(--_bhi);
+    transform: translateY(-2px);
+    box-shadow: var(--_shad);
+  }
+
+  .ced-card--solved {
+    opacity: .65;
+  }
+
+  /* Left accent bar */
+  .ced-card__accent {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--_b);
+    transition: background .2s;
+  }
+
+  .ced-card--solved .ced-card__accent {
+    background: var(--_green);
+  }
+
+  .ced-card--solving .ced-card__accent {
+    background: var(--_blue);
+    animation: ced-bar-pulse 1.8s ease-in-out infinite;
+  }
+
+  .ced-card--failed .ced-card__accent {
+    background: var(--_red);
+  }
+
+  @keyframes ced-bar-pulse {
+
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: .25;
+    }
+  }
+
+  .ced-card__head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.8rem 0.9rem 0 1rem;
+  }
+
+  .ced-card__body {
+    padding: 0.55rem 0.9rem 0.55rem 1rem;
+    flex: 1;
+  }
+
+  .ced-card__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.6rem 0.9rem 0.8rem 1rem;
+    border-top: 1px solid var(--_b);
+    background: rgba(255, 255, 255, .015);
+    flex-wrap: wrap;
+  }
+
+  .ced-card__actions {
+    display: flex;
+    gap: 0.32rem;
+  }
+
+  .ced-cat {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--_muted);
+    background: var(--_glass);
+    border: 1px solid var(--_b);
+    padding: 2px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .ced-pts {
+    margin-left: auto;
+    font-family: var(--_mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--_amber);
+    white-space: nowrap;
+  }
+
+  .ced-pts small {
+    font-size: 0.52rem;
+    opacity: .7;
+    margin-left: 1px;
+  }
+
+  .ced-card__name {
+    font-size: 0.87rem;
+    font-weight: 700;
+    margin: 0 0 0.35rem;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+
+  .ced-flag {
+    display: block;
+    font-family: var(--_mono);
+    font-size: 0.63rem;
+    color: var(--_green);
+    background: rgba(16, 185, 129, .06);
+    border: 1px solid rgba(16, 185, 129, .14);
+    padding: 3px 6px;
+    border-radius: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  /* Status pill */
+  .ced-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+
+  .ced-status--unsolved {
+    background: var(--_glass);
+    color: var(--_muted);
+    border: 1px solid var(--_b);
+  }
+
+  .ced-status--solving {
+    background: rgba(59, 130, 246, .1);
+    color: var(--_blue);
+    border: 1px solid rgba(59, 130, 246, .25);
+  }
+
+  .ced-status--solved {
+    background: rgba(16, 185, 129, .1);
+    color: var(--_green);
+    border: 1px solid rgba(16, 185, 129, .25);
+  }
+
+  .ced-status--failed {
+    background: rgba(239, 68, 68, .1);
+    color: var(--_red);
+    border: 1px solid rgba(239, 68, 68, .25);
+  }
+
+  .ced-solved-tag {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--_green);
+  }
+
+  /* Dot */
+  .ced-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .ced-dot--pulse {
+    animation: ced-dot-pulse 1.6s ease-in-out infinite;
+  }
+
+  .ced-dot--green {
+    background: var(--_green) !important;
+  }
+
+  @keyframes ced-dot-pulse {
+
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    50% {
+      opacity: .25;
+      transform: scale(.6);
+    }
+  }
+
+  /* ══════════════════════════════════════
+   LEADERBOARD TABLE
+══════════════════════════════════════ */
+  .ced-table-wrap {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_r);
+    overflow: hidden;
+  }
+
+  .ced-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+
+  .ced-table thead tr {
+    background: rgba(255, 255, 255, .025);
+    border-bottom: 1px solid var(--_b);
+  }
+
+  .ced-table th {
+    padding: 0.78rem 1rem;
+    text-align: left;
+    font-size: 0.63rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--_muted);
+    font-weight: 700;
+  }
+
+  .ced-table tbody tr {
+    border-bottom: 1px solid var(--_b);
+    transition: var(--_t);
+  }
+
+  .ced-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .ced-table tbody tr:hover {
+    background: var(--_glass);
+  }
+
+  .ced-table td {
+    padding: 0.75rem 1rem;
+    vertical-align: middle;
+  }
+
+  .ced-table__ph {
+    text-align: center;
+    color: var(--_muted);
+    font-size: 0.8rem;
+    padding: 2.5rem !important;
+  }
+
+  /* ══════════════════════════════════════
+   NOTIFICATIONS
+══════════════════════════════════════ */
+  .ced-notif-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .ced-notif {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-left: 3px solid var(--_bhi);
+    border-radius: var(--_r);
+    padding: 1rem 1.25rem;
+  }
+
+  .ced-notif__date {
+    font-size: 0.68rem;
+    color: var(--_muted);
+    margin-bottom: 0.3rem;
+  }
+
+  .ced-notif__title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    margin: 0 0 0.4rem;
+  }
+
+  .ced-notif__body {
+    font-size: 0.78rem;
+    color: var(--_muted);
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  /* ══════════════════════════════════════
+   SETTINGS
+══════════════════════════════════════ */
+  .ced-settings-card {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_r);
+    overflow: hidden;
+  }
+
+  .ced-setting-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--_b);
+  }
+
+  .ced-setting-row:last-child {
+    border-bottom: none;
+  }
+
+  .ced-setting-row__lbl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .ced-setting-row__key {
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+
+  .ced-setting-row__hint {
+    font-size: 0.68rem;
+    color: var(--_muted);
+  }
+
+  .ced-setting-row__val {
+    font-family: var(--_mono);
+    font-size: 0.72rem;
+    color: var(--_muted);
+    text-align: right;
+    max-width: 55%;
+  }
+
+  /* ══════════════════════════════════════
+   EMPTY + MISC
+══════════════════════════════════════ */
+  .ced-empty {
+    text-align: center;
+    padding: 4rem 2rem;
+    border: 1px dashed var(--_bhi);
+    border-radius: var(--_r);
+    background: var(--_card);
+  }
+
+  .ced-empty__msg {
+    font-weight: 700;
+    margin: 0 0 0.4rem;
+    font-size: 0.9rem;
+  }
+
+  .ced-empty__hint {
+    font-size: 0.77rem;
+    color: var(--_muted);
+    margin: 0;
+  }
+
+  .ced-muted {
+    font-size: 0.8rem;
+    color: var(--_muted);
+  }
+
+  /* Platform badge */
+  .ced-badge {
+    display: inline-block;
+    font-size: 0.57rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+
+  .ced-badge--ctfd {
+    background: rgba(59, 130, 246, .15);
+    color: var(--_blue);
+    border: 1px solid rgba(59, 130, 246, .3);
+  }
+
+  .ced-badge--rctf {
+    background: rgba(239, 68, 68, .15);
+    color: var(--_red);
+    border: 1px solid rgba(239, 68, 68, .3);
+  }
+
+  .ced-badge--custom {
+    background: rgba(245, 158, 11, .15);
+    color: var(--_amber);
+    border: 1px solid rgba(245, 158, 11, .3);
+  }
+
+  /* ══════════════════════════════════════
+   BUTTONS
+══════════════════════════════════════ */
+  .ced-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-family: var(--_ui);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.55rem 1rem;
+    border-radius: var(--_rsm);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: var(--_t);
+    text-decoration: none;
+    white-space: nowrap;
+    line-height: 1;
+  }
+
+  .ced-btn:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+  }
+
+  .ced-btn--primary {
+    background: var(--_blue);
+    border-color: var(--_blue);
+    color: #fff;
+  }
+
+  .ced-btn--primary:hover:not(:disabled) {
+    background: #2563eb;
+    box-shadow: 0 0 18px rgba(59, 130, 246, .3);
+  }
+
+  .ced-btn--accent {
+    background: rgba(16, 185, 129, .1);
+    border-color: rgba(16, 185, 129, .28);
+    color: var(--_green);
+  }
+
+  .ced-btn--accent:hover:not(:disabled) {
+    background: rgba(16, 185, 129, .2);
+    box-shadow: 0 0 12px rgba(16, 185, 129, .2);
+  }
+
+  .ced-btn--danger {
+    background: rgba(239, 68, 68, .1);
+    border-color: rgba(239, 68, 68, .28);
+    color: var(--_red);
+  }
+
+  .ced-btn--danger:hover:not(:disabled) {
+    background: rgba(239, 68, 68, .2);
+  }
+
+  .ced-btn--outline {
+    background: transparent;
+    border-color: var(--_bhi);
+    color: var(--_text);
+  }
+
+  .ced-btn--outline:hover:not(:disabled) {
+    background: var(--_glass);
+    border-color: var(--_blue);
+    color: var(--_blue);
+  }
+
+  .ced-btn--ghost {
+    background: none;
+    border-color: var(--_b);
+    color: var(--_muted);
+  }
+
+  .ced-btn--ghost:hover:not(:disabled) {
+    border-color: var(--_bhi);
+    color: var(--_text);
+  }
+
+  .ced-btn--sm {
+    font-size: 0.71rem;
+    padding: 0.3rem 0.68rem;
+  }
+
+  .ced-btn--xs {
+    font-size: 0.67rem;
+    padding: 0.24rem 0.58rem;
+  }
+
+  .ced-btn--full {
+    width: 100%;
+  }
+
+  .ced-icon-btn {
+    background: none;
+    border: 1px solid var(--_b);
+    color: var(--_muted);
+    border-radius: var(--_rsm);
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: var(--_t);
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .ced-icon-btn:hover {
+    border-color: var(--_bhi);
+    color: var(--_text);
+  }
+
+  .ced-spinner {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid rgba(16, 185, 129, .25);
+    border-top-color: var(--_green);
+    border-radius: 50%;
+    animation: ced-spin .7s linear infinite;
+    display: inline-block;
+  }
+
+  @keyframes ced-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* ══════════════════════════════════════
+   MODAL
+══════════════════════════════════════ */
+  .ced-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+  }
+
+  .ced-modal[style*="flex"] {
+    display: flex !important;
+  }
+
+  .ced-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, .65);
+    backdrop-filter: blur(6px);
+  }
+
+  .ced-modal__box {
+    position: relative;
+    background: var(--_surf);
+    border: 1px solid var(--_bhi);
+    border-radius: var(--_r);
+    width: 100%;
+    max-width: 900px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 32px 80px -16px rgba(0, 0, 0, .7);
+    animation: ced-pop .2s var(--_ease);
+  }
+
+  @keyframes ced-pop {
+    from {
+      opacity: 0;
+      transform: translateY(-12px) scale(.97);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ced-modal__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.88rem 1.25rem;
+    border-bottom: 1px solid var(--_b);
+    flex-shrink: 0;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .ced-modal__title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .ced-modal__title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .ced-modal__challname {
+    font-family: var(--_mono);
+    font-size: 0.73rem;
+    color: var(--_blue);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ced-modal__tools {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .ced-live-ind {
+    display: flex;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--_green);
+    margin-right: 0.15rem;
+  }
+
+  .ced-log {
+    background: #020508;
+    color: #4ade80;
+    font-family: var(--_mono);
+    font-size: 0.77rem;
+    line-height: 1.65;
+    padding: 1.2rem 1.5rem;
+    flex: 1;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    min-height: 340px;
+  }
+
+  .ced-log::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .ced-log::-webkit-scrollbar-thumb {
+    background: #0d2218;
+    border-radius: 2px;
+  }
+
+  .ced-log__ph {
+    color: #1a3a22;
+    font-style: italic;
+  }
+
+  /* ══════════════════════════════════════
+   RESPONSIVE
+══════════════════════════════════════ */
+  @media (max-width: 768px) {
+    .ced-root {
+      height: auto;
+      min-height: calc(100vh - 64px);
+      overflow: visible;
+    }
+
+    .ced-topbar {
+      display: flex;
+    }
+
+    .ced-layout {
+      grid-template-columns: 1fr;
+    }
+
+    .ced-sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 252px;
+      z-index: 100;
+      transform: translateX(-100%);
+      transition: transform .25s var(--_ease);
+      border-right: 1px solid var(--_bhi);
+      padding-top: 1rem;
+    }
+
+    .ced-sidebar--open {
+      transform: translateX(0);
+    }
+
+    .ced-sidebar__brand {
+      display: none;
+    }
+
+    .ced-sidebar__close {
+      display: flex;
+      background: none;
+      border: none;
+      color: var(--_muted);
+      cursor: pointer;
+      margin-left: auto;
+      margin-bottom: 1rem;
+      padding: 0.25rem;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ced-main {
+      padding: 1.2rem 1rem;
+    }
+
+    .ced-pane-head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .ced-filters {
+      width: 100%;
+    }
+
+    .ced-search {
+      width: 100%;
+    }
+
+    .ced-chall-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .ced-modal__box {
+      max-width: 100%;
+      max-height: 95vh;
+    }
+
+    .ced-modal__head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .ced-modal__tools {
+      flex-wrap: wrap;
+    }
+
+    .ced-log {
+      min-height: 280px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .ced-card__actions {
+      flex-direction: column;
+    }
+
+    .ced-btn--full {
+      width: 100%;
+    }
+
+    .ced-bulk {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+  }
+</style>
+
+<script>
+  const EVENT_ID = "{{ event.id }}";
+  let logInterval = null;
+
+  /* ── Tabs ────────────────────────────────────── */
+  function switchTab(tabId, btn) {
+    document.querySelectorAll('.ced-tab').forEach(p => p.classList.remove('ced-tab--active'));
+    document.querySelectorAll('.ced-nav__item').forEach(l => { l.classList.remove('ced-nav__item--active'); l.classList.remove('is-active'); });
+    document.getElementById(`tab-${tabId}`).classList.add('ced-tab--active');
+    if (btn) btn.classList.add('ced-nav__item--active');
+    closeDrawer();
+  }
+
+  /* ── Mobile drawer ───────────────────────────── */
+  function toggleDrawer() {
+    const s = document.getElementById('cedSidebar');
+    const o = document.getElementById('cedOverlay');
+    const open = s.classList.contains('ced-sidebar--open');
+    if (open) { closeDrawer(); }
+    else {
+      s.classList.add('ced-sidebar--open');
+      o.classList.add('ced-overlay--show');
+      document.body.style.overflow = 'hidden';
+    }
+  }
+  function closeDrawer() {
+    document.getElementById('cedSidebar').classList.remove('ced-sidebar--open');
+    document.getElementById('cedOverlay').classList.remove('ced-overlay--show');
+    document.body.style.overflow = '';
+  }
+
+  /* ── Filter ──────────────────────────────────── */
+  function filterChallenges() {
+    const q = document.getElementById('searchChall').value.toLowerCase();
+    const cat = document.getElementById('filterCategory').value.toLowerCase();
+    const st = document.getElementById('filterStatus').value.toLowerCase();
+    document.querySelectorAll('.ced-card').forEach(card => {
+      const ok = card.dataset.name.includes(q)
+        && (cat === '' || card.dataset.category === cat)
+        && (st === '' || card.dataset.status === st);
+      card.style.display = ok ? '' : 'none';
+    });
+  }
+
+  /* ── Select all / bulk ───────────────────────── */
+  function toggleSelectAll(checked) {
+    document.querySelectorAll('.chall-checkbox').forEach(cb => {
+      if (cb.closest('.ced-card').style.display !== 'none') cb.checked = checked;
+    });
+    updateBulkBar();
+  }
+  function updateBulkBar() {
+    const sel = document.querySelectorAll('.chall-checkbox:checked');
+    const bar = document.getElementById('bulkActionsBar');
+    document.getElementById('selectedCount').textContent = sel.length;
+    bar.style.display = sel.length > 0 ? 'flex' : 'none';
+  }
+  async function bulkSolve() {
+    const ids = Array.from(document.querySelectorAll('.chall-checkbox:checked')).map(cb => cb.dataset.id);
+    if (!ids.length) return;
+    if (!confirm(`Launch AI Solver for ${ids.length} challenge(s)?`)) return;
+    try {
+      const r = await fetch('/ctf/challenges/solve-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challenge_ids: ids })
+      });
+      const d = await r.json();
+      showToast(`Started ${d.started} solver(s)`, 'success');
+      setTimeout(() => location.reload(), 1500);
+    } catch (e) { showToast('Bulk solve failed', 'error'); }
+  }
+
+  /* ── Solve / Stop ────────────────────────────── */
+  async function solveChallenge(challId) {
+    const btn = document.getElementById(`solve-btn-${challId}`);
+    btn.disabled = true;
+    btn.innerHTML = '<span class="ced-spinner"></span> Starting…';
+    try {
+      const r = await fetch(`/ctf/challenge/${challId}/solve`, { method: 'POST' });
+      const d = await r.json();
+      if (d.ok) { setTimeout(() => location.reload(), 1000); }
+      else { showToast('Error: ' + (d.error || 'unknown'), 'error'); btn.disabled = false; btn.innerHTML = '→ Solve'; }
+    } catch (e) { btn.disabled = false; btn.innerHTML = '→ Solve'; }
+  }
+  async function stopChallenge(challId) {
+    const btn = document.getElementById(`stop-btn-${challId}`);
+    btn.disabled = true;
+    btn.innerHTML = 'Stopping…';
+    try {
+      await fetch(`/ctf/challenge/${challId}/stop`, { method: 'POST' });
+      setTimeout(() => location.reload(), 1000);
+    } catch (e) { btn.disabled = false; btn.innerHTML = '■ Stop'; }
+  }
+
+  /* ── Refresh ─────────────────────────────────── */
+  async function refreshChallenges(btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span class="ced-spinner"></span> Refreshing…';
+    try {
+      await fetch(`/ctf/event/${EVENT_ID}/refresh`, { method: 'POST' });
+      location.reload();
+    } catch (e) {
+      showToast('Refresh failed', 'error');
+      btnEl.disabled = false;
+      btnEl.innerHTML = '↻ Refresh Challenges';
+    }
+  }
+
+  /* ── Leaderboard ─────────────────────────────── */
+  async function loadLeaderboard() {
+    const tbody = document.querySelector('#leaderboardTable tbody');
+    tbody.innerHTML = '<tr><td colspan="3" class="ced-table__ph">Loading rankings…</td></tr>';
+    try {
+      const r = await fetch(`/api/ctf/event/${EVENT_ID}/leaderboard`);
+      const d = await r.json();
+      if (!d.length) { tbody.innerHTML = '<tr><td colspan="3" class="ced-table__ph">No data yet.</td></tr>'; return; }
+      tbody.innerHTML = d.map((t, i) => `
+      <tr>
+        <td style="color:var(--_muted);font-family:var(--_mono)">#${t.pos ?? i + 1}</td>
+        <td style="font-weight:700">${esc(t.name)}</td>
+        <td style="font-family:var(--_mono);color:var(--_amber);text-align:right">${t.score}</td>
+      </tr>`).join('');
+    } catch (e) { tbody.innerHTML = '<tr><td colspan="3" class="ced-table__ph">Failed to load.</td></tr>'; }
+  }
+
+  /* ── Notifications ───────────────────────────── */
+  async function loadNotifications() {
+    const list = document.getElementById('notificationsList');
+    list.innerHTML = '<p class="ced-muted">Loading…</p>';
+    try {
+      const r = await fetch(`/api/ctf/event/${EVENT_ID}/notifications`);
+      const d = await r.json();
+      if (!d.length) { list.innerHTML = '<p class="ced-muted">No announcements yet.</p>'; return; }
+      list.innerHTML = d.map(n => `
+      <div class="ced-notif">
+        <div class="ced-notif__date">${esc(n.date || '')}</div>
+        <h4 class="ced-notif__title">${esc(n.title)}</h4>
+        <p class="ced-notif__body">${esc(n.content)}</p>
+      </div>`).join('');
+    } catch (e) { list.innerHTML = '<p class="ced-muted">Failed to load.</p>'; }
+  }
+
+  /* ── Logs ────────────────────────────────────── */
+  function viewLogs(challId, challName) {
+    document.getElementById('logChallName').textContent = challName || '';
+    document.getElementById('logContent').innerHTML = '<span class="ced-log__ph">Initializing…</span>';
+    document.getElementById('logStatusText').textContent = 'LIVE';
+    const dot = document.querySelector('#logLiveInd .ced-dot');
+    if (dot) dot.style.animation = '';
+    openModal('logsModal');
+    startLogPolling(challId);
+  }
+  function startLogPolling(challId) {
+    stopLogPolling();
+    const poll = async () => {
+      try {
+        const r = await fetch(`/api/ctf/challenge/${challId}/logs`);
+        const d = await r.json();
+        const c = document.getElementById('logContent');
+        const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 40;
+        if (d.logs) { c.innerHTML = d.logs; if (atBottom) c.scrollTop = c.scrollHeight; }
+        if (d.status === 'Solved') {
+          c.innerHTML += '\n\n✅ FLAG CAPTURED';
+          document.getElementById('logStatusText').textContent = 'DONE';
+          document.querySelector('#logLiveInd .ced-dot').style.animation = 'none';
+          stopLogPolling(); showToast('Challenge solved! 🏁', 'success');
+        } else if (d.status === 'Failed') {
+          c.innerHTML += '\n\n❌ SOLVER FAILED';
+          document.getElementById('logStatusText').textContent = 'FAILED';
+          stopLogPolling();
+        }
+      } catch (e) { console.error('poll error', e); }
+    };
+    poll(); logInterval = setInterval(poll, 3000);
+  }
+  function stopLogPolling() { if (logInterval) { clearInterval(logInterval); logInterval = null; } }
+  function scrollLogBottom() { const c = document.getElementById('logContent'); c.scrollTop = c.scrollHeight; }
+  function copyLogs() { navigator.clipboard.writeText(document.getElementById('logContent').innerText).then(() => showToast('Logs copied!', 'success')); }
+
+  /* ── Modal ───────────────────────────────────── */
+  function openModal(id) { document.getElementById(id).style.display = 'flex'; document.body.style.overflow = 'hidden'; }
+  function closeModal(id) { document.getElementById(id).style.display = 'none'; document.body.style.overflow = ''; }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      stopLogPolling();
+      document.querySelectorAll('.ced-modal').forEach(m => m.style.display = 'none');
+      document.body.style.overflow = '';
+    }
+  });
+
+  /* ── Toast ───────────────────────────────────── */
+  function showToast(msg, type = 'info') {
+    const old = document.getElementById('ced-toast'); if (old) old.remove();
+    const c = { success: ['rgba(16,185,129,.15)', 'var(--_green)'], error: ['rgba(239,68,68,.15)', 'var(--_red)'], info: ['rgba(59,130,246,.15)', 'var(--_blue)'] }[type];
+    const t = document.createElement('div');
+    t.id = 'ced-toast';
+    t.style.cssText = `position:fixed;bottom:1.5rem;right:1.5rem;z-index:9999;background:${c[0]};border:1px solid ${c[1]};color:${c[1]};font-family:var(--font-ui);font-size:.78rem;font-weight:600;padding:.7rem 1.1rem;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:280px;animation:ced-t-in .2s ease;backdrop-filter:blur(8px);`;
+    t.textContent = msg;
+    document.head.insertAdjacentHTML('beforeend', '<style>@keyframes ced-t-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}</style>');
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  /* ── XSS escape ──────────────────────────────── */
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+</script>
+{% endblock %}

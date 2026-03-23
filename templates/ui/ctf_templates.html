@@ -1,0 +1,743 @@
+{% extends "ui/layout.html" %}
+{% block title %}CTF Prompt Templates{% endblock %}
+
+{% block content %}
+<div class="pt-root">
+
+  <!-- ══ HEADER ══════════════════════════════════ -->
+  <header class="pt-header">
+    <div class="pt-header__left">
+      <div class="pt-header__icon">📝</div>
+      <div>
+        <h1 class="pt-title">Prompt Templates</h1>
+        <p class="pt-subtitle">Tune EMMU AI's reasoning engine for specific challenge domains</p>
+      </div>
+    </div>
+    <a href="{{ url_for('ctf_dashboard') }}" class="pt-btn pt-btn--ghost">
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+        <path d="M8.5 1.5L3 6.5l5.5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Back to Dashboard
+    </a>
+  </header>
+
+  <!-- ══ LAYOUT ══════════════════════════════════ -->
+  <div class="pt-layout">
+
+    <!-- ══ SIDEBAR ════════════════════════════════ -->
+    <aside class="pt-sidebar">
+
+      <div class="pt-sidebar__head">
+        <span class="pt-sidebar__label">Categories</span>
+        <button class="pt-btn pt-btn--primary pt-btn--xs" onclick="newTemplate()">
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+            <path d="M5 1v8M1 5h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          New
+        </button>
+      </div>
+
+      <div class="pt-nav-scroll">
+
+        <!-- Default template (always first) -->
+        {% set default_temp = templates|selectattr('category', 'equalto', 'default')|first %}
+        <button class="pt-nav-item pt-nav-item--active"
+                id="nav-default"
+                onclick="selectTemplate('default')"
+                data-category="default"
+                data-description="{{ default_temp.description if default_temp else 'Fallback system prompt' }}"
+                data-template="{{ default_temp.template if default_temp else '' }}">
+          <div class="pt-nav-item__icon pt-nav-item__icon--default">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <circle cx="6" cy="6" r="4.5" stroke="currentColor" stroke-width="1.2"/>
+              <path d="M6 3.5v5M3.5 6h5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="pt-nav-item__info">
+            <span class="pt-nav-item__name">default</span>
+            <span class="pt-nav-item__desc">Master Fallback</span>
+          </div>
+        </button>
+
+        <!-- Custom templates -->
+        {% for temp in templates %}
+        {% if temp.category != 'default' %}
+        <div class="pt-nav-row" id="wrapper-{{ temp.category }}">
+          <button class="pt-nav-item"
+                  id="nav-{{ temp.category }}"
+                  onclick="selectTemplate('{{ temp.category }}')"
+                  data-category="{{ temp.category }}"
+                  data-description="{{ temp.description or '' }}"
+                  data-template="{{ temp.template }}">
+            <div class="pt-nav-item__icon">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <rect x="1.5" y="1.5" width="9" height="9" rx="1.5" stroke="currentColor" stroke-width="1.2"/>
+                <path d="M3.5 4.5h5M3.5 6h3.5M3.5 7.5h4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="pt-nav-item__info">
+              <span class="pt-nav-item__name">{{ temp.category }}</span>
+              <span class="pt-nav-item__desc">{{ temp.description|truncate(28) if temp.description else 'Custom behavior' }}</span>
+            </div>
+          </button>
+          <form action="{{ url_for('ctf_template_delete', temp_id=temp.id) }}" method="POST"
+                onsubmit="return confirm('Delete this template?')">
+            <button type="submit" class="pt-delete-btn" title="Delete template">
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                <path d="M1.5 3h9M4.5 3V2.25a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 .75.75V3M7.5 5.5v3.5M4.5 5.5v3.5M2.25 3l.5 6.75a.75.75 0 0 0 .75.75h5a.75.75 0 0 0 .75-.75L9.75 3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </form>
+        </div>
+        {% endif %}
+        {% endfor %}
+
+      </div><!-- /.pt-nav-scroll -->
+    </aside>
+
+    <!-- ══ EDITOR ══════════════════════════════════ -->
+    <div class="pt-editor-wrap">
+      <form action="{{ url_for('ctf_template_save') }}" method="POST" class="pt-editor">
+
+        <!-- Editor header -->
+        <div class="pt-editor__head">
+          <div class="pt-editor__title-row">
+            <div class="pt-editor__dot"></div>
+            <h3 class="pt-editor__title" id="editorTitle">Edit Template: default</h3>
+          </div>
+          <span class="pt-char-count" id="charCount">0 chars</span>
+        </div>
+
+        <!-- Meta fields -->
+        <div class="pt-editor__meta">
+          <div class="pt-fg">
+            <label class="pt-label">Category Key</label>
+            <input class="pt-input" type="text" name="category" id="inputCategory"
+                   value="default" readonly required>
+            <span class="pt-input-hint">Must match CTF category (e.g. pwn, web, crypto)</span>
+          </div>
+          <div class="pt-fg">
+            <label class="pt-label">Description</label>
+            <input class="pt-input" type="text" name="description" id="inputDescription"
+                   placeholder="Optional usage notes…">
+          </div>
+        </div>
+
+        <!-- Textarea -->
+        <div class="pt-editor__body">
+          <textarea class="pt-textarea" name="template" id="inputTemplate"
+                    required oninput="updateCharCount()"
+                    placeholder="Write your system prompt here…&#10;&#10;Use variables like {challenge_name} and {description} to inject dynamic data at solve time."></textarea>
+        </div>
+
+        <!-- Variable injectors shelf -->
+        <div class="pt-vars">
+          <span class="pt-vars__label">
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none">
+              <path d="M3 2l-2 3.5 2 3.5M8 2l2 3.5-2 3.5M6.5 1l-2 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Dynamic Injectors
+          </span>
+          <div class="pt-vars__tags">
+            <code class="pt-var" onclick="insertVar('{challenge_name}')" title="The challenge name">{challenge_name}</code>
+            <code class="pt-var" onclick="insertVar('{category}')" title="Challenge category">{category}</code>
+            <code class="pt-var" onclick="insertVar('{description}')" title="Challenge description">{description}</code>
+            <code class="pt-var" onclick="insertVar('{flag_format}')" title="Expected flag format">{flag_format}</code>
+            <code class="pt-var" onclick="insertVar('{workspace_path}')" title="Path to challenge files">{workspace_path}</code>
+            <code class="pt-var" onclick="insertVar('{event_name}')" title="CTF competition name">{event_name}</code>
+            <code class="pt-var" onclick="insertVar('{points}')" title="Challenge point value">{points}</code>
+          </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="pt-editor__foot">
+          <div class="pt-editor__foot-info">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <circle cx="6" cy="6" r="5" stroke="currentColor" stroke-width="1.1"/>
+              <path d="M6 5.5v3M6 3.5v.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+            </svg>
+            Changes apply to all future AI solve runs for this category
+          </div>
+          <button type="submit" class="pt-btn pt-btn--primary pt-btn--save">
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+              <path d="M2 6.5l3 3 6-6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Save Configuration
+          </button>
+        </div>
+
+      </form>
+    </div><!-- /.pt-editor-wrap -->
+
+  </div><!-- /.pt-layout -->
+</div><!-- /.pt-root -->
+
+<style>
+/* ── Token scope ─────────────────────────────── */
+.pt-root {
+  --_bg:    var(--bg-primary);
+  --_surf:  var(--bg-secondary);
+  --_card:  var(--card-bg);
+  --_b:     var(--border-color);
+  --_bhi:   var(--gt-border-hi);
+  --_bmid:  var(--gt-border-mid);
+  --_text:  var(--text-primary);
+  --_muted: var(--text-secondary);
+  --_blue:  var(--primary-color);
+  --_green: var(--success-color);
+  --_amber: var(--warning-color);
+  --_red:   var(--danger-color);
+  --_glass: var(--glass-bg);
+  --_shad:  var(--card-shadow);
+  --_r:     var(--radius);
+  --_rsm:   var(--radius-sm);
+  --_mono:  var(--font-mono);
+  --_ui:    var(--font-ui);
+  --_t:     var(--t);
+  --_ease:  var(--ease);
+
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 64px);
+  overflow: hidden;
+  font-family: var(--_ui);
+  color: var(--_text);
+  padding: 1.75rem 2rem 0;
+  box-sizing: border-box;
+}
+
+/* ══════════════════════════════════════
+   HEADER
+══════════════════════════════════════ */
+.pt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.pt-header__left {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+}
+.pt-header__icon {
+  font-size: 1.9rem;
+  filter: drop-shadow(0 0 10px rgba(59,130,246,.35));
+  flex-shrink: 0;
+}
+.pt-title {
+  font-size: clamp(1.1rem, 2.5vw, 1.55rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.pt-subtitle {
+  font-size: 0.74rem;
+  color: var(--_muted);
+  margin: 0.1rem 0 0;
+}
+
+/* ══════════════════════════════════════
+   LAYOUT
+══════════════════════════════════════ */
+.pt-layout {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  gap: 1.25rem;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ══════════════════════════════════════
+   SIDEBAR
+══════════════════════════════════════ */
+.pt-sidebar {
+  background: var(--_surf);
+  border: 1px solid var(--_b);
+  border-radius: var(--_r);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pt-sidebar__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--_b);
+  flex-shrink: 0;
+}
+.pt-sidebar__label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--_muted);
+}
+
+.pt-nav-scroll {
+  overflow-y: auto;
+  flex: 1;
+}
+.pt-nav-scroll::-webkit-scrollbar { width: 4px; }
+.pt-nav-scroll::-webkit-scrollbar-thumb { background: var(--_bhi); border-radius: 2px; }
+
+/* Nav rows (for deletable items) */
+.pt-nav-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--_b);
+  position: relative;
+}
+.pt-nav-row:hover .pt-delete-btn { opacity: 1; }
+
+/* Nav items */
+.pt-nav-item {
+  flex: 1;
+  background: none;
+  border: none;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--_b);
+  padding: 0.85rem 0.9rem;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  transition: var(--_t);
+  min-width: 0;
+}
+
+/* Items inside .pt-nav-row have no bottom border (row handles it) */
+.pt-nav-row .pt-nav-item { border-bottom: none; }
+
+.pt-nav-item:last-child { border-bottom: none; }
+
+.pt-nav-item:hover { background: var(--_glass); }
+
+.pt-nav-item--active {
+  background: rgba(59,130,246,.08);
+  border-left-color: var(--_blue);
+}
+
+.pt-nav-item__icon {
+  width: 28px; height: 28px;
+  border-radius: 7px;
+  background: var(--_glass);
+  border: 1px solid var(--_b);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  color: var(--_muted);
+  transition: var(--_t);
+}
+.pt-nav-item--active .pt-nav-item__icon,
+.pt-nav-item:hover .pt-nav-item__icon {
+  border-color: rgba(59,130,246,.3);
+  color: var(--_blue);
+  background: rgba(59,130,246,.08);
+}
+.pt-nav-item__icon--default { border-color: rgba(59,130,246,.25); color: var(--_blue); background: rgba(59,130,246,.06); }
+
+.pt-nav-item__info { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.pt-nav-item__name {
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--_text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.pt-nav-item__desc {
+  font-size: 0.67rem;
+  color: var(--_muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+
+/* Delete button */
+.pt-delete-btn {
+  background: none;
+  border: none;
+  color: var(--_red);
+  padding: 0 0.75rem;
+  cursor: pointer;
+  opacity: 0;
+  transition: var(--_t);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.pt-delete-btn:hover { opacity: 1 !important; background: rgba(239,68,68,.08); }
+
+/* ══════════════════════════════════════
+   EDITOR
+══════════════════════════════════════ */
+.pt-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pt-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--_surf);
+  border: 1px solid var(--_b);
+  border-radius: var(--_r);
+  overflow: hidden;
+}
+
+/* Editor header */
+.pt-editor__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid var(--_b);
+  flex-shrink: 0;
+  background: rgba(255,255,255,.018);
+  gap: 1rem;
+}
+.pt-editor__title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.pt-editor__dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--_blue);
+  box-shadow: 0 0 8px rgba(59,130,246,.5);
+  flex-shrink: 0;
+}
+.pt-editor__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  margin: 0;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pt-char-count {
+  font-family: var(--_mono);
+  font-size: 0.65rem;
+  color: var(--_muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Meta row */
+.pt-editor__meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--_b);
+  flex-shrink: 0;
+}
+
+.pt-fg { display: flex; flex-direction: column; gap: 0.35rem; }
+
+.pt-label {
+  font-size: 0.63rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--_muted);
+}
+.pt-input {
+  background: var(--_bg);
+  border: 1px solid var(--_bhi);
+  border-radius: var(--_rsm);
+  color: var(--_text);
+  font-family: var(--_ui);
+  font-size: 0.83rem;
+  padding: 0.55rem 0.85rem;
+  outline: none;
+  transition: var(--_t);
+  box-sizing: border-box;
+  width: 100%;
+}
+.pt-input:focus { border-color: var(--_blue); box-shadow: 0 0 0 3px rgba(59,130,246,.1); }
+.pt-input[readonly] { color: var(--_muted); cursor: default; }
+.pt-input::placeholder { color: var(--_muted); opacity: .45; }
+.pt-input-hint { font-size: 0.62rem; color: var(--_muted); opacity: .65; }
+
+/* Textarea */
+.pt-editor__body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pt-textarea {
+  flex: 1;
+  background: #020508;
+  border: none;
+  border-bottom: 1px solid var(--_b);
+  color: #4ade80;
+  font-family: var(--_mono);
+  font-size: 0.82rem;
+  line-height: 1.7;
+  padding: 1.25rem 1.5rem;
+  resize: none;
+  outline: none;
+  box-sizing: border-box;
+  transition: var(--_t);
+  min-height: 0;
+}
+.pt-textarea::placeholder { color: #1a3a22; }
+.pt-textarea:focus { box-shadow: inset 0 0 0 1px rgba(59,130,246,.2); }
+
+/* Variable injectors */
+.pt-vars {
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--_b);
+  flex-shrink: 0;
+  background: rgba(255,255,255,.012);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.pt-vars__label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--_blue);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.pt-vars__tags {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex: 1;
+}
+.pt-var {
+  font-family: var(--_mono);
+  font-size: 0.68rem;
+  background: var(--_glass);
+  border: 1px solid var(--_bhi);
+  color: var(--_muted);
+  padding: 3px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: var(--_t);
+  user-select: none;
+  white-space: nowrap;
+}
+.pt-var:hover {
+  background: rgba(59,130,246,.12);
+  border-color: rgba(59,130,246,.35);
+  color: var(--_blue);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(59,130,246,.15);
+}
+
+/* Editor footer */
+.pt-editor__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid var(--_b);
+  flex-shrink: 0;
+  background: rgba(255,255,255,.015);
+  flex-wrap: wrap;
+}
+.pt-editor__foot-info {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.69rem;
+  color: var(--_muted);
+}
+
+/* ══════════════════════════════════════
+   BUTTONS
+══════════════════════════════════════ */
+.pt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-family: var(--_ui);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.55rem 1.1rem;
+  border-radius: var(--_rsm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: var(--_t);
+  text-decoration: none;
+  white-space: nowrap;
+  line-height: 1;
+}
+.pt-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.pt-btn--primary {
+  background: var(--_blue);
+  border-color: var(--_blue);
+  color: #fff;
+}
+.pt-btn--primary:hover:not(:disabled) { background: #2563eb; box-shadow: 0 0 20px rgba(59,130,246,.35); }
+
+.pt-btn--ghost {
+  background: none;
+  border-color: var(--_b);
+  color: var(--_muted);
+}
+.pt-btn--ghost:hover { border-color: var(--_bhi); color: var(--_text); }
+
+.pt-btn--xs   { font-size: 0.7rem; padding: 0.3rem 0.7rem; }
+.pt-btn--save { padding: 0.6rem 1.5rem; }
+
+/* ══════════════════════════════════════
+   RESPONSIVE
+══════════════════════════════════════ */
+@media (max-width: 900px) {
+  .pt-root { height: auto; overflow: visible; padding: 1.25rem 1rem 2rem; }
+  .pt-layout { grid-template-columns: 1fr; height: auto; overflow: visible; }
+
+  .pt-sidebar {
+    height: auto;
+    max-height: 280px;
+  }
+
+  .pt-editor-wrap { min-height: 0; }
+  .pt-editor { height: auto; min-height: 600px; }
+  .pt-editor__body { min-height: 280px; }
+  .pt-textarea { min-height: 280px; }
+
+  .pt-editor__meta { grid-template-columns: 1fr; }
+
+  .pt-vars { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+  .pt-vars__tags { width: 100%; }
+
+  .pt-editor__foot { flex-direction: column; align-items: flex-start; }
+  .pt-btn--save { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .pt-header { flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+  .pt-vars__tags { gap: 0.3rem; }
+}
+</style>
+
+<script>
+function selectTemplate(category) {
+  const navItem = document.getElementById(`nav-${category}`);
+  if (!navItem) return;
+
+  document.querySelectorAll('.pt-nav-item').forEach(i => i.classList.remove('pt-nav-item--active'));
+  navItem.classList.add('pt-nav-item--active');
+
+  const desc     = navItem.dataset.description || '';
+  const template = navItem.dataset.template    || '';
+
+  document.getElementById('editorTitle').textContent    = `Edit Template: ${category}`;
+  document.getElementById('inputCategory').value        = category;
+  document.getElementById('inputCategory').readOnly     = (category === 'default');
+  document.getElementById('inputDescription').value     = desc;
+  document.getElementById('inputTemplate').value        = template;
+
+  // Accent dot color — blue for default, green for others
+  const dot = document.querySelector('.pt-editor__dot');
+  dot.style.background   = category === 'default' ? 'var(--_blue)' : 'var(--_green)';
+  dot.style.boxShadow    = category === 'default' ? '0 0 8px rgba(59,130,246,.5)' : '0 0 8px rgba(16,185,129,.5)';
+
+  updateCharCount();
+  document.getElementById('inputTemplate').focus();
+}
+
+function newTemplate() {
+  const cat = prompt('Enter new category name (e.g. mobile, stego, osint):');
+  if (!cat) return;
+
+  const cleanCat = cat.toLowerCase().trim().replace(/[^a-z0-9]/g, '-');
+  if (!cleanCat) return;
+
+  if (document.getElementById(`nav-${cleanCat}`)) {
+    alert('Category already exists!');
+    selectTemplate(cleanCat);
+    return;
+  }
+
+  document.querySelectorAll('.pt-nav-item').forEach(i => i.classList.remove('pt-nav-item--active'));
+  document.getElementById('editorTitle').textContent    = `New Template: ${cleanCat}`;
+  document.getElementById('inputCategory').value        = cleanCat;
+  document.getElementById('inputCategory').readOnly     = false;
+  document.getElementById('inputDescription').value     = '';
+  document.getElementById('inputTemplate').value        = getDefaultPrompt(cleanCat);
+
+  const dot = document.querySelector('.pt-editor__dot');
+  dot.style.background = 'var(--_amber)';
+  dot.style.boxShadow  = '0 0 8px rgba(245,158,11,.5)';
+
+  updateCharCount();
+  document.getElementById('inputDescription').focus();
+}
+
+function insertVar(v) {
+  const area  = document.getElementById('inputTemplate');
+  const start = area.selectionStart;
+  const end   = area.selectionEnd;
+  area.value  = area.value.substring(0, start) + v + area.value.substring(end);
+  area.selectionStart = area.selectionEnd = start + v.length;
+  area.focus();
+  updateCharCount();
+}
+
+function updateCharCount() {
+  const len = document.getElementById('inputTemplate').value.length;
+  document.getElementById('charCount').textContent = `${len.toLocaleString()} chars`;
+}
+
+function getDefaultPrompt(cat) {
+  return `You are EMMU's ${cat.toUpperCase()} specialist agent.
+
+Challenge: {challenge_name}
+Category:  ${cat}
+Event:     {event_name}
+Points:    {points}
+Workspace: {workspace_path}
+
+Description:
+{description}
+
+Flag format: {flag_format}
+
+Instructions:
+1. Analyze the challenge systematically.
+2. Document your reasoning at each step.
+3. When you find the flag, return it in the format: FLAG: <value>`;
+}
+
+// Initial load
+window.addEventListener('DOMContentLoaded', () => {
+  selectTemplate('default');
+});
+</script>
+{% endblock %}

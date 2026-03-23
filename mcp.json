@@ -41,7 +41,7 @@
                 "/mnt/d/Tools/mcp-intigriti-server/server.py"
             ],
             "env": {
-                "INTIGRITI_API_TOKEN": "8C747585FFD20622C60CA924C74C9B3F4D25E7CAC2783C5FCFA3CCE5CB890E68-1"
+                "INTIGRITI_API_TOKEN": "8C747585FFD20622C60CA924C74C9B3F4D25E7CAC2783C5FCFA3CCE5CB890E68-1"     
             }
         }
     }

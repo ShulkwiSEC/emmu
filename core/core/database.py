@@ -152,6 +152,57 @@ class ChatMessage(Base):
     timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
 
+class CTFEvent(Base):
+    __tablename__ = "ctf_events"
+
+    id           = Column(String(36), primary_key=True)
+    name         = Column(String(255), nullable=False)
+    description  = Column(Text, nullable=True)
+    platform     = Column(String(50), nullable=False) # 'ctfd', 'rctf', 'custom'
+    api_endpoint = Column(String(500), nullable=False)
+    api_token    = Column(String(500), nullable=True)
+    flag_format  = Column(String(100), nullable=True) # e.g. "flag{...}"
+    config       = Column(JSON, default=dict) # Custom API mapping
+    enabled_agents = Column(JSON, default=list) # List of agent IDs allowed for this event
+    status       = Column(String(50), default="Active")
+    scheduled_at = Column(Float, nullable=True) # Future timestamp to launch
+    created_at   = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    challenges = relationship("CTFChallenge", back_populates="event", cascade="all, delete-orphan")
+
+
+class CTFChallenge(Base):
+    __tablename__ = "ctf_challenges"
+
+    id           = Column(String(36), primary_key=True)
+    event_id     = Column(String(36), ForeignKey("ctf_events.id"))
+    external_id  = Column(String(100)) # ID from the CTF platform
+    name         = Column(String(255), nullable=False)
+    category     = Column(String(100), nullable=True)
+    description  = Column(Text, nullable=True)
+    points       = Column(Integer, default=0)
+    files        = Column(JSON, default=list) # List of {name, url, local_path}
+    
+    status       = Column(String(50), default="Unsolved") # 'Unsolved', 'Solving', 'Solved', 'Failed'
+    solver_logs  = Column(Text, default="")
+    found_flag   = Column(String(255), nullable=True)
+    
+    last_attempt = Column(Float, nullable=True)
+    created_at   = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    event = relationship("CTFEvent", back_populates="challenges")
+
+
+class CTFPromptTemplate(Base):
+    __tablename__ = "ctf_prompt_templates"
+
+    id          = Column(Integer, primary_key=True)
+    category    = Column(String(100), unique=True, nullable=False) # e.g. 'web', 'pwn', 'default'
+    template    = Column(Text, nullable=False)
+    description = Column(String(255), nullable=True)
+    created_at  = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+
 # ── Database Setup ────────────────────────────────────────────────────────────
 from core.core.config import Config
 
@@ -231,3 +282,20 @@ def init_db():
         _safe_alter(con, "ALTER TABLE missions ADD COLUMN last_run_at FLOAT")
         _safe_alter(con, "ALTER TABLE missions ADD COLUMN interval_seconds INTEGER DEFAULT 0")
         _safe_alter(con, "ALTER TABLE missions ADD COLUMN is_enabled INTEGER DEFAULT 1")
+
+        # ── CTF migrations ────────────────────────────────────────────────
+        _safe_alter(con, "ALTER TABLE ctf_events ADD COLUMN scheduled_at FLOAT")
+        _safe_alter(con, "ALTER TABLE ctf_events ADD COLUMN flag_format VARCHAR(100)")
+        _safe_alter(con, "ALTER TABLE ctf_events ADD COLUMN config JSON DEFAULT '{}'")
+        _safe_alter(con, "ALTER TABLE ctf_events ADD COLUMN enabled_agents JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE ctf_events ADD COLUMN description TEXT")
+        
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN external_id VARCHAR(100)")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN category VARCHAR(100)")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN description TEXT")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN points INTEGER DEFAULT 0")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN files JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN status VARCHAR(50) DEFAULT 'Unsolved'")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN solver_logs TEXT")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN found_flag VARCHAR(255)")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN last_attempt FLOAT")
