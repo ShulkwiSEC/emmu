@@ -1345,53 +1345,23 @@ def proxy_event():
     except Exception as e:
         return jsonify({"ok": False, "reply": f"Internal Bridge Error: {str(e)}"}), 500
 
-class BridgeRegistry:
-    # DEFINITION OF ALL EXTERNAL BRIDGES
-    BRIDGES = [
-        {
-            "id": "gemini-cli",
-            "name": "Gemini CLI Bridge (Master)",
-            "env_key": "GEMINI_BRIDGE_ENABLED",
-            "description": "The primary reasoning engine using Google's official CLI tool."
-        },
-        {
-            "id": "codex-bridge",
-            "name": "Codex Bridge",
-            "env_key": "CODEX_BRIDGE_ENABLED",
-            "description": "Specialized code generation and analysis bridge."
-        },
-        {
-            "id": "claude-code",
-            "name": "Claude Code Bridge",
-            "env_key": "CLAUDE_CODE_ENABLED",
-            "description": "Anthropic's specialized coding agent integration."
-        }
-    ]
+from core.core.bridges.manager import BRIDGE_MANAGER
 
+class BridgeRegistry:
     @staticmethod
     def get_all_bridges():
         """Returns metadata about all external bridges with real-time status."""
-        env_path = os.path.join(BASE_DIR, ".env")
-        env_data = {}
-        if os.path.exists(env_path):
-            with open(env_path, "r") as f:
-                for line in f:
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        key, value = line.split("=", 1)
-                        env_data[key.strip()] = value.strip()
-
         results = []
-        for bridge in BridgeRegistry.BRIDGES:
-            # Check if enabled in env (default to true for gemini-cli, false for others)
-            default_val = "true" if bridge["id"] == "gemini-cli" else "false"
-            is_enabled = env_data.get(bridge["env_key"], default_val).lower() == "true"
-            
+        for bridge in BRIDGE_MANAGER._bridges.values():
+            is_enabled = bridge.is_enabled
             results.append({
-                **bridge,
+                "id": bridge.bridge_id,
+                "name": bridge.name,
+                "env_key": bridge.env_key,
+                "description": bridge.description,
                 "enabled": is_enabled,
-                "active": is_enabled, # Bridge is 'active' if enabled
-                "has_key": True # Bridges usually use global auth
+                "active": is_enabled,
+                "has_key": True
             })
         return results
 
@@ -1405,11 +1375,10 @@ async def api_agent_toggle(agent_id):
     
     try:
         # Check if it's a bridge or a standard agent
-        is_bridge = any(b["id"] == agent_id for b in BridgeRegistry.BRIDGES)
+        bridge = BRIDGE_MANAGER.get_bridge(agent_id)
         
-        if is_bridge:
-            bridge_info = next(b for b in BridgeRegistry.BRIDGES if b["id"] == agent_id)
-            env_key = bridge_info["env_key"]
+        if bridge:
+            env_key = bridge.env_key
             
             env_path = os.path.join(BASE_DIR, ".env")
             lines = []

@@ -8,31 +8,33 @@ from cai.sdk.agents.items import ItemHelpers
 
 from core.core.manager import EMMU_MANAGER
 from core.core.router import SpecialistRouter
-from core.core.gemini_bridge import GeminiBridge
+from core.core.bridges.manager import BRIDGE_MANAGER
 
 logger = logging.getLogger("emmu-orchestrator")
 
 
 async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[bool, str, Optional[str]]:
     """
-    Runs a prompt through the agent orchestrator, using Gemini Bridge as primary and existing agents as fallback.
+    Runs a prompt through the agent orchestrator, using the new BridgeManager
+    to communicate with external agents (Gemini, Codex, Claude) with fallback.
     """
     # Determine specialist routing
     specialist_key = SpecialistRouter.find_best_specialist_key(original_text)
     
-    # 1. Primary: Gemini CLI Bridge (if enabled)
-    if os.getenv("GEMINI_BRIDGE_ENABLED", "true").lower() == "true":
-        logger.info(f"🧠 Routing to Gemini Bridge (Specialist: {specialist_key or 'None'})")
+    # 1. Primary: Use the master bridge from BRIDGE_MANAGER
+    bridge = BRIDGE_MANAGER.master_bridge
+    if bridge and bridge.is_enabled:
+        logger.info(f"🧠 Routing to {bridge.name} (Specialist: {specialist_key or 'None'})")
         try:
-            success, result = await GeminiBridge.run(prompt, specialist_key)
+            success, result = await bridge.run(prompt, specialist_key)
             if success and result:
-                return True, result, f"Gemini-{specialist_key or 'EMMU'}"
+                return True, result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
             else:
-                logger.warning(f"⚠️ Gemini Bridge returned failure or empty: {result}")
+                logger.warning(f"⚠️ {bridge.name} returned failure or empty: {result}")
         except Exception as e:
-            logger.error(f"❌ Gemini Bridge Exception in Orchestrator: {e}")
+            logger.error(f"❌ {bridge.name} Exception in Orchestrator: {e}")
     else:
-        logger.info("⏭️ Gemini Bridge is disabled. Skipping to fallback agents.")
+        logger.info("⏭️ Master bridge is disabled or unavailable. Skipping to fallback agents.")
 
     # 2. Fallback: Original Agent Orchestrator
     logger.warning("🔄 FALLBACK: Activating original specialist agents...")
@@ -57,8 +59,11 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
 
 async def run_swarm(tasks: Dict[str, str]) -> Dict[str, str]:
     """
-    Runs multiple different tasks in PARALLEL using Gemini Bridge.
+    Runs multiple different tasks in PARALLEL using the Master Bridge.
     """
-    logger.info(f"🚀 Launching Gemini Swarm for {len(tasks)} parallel tasks...")
-    return await GeminiBridge.run_swarm(tasks)
+    bridge = BRIDGE_MANAGER.master_bridge
+    if bridge and bridge.is_enabled:
+        logger.info(f"🚀 Launching swarm for {len(tasks)} parallel tasks through {bridge.name}...")
+        return await bridge.run_swarm(tasks)
+    return {tid: "Bridge disabled" for tid in tasks}
 
