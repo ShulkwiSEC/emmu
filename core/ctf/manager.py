@@ -32,10 +32,17 @@ class CTFManager:
         return None
 
     def get_all_events(self) -> List[Dict[str, Any]]:
+        from urllib.parse import urlparse
         with SessionLocal() as session:
             events = session.query(CTFEvent).all()
-            return [
-                {
+            result = []
+            for e in events:
+                domain = ""
+                try:
+                    domain = urlparse(e.api_endpoint).netloc or e.api_endpoint
+                except Exception:
+                    domain = e.api_endpoint or ""
+                result.append({
                     "id": e.id,
                     "name": e.name,
                     "platform": e.platform,
@@ -43,10 +50,12 @@ class CTFManager:
                     "challenge_count": len(e.challenges),
                     "solved_count": len([c for c in e.challenges if c.status == "Solved"]),
                     "scheduled_at": e.scheduled_at,
+                    "api_endpoint": e.api_endpoint,
+                    "domain": domain,
                     # Real-time Stats for the card
                     "stats": self.get_event_stats(e.id)
-                } for e in events
-            ]
+                })
+            return result
 
     def get_event_stats(self, event_id: str) -> Dict[str, Any]:
         """Calculates granular stats for a single event card."""
@@ -93,6 +102,19 @@ class CTFManager:
                 pass
                 
             return event_id
+
+    def update_event(self, event_id: str, name: str, endpoint: str, token: str = None, flag_format: str = None, enabled_agents: List[str] = None):
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if event:
+                event.name = name
+                event.api_endpoint = endpoint
+                event.api_token = token
+                event.flag_format = flag_format
+                event.enabled_agents = enabled_agents or []
+                session.commit()
+                return True
+            return False
 
     def start_scheduler(self):
         """Starts the scheduler loop in a background thread."""
@@ -156,9 +178,18 @@ class CTFManager:
                         description=details.get("description", ""),
                         points=details.get("points", rc["points"]),
                         files=details.get("files", []),
-                        status="Unsolved"
+                        status="Solved" if rc.get("status") == "Solved" else "Unsolved"
                     )
                     session.add(new_chall)
+                else:
+                    # Sync status if it was solved externally by a teammate
+                    if rc.get("status") == "Solved" and existing.status != "Solved":
+                        existing.status = "Solved"
+                        existing.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Marked as Solved from external API sync.\n"
+                        # Force cancel locally if it was running
+                        if existing.id in self._active_tasks:
+                            asyncio.create_task(self.stop_solver(existing.id))
+
             session.commit()
 
     async def launch_solver(self, challenge_id: str):
@@ -275,7 +306,7 @@ class CTFManager:
                 "When found, output: FLAG: <flag_value>"
             )
 
-    def _build_prompt(self, chall: CTFChallenge, event: CTFEvent, workspace_path: str) -> str:
+    def _build_prompt(self, chall: CTFChallenge, event: CTFEvent, workspace_path: str, sandbox_id: str = None) -> str:
         template = self.get_template_for_category(chall.category or "default")
         
         # Replace variables
@@ -287,66 +318,134 @@ class CTFManager:
         prompt = prompt.replace("{event_name}", event.name)
         prompt = prompt.replace("{points}", str(chall.points))
         
+        prompt += "\n\nCRITICAL INSTRUCTIONS:\n"
+        prompt += "1. DO NOT GUESS. Keep using tools until you have the flag.\n"
+        prompt += f"2. You MUST verify candidates using the `verify_flag` MCP tool with challenge_id '{chall.id}' before answering.\n"
+        if sandbox_id:
+            prompt += f"2. A dedicated Docker sandbox is running for this challenge. YOU MUST execute all shell commands inside the sandbox by using ONLY the `execute_sandbox_cmd` tool.\n"
+            prompt += f"   NEVER use your native `run_command` or bash tools for challenge interaction.\n"
+            prompt += f"   When calling `execute_sandbox_cmd`, provide the task_id '{chall.id}'.\n"
+            prompt += f"3. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
+        
+        try:
+            files = os.listdir(workspace_path)
+            if any(f.endswith(ext) for f in files for ext in ['.jpg', '.png', '.jpeg']):
+                prompt += "\nHINT: Images detected. Ensure you check strings, exiftool, steghide, and zsteg.\n"
+        except:
+            pass
+            
         return prompt
 
     async def solve_challenge(self, challenge_id: str):
         """Launch the EMMU AI solver on a challenge."""
-        with SessionLocal() as session:
-            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-            if not chall: return
-            
-            event = chall.event
-            chall.status = "Solving"
-            chall.last_attempt = time.time()
-            session.commit()
-            
+        sandbox_id = None
+        try:
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if not chall: return
+                
+                event = chall.event
+                chall.status = "Solving"
+                chall.last_attempt = time.time()
+                session.commit()
+                
+                # Copy values we need out of the session before closing it
+                event_name = event.name
+                chall_name = chall.name
+                chall_id = chall.id
+                
             # 1. Download files to workspace
-            local_dir = os.path.join(self.workspace_root, event.name.replace(" ", "_"), chall.name.replace(" ", "_"))
+            local_dir = os.path.join(self.workspace_root, event_name.replace(" ", "_"), chall_name.replace(" ", "_"))
             os.makedirs(local_dir, exist_ok=True)
             
-            await self._download_challenge_files(chall, local_dir)
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                await self._download_challenge_files(chall, local_dir)
+                session.commit()
             
-            # 2. Prepare Solver Prompt using templates
-            prompt = self._build_prompt(chall, event, local_dir)
+            # Setup Docker Sandbox
+            sandbox_id = f"ctf-sandbox-{chall_id[:8]}"
+            logger.info(f"Starting Docker sandbox: {sandbox_id}")
+            subprocess.run(["docker", "rm", "-f", sandbox_id], capture_output=True)
+            wsl_dir = local_dir.replace("\\", "/") # Formatting path safely
+            subprocess.run(["docker", "run", "-d", "--rm", "--name", sandbox_id, "-v", f"{wsl_dir}:/challenge/distfiles", "kalilinux/kali-rolling", "sleep", "infinity"], check=False)
+            
+            # 2. Prepare Solver Prompt
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                prompt = self._build_prompt(chall, chall.event, local_dir, sandbox_id)
+                session.commit()
 
             # 3. Run through Master Bridge
             bridge = BRIDGE_MANAGER.master_bridge
             if not bridge:
-                chall.status = "Failed"
-                chall.solver_logs += "\n[ERROR] No bridge available."
-                session.commit()
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    chall.status = "Failed"
+                    chall.solver_logs += "\n[ERROR] No bridge available."
+                    session.commit()
                 return
 
-            chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Started solver with agents: {event.enabled_agents}\n"
-            session.commit()
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Started solver swarm (size 3)\n"
+                session.commit()
             
-            success, response = await bridge.run(prompt, specialist_key=chall.category.lower() if chall.category else "ctf")
+            # Swarm Parallel Execution
+            swarm_tasks = {
+                f"agent_{i}": prompt + f"\n\n[Swarm ID: agent_{i}]. Priority: Explore a unique path." for i in range(1, 4)
+            }
+            results = await bridge.run_swarm(swarm_tasks)
             
             # 4. Process Response
-            chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Agent Response:\n{response}\n"
+            found_flag = None
+            successful_agent = None
             
-            import re
-            flag_match = re.search(r"FLAG:\s*([^\s\n]+)", response)
-            if flag_match:
-                flag = flag_match.group(1).strip()
-                chall.found_flag = flag
-                chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Potential flag found: {flag}\n"
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 
-                # Try auto-submit
-                client = self._get_client(event)
-                if client:
-                    is_correct = await client.submit_flag(chall.external_id, flag)
-                    if is_correct:
-                        chall.status = "Solved"
-                        chall.solver_logs += "✅ FLAG CORRECT! Challenge solved."
-                    else:
-                        chall.status = "Failed"
-                        chall.solver_logs += "❌ Flag submission rejected."
-            else:
-                chall.status = "Failed"
-                chall.solver_logs += "\n[INFO] No flag found in response."
-            
-            session.commit()
+                for agent_id, response in results.items():
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
+                    
+                    import re
+                    flag_match = re.search(r"FLAG:\s*([^\s\n]+)", response)
+                    if flag_match and not found_flag:
+                        found_flag = flag_match.group(1).strip()
+                        successful_agent = agent_id
+
+                if found_flag:
+                    chall.found_flag = found_flag
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Potential flag found by {successful_agent}: {found_flag}\n"
+                    
+                    # Try auto-submit
+                    client = self._get_client(chall.event)
+                    if client:
+                        is_correct = await client.submit_flag(chall.external_id, found_flag)
+                        if is_correct:
+                            chall.status = "Solved"
+                            chall.solver_logs += "✅ FLAG CORRECT! Challenge solved."
+                        else:
+                            chall.status = "Failed"
+                            chall.solver_logs += "❌ Flag submission rejected."
+                else:
+                    chall.status = "Failed"
+                    chall.solver_logs += "\n[INFO] No flag found in any swarm response."
+                
+                session.commit()
+
+        except asyncio.CancelledError:
+            logger.warning(f"Solver for {challenge_id} was forcefully cancelled.")
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if chall:
+                    chall.status = "Failed"
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Solver execution forcefully terminated by user.\n"
+                    session.commit()
+            raise
+        finally:
+            if sandbox_id:
+                logger.info(f"Force terminating Docker sandbox: {sandbox_id}")
+                subprocess.run(["docker", "rm", "-f", sandbox_id], capture_output=True)
 
     async def _download_challenge_files(self, chall: CTFChallenge, local_dir: str):
         """Download files using curl.exe for reliability."""

@@ -2012,6 +2012,9 @@ def ctf_event_detail(event_id):
             "platform": event.platform,
             "status": event.status,
             "flag_format": event.flag_format,
+            "api_endpoint": event.api_endpoint,
+            "api_token": event.api_token,
+            "scheduled_at": event.scheduled_at,
             "enabled_agents": event.enabled_agents
         }
         
@@ -2023,13 +2026,49 @@ def ctf_event_detail(event_id):
             "status": c.status,
             "found_flag": c.found_flag
         } for c in event.challenges]
+        
+    internal_agents = AgentFactory.get_available_agents_metadata()
+    external_bridges = BridgeRegistry.get_all_bridges()
+    
+    all_available = []
+    for a in internal_agents:
+        all_available.append({"id": a["id"], "name": a["name"], "type": "Internal"})
+    for b in external_bridges:
+        all_available.append({"id": b["id"], "name": b["name"], "type": "Bridge"})
 
     return render_template(
         "ui/ctf_event_detail.html",
         active_page="ctf",
         event=event_data,
-        challenges=challenges
+        challenges=challenges,
+        available_agents=all_available
     )
+
+@app.route("/ctf/event/<event_id>/update", methods=["POST"])
+def ctf_event_update(event_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    
+    name = request.form.get("name")
+    endpoint = request.form.get("endpoint")
+    token = request.form.get("token")
+    flag_format = request.form.get("flag_format")
+    enabled_agents = request.form.getlist("agents")
+    
+    if not name or not endpoint:
+        flash("Name and API Endpoint are required.", "error")
+        return redirect(url_for("ctf_event_detail", event_id=event_id))
+        
+    try:
+        updated = CTF_MANAGER.update_event(event_id, name, endpoint, token, flag_format, enabled_agents)
+        if updated:
+            flash(f"CTF Event '{name}' updated successfully!", "success")
+        else:
+            flash("Event not found.", "error")
+    except Exception as e:
+        flash(f"Error updating event: {str(e)}", "error")
+        
+    return redirect(url_for("ctf_event_detail", event_id=event_id))
 
 @app.route("/api/ctf/event/<event_id>/leaderboard")
 async def api_ctf_leaderboard(event_id):

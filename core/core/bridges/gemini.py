@@ -12,7 +12,7 @@ from core.core.bridges.base import BaseBridge
 logger = logging.getLogger("gemini-bridge")
 
 # ── GLOBAL CONCURRENCY GUARD ──────────────────────────────────────────────────
-_SEMAPHORE = asyncio.Semaphore(1)
+_SEMAPHORE = asyncio.Semaphore(20)  # Allow parallel challenge solving
 _INSTALL_LOCK = asyncio.Lock()
 
 class GeminiCLIBridge(BaseBridge):

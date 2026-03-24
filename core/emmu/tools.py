@@ -609,4 +609,55 @@ def delete_ctf_event(event_id: str) -> str:
     """
     CTF_MANAGER.delete_event(event_id)
     return f"Event {event_id} and all associated data have been permanently deleted."
-
+
+@function_tool
+async def verify_flag(challenge_id: str, flag: str) -> str:
+    """
+    Submits a flag to the CTF platform to check if it is correct.
+    This allows you to verify flags mid-run, without waiting to finish your turn.
+    Returns: 'Correct', 'Incorrect', or an error message.
+    """
+    with SessionLocal() as db_session:
+        chall = db_session.query(CTFChallenge).filter_by(id=challenge_id).first()
+        if not chall:
+            return f"Error: Challenge ID '{challenge_id}' not found in database."
+            
+        event = chall.event
+        client = CTF_MANAGER._get_client(event)
+        if not client:
+            return "Error: Could not initialize API client for this event."
+            
+        try:
+            is_correct = await client.submit_flag(chall.external_id, flag)
+            if is_correct:
+                chall.status = "Solved"
+                chall.found_flag = flag
+                chall.solver_logs += f"\n[AUTO-VERIFY] ✅ Flag Correct: {flag}"
+                db_session.commit()
+                return "Correct! The flag was verified successfully. Please end your turn by outputting FLAG: " + flag
+            else:
+                chall.solver_logs += f"\n[AUTO-VERIFY] ❌ Flag Incorrect: {flag}"
+                db_session.commit()
+                return "Incorrect. The flag was rejected by the platform."
+        except Exception as e:
+            logger.error(f"Error submitting flag: {e}")
+            return f"Error submitting flag: {str(e)}"
+
+@function_tool
+def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:
+    """
+    Share a critical breakthrough or finding with other agents in your Swarm.
+    Use this when you find passwords, vulnerabilities, or pathways that could help others.
+    
+    Args:
+        task_id: The ID of the task or challenge you are working on.
+        agent_id: Your unique swarm identifier (e.g. 'agent_1').
+        finding: A concise description of your discovery.
+    """
+    try:
+        from core.core.message_bus import MESSAGE_BUS
+        MESSAGE_BUS.post_finding(task_id, agent_id, finding)
+        logger.info(f"[{agent_id}] Broadcasted finding: {finding}")
+        return "Finding broadcasted successfully to the Swarm."
+    except Exception as e:
+        return f"Error broadcasting finding: {str(e)}"

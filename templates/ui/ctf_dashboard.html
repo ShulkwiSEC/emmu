@@ -96,9 +96,24 @@
         {% set percent = (event.solved_count / event.challenge_count * 100) if event.challenge_count > 0 else 0 %}
         <div class="cm-event-row" id="event-card-{{ event.id }}" style="animation-delay: {{ loop.index0 * 60 }}ms">
 
-          <!-- Platform indicator -->
-          <div class="cm-event-row__plat cm-plat--{{ event.platform }}">
-            {{ event.platform[:2]|upper }}
+          <!-- Platform icon — live favicon from the competition server -->
+          <div class="cm-event-row__plat cm-plat--{{ event.platform }}" title="{{ event.name }}">
+            <img
+              class="cm-plat__favicon"
+              src="https://www.google.com/s2/favicons?domain={{ event.domain }}&sz=64"
+              alt="{{ event.platform }}"
+              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+            >
+            <!-- SVG fallback shown if favicon fails -->
+            <span class="cm-plat__fallback" style="display:none">
+              {% if event.platform == 'ctfd' %}
+                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M20 7C13 7 7 13 7 20c0 7 6 13 13 13s13-6 13-13c0-7-6-13-13-13zm0 4a9 9 0 1 1 0 18A9 9 0 0 1 20 11zm0 2.5A6.5 6.5 0 1 0 26.5 20 6.5 6.5 0 0 0 20 13.5zm0 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" fill="currentColor"/></svg>
+              {% elif event.platform == 'rctf' %}
+                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M12 26l5-10h6l-5 10H12zm7-10l5-10h6l-5 10H19z" fill="currentColor"/></svg>
+              {% else %}
+                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M13 14h14v2H13zm0 5h14v2H13zm0 5h9v2h-9z" fill="currentColor"/><rect x="27" y="23" width="5" height="5" rx="1" fill="currentColor"/></svg>
+              {% endif %}
+            </span>
           </div>
 
           <!-- Name + meta -->
@@ -530,14 +545,14 @@
 .cm-empty__sub { font-size: 0.8rem; color: var(--_muted); margin: 0 0 1.5rem; }
 
 /* ── Event row card ──────────────────── */
-.cm-event-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.cm-event-list { display: flex; flex-direction: column; gap: 0.85rem; }
 
 .cm-event-row {
   display: grid;
-  grid-template-columns: 48px 1fr 180px 120px 80px;
+  grid-template-columns: 52px 1fr auto auto auto;
   align-items: center;
-  gap: 1.25rem;
-  padding: 1.25rem 1.5rem;
+  gap: 1.1rem;
+  padding: 1.2rem 1.4rem;
   background: var(--_card);
   border: 1px solid var(--_b);
   border-radius: var(--_r);
@@ -552,24 +567,41 @@
   border-color: var(--_bhi);
   background: rgba(255,255,255,.025);
   box-shadow: var(--_shad);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
-/* Platform indicator */
+/* Platform indicator — icon container */
 .cm-event-row__plat {
-  width: 48px; height: 48px;
-  border-radius: 12px;
+  width: 52px; height: 52px;
+  border-radius: 14px;
   display: flex; align-items: center; justify-content: center;
-  font-size: 0.7rem;
-  font-weight: 900;
-  letter-spacing: 0.05em;
   border: 1px solid var(--_b);
   background: var(--_glass);
   flex-shrink: 0;
+  transition: var(--_t);
 }
-.cm-plat--ctfd   { color: var(--_blue);  border-color: rgba(59,130,246,.25);  background: rgba(59,130,246,.06); }
-.cm-plat--rctf   { color: var(--_red);   border-color: rgba(239,68,68,.25);   background: rgba(239,68,68,.06); }
-.cm-plat--custom { color: var(--_amber); border-color: rgba(245,158,11,.25);  background: rgba(245,158,11,.06); }
+.cm-plat--ctfd   { color: #3b82f6; border-color: rgba(59,130,246,.25);  background: rgba(59,130,246,.07); }
+.cm-plat--rctf   { color: #ef4444; border-color: rgba(239,68,68,.25);   background: rgba(239,68,68,.07); }
+.cm-plat--custom { color: #f59e0b; border-color: rgba(245,158,11,.25);  background: rgba(245,158,11,.07); }
+.cm-event-row:hover .cm-event-row__plat { transform: scale(1.06); box-shadow: 0 0 16px rgba(59,130,246,.18); }
+
+/* Favicon img inside the platform badge */
+.cm-plat__favicon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: contain;
+  animation: cm-fade-in .4s ease both;
+}
+@keyframes cm-fade-in {
+  from { opacity: 0; transform: scale(.85); }
+  to   { opacity: 1; transform: scale(1); }
+}
+/* Fallback SVG wrapper */
+.cm-plat__fallback {
+  align-items: center;
+  justify-content: center;
+}
 
 /* Info col */
 .cm-event-row__name {
@@ -903,24 +935,54 @@
   .cm-intel-card__body { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; }
 }
 
-@media (max-width: 860px) {
-  .cm-event-row { grid-template-columns: 48px 1fr 80px; }
-  .cm-event-row__prog  { display: none; }
+/* Tablet — 768px */
+@media (max-width: 768px) {
+  .cm-root { padding: 1.5rem 1.25rem 4rem; }
+  .cm-event-row {
+    grid-template-columns: 48px 1fr auto;
+    grid-template-rows: auto auto;
+    gap: 0.7rem 1rem;
+    padding: 1rem 1.1rem;
+  }
+  .cm-event-row__prog   { grid-column: 2 / 4; }
   .cm-event-row__qstats { display: none; }
+  .cm-event-row__actions { grid-row: 1; grid-column: 3; align-self: start; }
 }
 
+/* Mobile — 640px */
 @media (max-width: 640px) {
-  .cm-root { padding: 1.25rem 1rem 4rem; }
-  .cm-header { flex-direction: column; align-items: flex-start; gap: 1rem; }
+  .cm-root { padding: 1rem 0.85rem 4rem; }
+  .cm-header { flex-direction: column; align-items: flex-start; gap: 0.85rem; }
+  .cm-header__actions { width: 100%; }
+  .cm-header__actions .cm-btn { flex: 1; justify-content: center; }
   .cm-title { font-size: 2rem; }
-  .cm-stats { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-  .cm-event-row { grid-template-columns: 40px 1fr 60px; gap: 0.75rem; padding: 1rem; }
-  .cm-modal__box { max-width: 100%; max-height: 95vh; }
-  .cm-modal__head { padding: 1.1rem 1.25rem; }
-  .cm-form__body { padding: 1rem 1.25rem; }
-  .cm-form__footer { padding: 0.85rem 1.25rem 1rem; }
+  .cm-stats { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .cm-stat { padding: 1rem; gap: 0.75rem; }
+  .cm-stat__icon { width: 38px; height: 38px; font-size: 1.1rem; }
+  .cm-modal__box { max-width: 100%; max-height: 95vh; border-radius: var(--_rsm); }
+  .cm-modal__head { padding: 1rem 1.1rem; }
+  .cm-form__body { padding: 1rem 1.1rem; }
+  .cm-form__footer { padding: 0.85rem 1.1rem 1rem; }
   .cm-form__grid { grid-template-columns: 1fr; }
   .cm-fg--full { grid-column: 1; }
+}
+
+/* Small mobile — 480px */
+@media (max-width: 480px) {
+  .cm-root { padding: 0.85rem 0.65rem 4rem; }
+  .cm-stats { grid-template-columns: 1fr; }
+  .cm-stat--wide { grid-column: 1; }
+  .cm-event-row {
+    grid-template-columns: 44px 1fr;
+    grid-template-rows: auto auto auto;
+    gap: 0.55rem 0.85rem;
+    padding: 0.9rem 1rem;
+  }
+  .cm-event-row__actions {
+    grid-column: 2; justify-content: flex-start;
+  }
+  .cm-event-row__prog { grid-column: 1 / -1; }
+  .cm-event-row__qstats { display: none; }
 }
 </style>
 

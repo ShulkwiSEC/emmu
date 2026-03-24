@@ -286,15 +286,63 @@
             <p class="ced-pane-sub">AI solver settings and configuration</p>
           </div>
         </div>
-        <div class="ced-settings-card">
-          <div class="ced-setting-row">
-            <div class="ced-setting-row__lbl">
-              <span class="ced-setting-row__key">Enabled Specialist Agents</span>
-              <span class="ced-setting-row__hint">Active AI agents assigned to this event</span>
+
+        <form action="{{ url_for('ctf_event_update', event_id=event.id) }}" method="POST" class="ced-form">
+          <div class="ced-settings-grid">
+            
+            <div class="ced-form-group">
+              <label class="ced-label">Event Name</label>
+              <input class="ced-input" type="text" name="name" value="{{ event.name }}" required>
             </div>
-            <span class="ced-setting-row__val">{{ event.enabled_agents|join(', ') }}</span>
+
+            <div class="ced-form-group">
+              <label class="ced-label">Platform Interface</label>
+              <select class="ced-input ced-select" name="platform">
+                <option value="ctfd" {% if event.platform == 'ctfd' %}selected{% endif %}>CTFd (Standard)</option>
+                <option value="rctf" {% if event.platform == 'rctf' %}selected{% endif %}>rCTF (Alternative)</option>
+                <option value="custom" {% if event.platform == 'custom' %}selected{% endif %}>Custom Implementation</option>
+              </select>
+            </div>
+
+            <div class="ced-form-group">
+              <label class="ced-label">API Discovery Endpoint</label>
+              <input class="ced-input" type="url" name="endpoint" value="{{ event.api_endpoint }}" required>
+            </div>
+
+            <div class="ced-form-group">
+              <label class="ced-label">Known Flag Format</label>
+              <input class="ced-input" type="text" name="flag_format" value="{{ event.flag_format }}" placeholder="flag{.*}">
+            </div>
+
+            <div class="ced-form-group ced-form-group--full">
+              <label class="ced-label">Authentication Payload (Token/Session)</label>
+              <input class="ced-input ced-input--mono" type="text" name="token" value="{{ event.api_token }}" placeholder="Bearer eyJ… or session=…">
+            </div>
+
+            <div class="ced-form-group ced-form-group--full">
+              <label class="ced-label">Authorize Specialist Entities</label>
+              <div class="ced-agent-list">
+                {% for agent in available_agents %}
+                <label class="ced-agent-item">
+                  <input type="checkbox" name="agents" value="{{ agent.id }}" {% if agent.id in event.enabled_agents %}checked{% endif %}>
+                  <div class="ced-agent-pill">
+                    <span class="ced-agent-name">{{ agent.name }}</span>
+                    <span class="ced-agent-type ced-agent-type--{{ agent.type|lower }}">{{ agent.type }}</span>
+                  </div>
+                </label>
+                {% endfor %}
+              </div>
+            </div>
+
           </div>
-        </div>
+
+          <div class="ced-form-foot">
+            <button type="submit" class="ced-btn ced-btn--primary">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7.5l3 3 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Apply Configurations
+            </button>
+          </div>
+        </form>
       </div>
 
     </main>
@@ -550,6 +598,127 @@
     font-size: 0.72rem;
     color: var(--_muted);
     margin: 0;
+  }
+
+  /* ── Settings Form ───────────────────────────── */
+  .ced-form {
+    background: var(--_card);
+    border: 1px solid var(--_b);
+    border-radius: var(--_r);
+    padding: 1.5rem;
+    box-shadow: var(--_shad);
+  }
+
+  .ced-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1.25rem;
+  }
+
+  .ced-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .ced-form-group--full {
+    grid-column: span 2;
+  }
+
+  .ced-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--_muted);
+  }
+
+  .ced-input {
+    background: var(--_bg);
+    border: 1px solid var(--_b);
+    color: var(--_text);
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--_rsm);
+    font-size: 0.82rem;
+    transition: var(--_t);
+  }
+
+  .ced-input:focus {
+    border-color: var(--_blue);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+  }
+
+  .ced-input--mono {
+    font-family: var(--_mono);
+    font-size: 0.78rem;
+  }
+
+  .ced-select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg width='10' height='10' viewBox='0 0 10 10' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M2 3.5l3 3 3-3' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.85rem center;
+    padding-right: 2.2rem;
+  }
+
+  .ced-agent-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+  }
+
+  .ced-agent-item {
+    cursor: pointer;
+  }
+
+  .ced-agent-item input {
+    display: none;
+  }
+
+  .ced-agent-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.75rem;
+    background: var(--_bg);
+    border: 1px solid var(--_b);
+    border-radius: 6px;
+    transition: var(--_t);
+    user-select: none;
+  }
+
+  .ced-agent-item input:checked + .ced-agent-pill {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: var(--_blue);
+    color: var(--_blue);
+  }
+
+  .ced-agent-name {
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .ced-agent-type {
+    font-size: 0.58rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--_surf);
+    border: 1px solid var(--_b);
+  }
+
+  .ced-agent-type--bridge { color: var(--_amber); }
+  .ced-agent-type--internal { color: var(--_green); }
+
+  .ced-form-foot {
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--_b);
+    display: flex;
+    justify-content: flex-end;
   }
 
   /* ── Filters ─────────────────────────────────── */
