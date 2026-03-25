@@ -178,7 +178,7 @@ class Config:
     WORDLISTS_DIR = os.path.join(BASE_DIR, "core/bugbounty/custom-wordlists/")
     LOGS_DIR = os.path.join(BASE_DIR, "emmu_logs")
     UNIT_TESTS_DIR = os.path.join(BASE_DIR, "unit_tests")
-    DB_PATH = os.path.join(DATA_DIR, "scans.db")
+    DB_PATH = os.getenv("EMMU_DB_PATH") or os.path.join(DATA_DIR, "scans.db")
 
     @classmethod
     def ensure_dirs(cls):

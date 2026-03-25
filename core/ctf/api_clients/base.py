@@ -1,5 +1,21 @@
 import abc
+from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
+
+
+@dataclass
+class FlagSubmissionResult:
+    status: str
+    message: str = ""
+    display: str = ""
+
+    @property
+    def is_correct(self) -> bool:
+        return self.status in {"correct", "already_solved"}
+
+    @property
+    def is_error(self) -> bool:
+        return self.status == "error"
 
 class BaseCTFClient(abc.ABC):
     """
@@ -27,9 +43,9 @@ class BaseCTFClient(abc.ABC):
         pass
 
     @abc.abstractmethod
-    async def submit_flag(self, challenge_id: str, flag: str) -> bool:
+    async def submit_flag(self, challenge_id: str, flag: str) -> FlagSubmissionResult:
         """
-        Submit a flag for a challenge. Returns True if correct.
+        Submit a flag for a challenge.
         """
         pass
 

@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 import numpy as np
 import faiss
@@ -19,6 +20,9 @@ INDEX_FILE = Path("templates/.skills_index.faiss")
 META_FILE = Path("templates/.skills_meta.pkl")
 CHUNK_SIZE = 800
 EMBED_MODEL_NAME = "all-MiniLM-L6-v2"
+MCP_MODE = os.getenv("EMMU_MCP_MODE", "false").lower() == "true"
+DISABLE_WATCHER = os.getenv("EMMU_DISABLE_SKILLS_WATCHER", "false").lower() == "true"
+LAZY_INIT = os.getenv("EMMU_LAZY_SKILLS_INIT", "false").lower() == "true"
 
 if not SKILLS_PATH.exists():
     SKILLS_PATH.mkdir(parents=True)
@@ -106,11 +110,29 @@ def load_index():
     return False
 
 
+def ensure_index_loaded():
+    global INDEX
+
+    if INDEX is not None:
+        return
+
+    with index_lock:
+        if INDEX is not None:
+            return
+        if load_index():
+            return
+        logger.info("[RAG] No saved index found. Building on first use...")
+        load_and_chunk()
+        build_index()
+
+
 # ------------------------------
 # RAG Search
 # ------------------------------
 def search_skills(query: str, k: int = 3) -> str:
     global INDEX
+
+    ensure_index_loaded()
 
     if INDEX is None:
         logger.warning("[RAG] No index loaded")
@@ -158,11 +180,13 @@ def start_watcher():
 # ------------------------------
 # Initialize (FAST STARTUP)
 # ------------------------------
-with index_lock:
-    if not load_index():
-        logger.info("[RAG] No saved index found. Building first time...")
-        load_and_chunk()
-        build_index()
+if not LAZY_INIT:
+    with index_lock:
+        if not load_index():
+            logger.info("[RAG] No saved index found. Building first time...")
+            load_and_chunk()
+            build_index()
 
-watcher_thread = threading.Thread(target=start_watcher, daemon=True)
-watcher_thread.start()
+if not DISABLE_WATCHER and not MCP_MODE:
+    watcher_thread = threading.Thread(target=start_watcher, daemon=True)
+    watcher_thread.start()

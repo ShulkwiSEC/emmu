@@ -1,7 +1,7 @@
 import aiohttp
 import logging
 from typing import List, Dict, Any, Optional
-from core.ctf.api_clients.base import BaseCTFClient
+from core.ctf.api_clients.base import BaseCTFClient, FlagSubmissionResult
 
 logger = logging.getLogger("emmu-ctf-rctf")
 
@@ -79,7 +79,7 @@ class RCTFClient(BaseCTFClient):
                     "files": files
                 }
 
-    async def submit_flag(self, challenge_id: str, flag: str) -> bool:
+    async def submit_flag(self, challenge_id: str, flag: str) -> FlagSubmissionResult:
         url = f"{self.endpoint}/api/v1/challs/{challenge_id}/submit"
         payload = {
             "flag": flag
@@ -87,12 +87,28 @@ class RCTFClient(BaseCTFClient):
         async with aiohttp.ClientSession(headers=self.headers) as session:
             async with session.post(url, json=payload) as resp:
                 if resp.status != 200:
-                    return False
+                    text = await resp.text()
+                    msg = f"rCTF submit failed ({resp.status}): {text}"
+                    logger.error(msg)
+                    return FlagSubmissionResult("error", msg, msg)
                 
                 data = await resp.json()
-                # rCTF returns a "kind" like "goodFlag" or "alreadySolved"
-                kind = data.get("kind")
-                return kind in ["goodFlag", "alreadySolved"]
+                kind = (data.get("kind") or "").strip()
+                message = str(data.get("message") or "").strip()
+                if kind == "goodFlag":
+                    return FlagSubmissionResult("correct", message, f"CORRECT — {message}".strip())
+                if kind == "alreadySolved":
+                    return FlagSubmissionResult("already_solved", message, f"ALREADY SOLVED — {message}".strip())
+                if kind in {"badFlag", "wrongFlag"}:
+                    return FlagSubmissionResult("incorrect", message, f"INCORRECT — {message}".strip())
+                lowered = message.lower()
+                if "already solved" in lowered:
+                    return FlagSubmissionResult("already_solved", message, f"ALREADY SOLVED — {message}".strip())
+                if any(marker in lowered for marker in ("correct", "accepted")):
+                    return FlagSubmissionResult("correct", message, f"CORRECT — {message}".strip())
+                if any(marker in lowered for marker in ("incorrect", "wrong", "rejected")):
+                    return FlagSubmissionResult("incorrect", message, f"INCORRECT — {message}".strip())
+                return FlagSubmissionResult("error", message or kind or "unknown", message or kind or "Unknown rCTF submission response")
 
     async def get_leaderboard(self) -> List[Dict[str, Any]]:
         url = f"{self.endpoint}/api/v1/leaderboard"

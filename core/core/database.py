@@ -5,14 +5,17 @@ database.py — fixes applied:
 """
 
 import datetime
+import logging
 import os
 
 from sqlalchemy import (JSON, Column, Float, ForeignKey, Integer, String, Text,
                         create_engine, text)
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, sessionmaker
 
 Base = declarative_base()
+logger = logging.getLogger("emmu-db")
 
 
 class Target(Base):
@@ -213,9 +216,55 @@ DB_PATH = Config.DB_PATH
 _db_uri = f"sqlite:///{DB_PATH}"
 
 engine = create_engine(
-    _db_uri, connect_args={"check_same_thread": False}
+    _db_uri, connect_args={"check_same_thread": False, "timeout": 30}
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def _is_windows_mount_db() -> bool:
+    return DB_PATH.startswith("/mnt/")
+
+
+def _cleanup_sqlite_sidecars():
+    for suffix in ("-shm", "-wal"):
+        sidecar = f"{DB_PATH}{suffix}"
+        if not os.path.exists(sidecar):
+            continue
+        try:
+            os.remove(sidecar)
+            logger.warning(f"Removed stale SQLite sidecar: {sidecar}")
+        except OSError as exc:
+            logger.warning(f"Failed to remove SQLite sidecar {sidecar}: {exc}")
+
+
+def _create_all_with_recovery():
+    try:
+        Base.metadata.create_all(bind=engine)
+    except OperationalError as exc:
+        if "disk I/O error" not in str(exc) or not _is_windows_mount_db():
+            raise
+
+        logger.warning(
+            "SQLite disk I/O error during schema init on a /mnt/ path; "
+            "cleaning sidecars and retrying with safer journal settings."
+        )
+        engine.dispose()
+        _cleanup_sqlite_sidecars()
+        Base.metadata.create_all(bind=engine)
+
+
+def _configure_sqlite_pragmas(con):
+    if _is_windows_mount_db():
+        con.execute(text("PRAGMA journal_mode=DELETE"))
+        con.execute(text("PRAGMA synchronous=FULL"))
+        return
+
+    try:
+        con.execute(text("PRAGMA journal_mode=WAL"))
+        con.execute(text("PRAGMA synchronous=NORMAL"))
+    except Exception:
+        con.execute(text("PRAGMA journal_mode=DELETE"))
+        con.execute(text("PRAGMA synchronous=FULL"))
 
 
 def _safe_alter(con, stmt: str):
@@ -228,19 +277,13 @@ def _safe_alter(con, stmt: str):
 
 
 def init_db():
-    Base.metadata.create_all(bind=engine)
+    _create_all_with_recovery()
 
     with engine.connect() as con:
-        # WAL mode for high-concurrency writes (try but fallback if filesystem doesn't support shm/locking)
         try:
-            con.execute(text("PRAGMA journal_mode=WAL"))
-            con.execute(text("PRAGMA synchronous=NORMAL"))
+            _configure_sqlite_pragmas(con)
         except Exception:
-            try:
-                con.execute(text("PRAGMA journal_mode=DELETE"))
-                con.execute(text("PRAGMA synchronous=FULL"))
-            except Exception:
-                pass
+            pass
 
         # ── Target migrations ─────────────────────────────────────────────
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN completed_steps JSON DEFAULT '[]'")

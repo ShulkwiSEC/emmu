@@ -10,6 +10,9 @@ from typing import Any
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(project_root)
 os.environ.setdefault("EMMU_MAIN_WORKSPACE", os.path.join(project_root, "workspace"))
+os.environ.setdefault("EMMU_MCP_MODE", "true")
+os.environ.setdefault("EMMU_DISABLE_SKILLS_WATCHER", "true")
+os.environ.setdefault("EMMU_LAZY_SKILLS_INIT", "true")
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 

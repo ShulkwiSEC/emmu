@@ -677,8 +677,9 @@ async def verify_flag(challenge_id: str, flag: str, agent_id: str = "solver") ->
         chall = db_session.query(CTFChallenge).filter_by(id=challenge_id).first()
         if not chall:
             return f"Error: Challenge ID '{challenge_id}' not found in database."
-            
+
         event = chall.event
+        challenge_external_id = chall.external_id
         client = CTF_MANAGER._get_client(event)
         if not client:
             return "Error: Could not initialize API client for this event."
@@ -707,16 +708,22 @@ async def verify_flag(challenge_id: str, flag: str, agent_id: str = "solver") ->
                 db_session.commit()
                 return status
 
-            is_correct = await client.submit_flag(chall.external_id, normalized_flag)
-            CTF_MANAGER.complete_flag_submission(challenge_id, normalized_flag, agent_id, is_correct)
-            if is_correct:
+            submission = await client.submit_flag(challenge_external_id, normalized_flag)
+            if submission.is_error:
+                CTF_MANAGER.abort_flag_submission(challenge_id, normalized_flag)
+                chall.solver_logs += f"\n[AUTO-VERIFY] Submission error: {submission.display or submission.message}"
+                db_session.commit()
+                return f"Error submitting flag: {submission.display or submission.message}"
+
+            CTF_MANAGER.complete_flag_submission(challenge_id, normalized_flag, agent_id, submission.is_correct)
+            if submission.is_correct:
                 chall.status = "Solved"
                 chall.found_flag = normalized_flag
-                chall.solver_logs += f"\n[AUTO-VERIFY] ✅ Flag Correct: {normalized_flag}"
+                chall.solver_logs += f"\n[AUTO-VERIFY] {submission.display or ('CORRECT - ' + normalized_flag)}"
                 db_session.commit()
                 return "Correct! The flag was verified successfully. Please end your turn by outputting FLAG: " + normalized_flag
             else:
-                chall.solver_logs += f"\n[AUTO-VERIFY] ❌ Flag Incorrect: {normalized_flag}"
+                chall.solver_logs += f"\n[AUTO-VERIFY] {submission.display or ('INCORRECT - ' + normalized_flag)}"
                 db_session.commit()
                 return "Incorrect. The flag was rejected by the platform."
         except Exception as e:
@@ -753,3 +760,4 @@ def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:
         return "Finding broadcasted successfully to the Swarm."
     except Exception as e:
         return f"Error broadcasting finding: {str(e)}"
+
