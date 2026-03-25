@@ -30,6 +30,8 @@ The table below previews emmu's key demonstrations. Click the videos to play the
 |---------------|---------|-------------|
 | **Autonomous Mission<br>Execution** | <a href="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34"><img src="https://github.com/user-attachments/assets/f229e853-0309-457c-9bde-05a6c8132e34" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | emmu dynamically coordinates reconnaissance agents, vulnerability scanners, and analysis modules to investigate a target. |
 | **Challenge Solving &<br>Writeup Generation<br>(DiceCTF '25)** | <video src="https://github.com/user-attachments/assets/e30e9f6d-aa7f-4d41-828f-5a27ed495452" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | emmu solves a CTF challenge and generates a structured technical write-up. |
+| **CTF Manager<br>(CyberSecurityChallenge.ie)** | <video src="https://github.com/user-attachments/assets/67514383-7b0b-417f-a866-f386eae4e753" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | emmu launches its CTF Manager on a live event, coordinates bridge agents, solves the challenge, and confirms the capture automatically. |
+| **CTF Manager<br>Discord Thread Logging** | <video src="https://github.com/user-attachments/assets/45123e34-8118-4754-9177-b3a7eb3a51b7" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | emmu mirrors challenge progress, solver output, and status updates into Discord so manual work can continue from the AI's current state instead of starting from scratch. |
 | **Writing Writeups<br>Automatically** | <video src="https://github.com/user-attachments/assets/43db0d5b-cc89-49a3-9175-129ee6624ddb" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | After solving Dice'25 Slice, emmu automatically generates and publishes a technical report. |
 | **Emmu Integration<br>Interaction** | <a href="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459"><img src="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | emmu interacts with enabled integrations to publish reports or trigger workflows. |
 | **Mobile Apps Bug Bounty<br>Automation (Web IDE 🏌️)** | <a href="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612"><img src="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | Automated mobile security analysis inside the web-based IDE. |
@@ -43,6 +45,37 @@ The table below previews emmu's key demonstrations. Click the videos to play the
 # Emmu for CTF Challenges
 
 Emmu autonomously solves CTF challenges across multiple categories. Expand a category to see Emmu in action.
+
+---
+
+## 🎛️ Emmu CTF Manager Showcase
+
+<table>
+<tr>
+<td align="center" width="500">
+<video src="https://github.com/user-attachments/assets/67514383-7b0b-417f-a866-f386eae4e753" controls width="480" height="270" style="border-radius:12px;object-fit:cover;"></video>
+<br><br>
+<img width="480" alt="Emmu CTF Manager solved CyberSecurityChallenge.ie challenge" src="https://github.com/user-attachments/assets/7da94379-4a11-49f4-805c-19db09fa4c70" style="border-radius:12px;border:1px solid #222;" />
+<br><br>
+<video src="https://github.com/user-attachments/assets/45123e34-8118-4754-9177-b3a7eb3a51b7" controls width="480" height="270" style="border-radius:12px;object-fit:cover;"></video>
+</td>
+<td valign="top" width="360">
+
+### 🧠 Live Event Orchestration
+**Mode:** `Emmu CTF Manager`&nbsp; **Event:** `CyberSecurityChallenge.ie`
+
+This is a live demonstration of emmu's CTF Manager operating on a real event workflow, not a single standalone challenge clip. It launches the selected bridge workflow, coordinates solver execution, verifies and submits flags automatically, and mirrors the entire challenge trail into Discord threads for manual follow-up.
+
+**What it demonstrates:**
+- Event-level CTF orchestration
+- Single-bridge or collaborative bridge workflows
+- Automatic flag verification and submission
+- Discord channel notifications and per-challenge thread logging
+- Persistent challenge context for human takeover
+
+</td>
+</tr>
+</table>
 
 ---
 

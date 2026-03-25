@@ -1033,6 +1033,10 @@ class CTFManager:
             "`search_skills_knowledge(query='...')`.\n"
         )
         prompt += (
+            "   Empty results from `list_mcp_resources` or `list_mcp_resource_templates` do not mean emmu tools are unavailable. "
+            "emmu mainly exposes tools, so directly call the tool you need and only report MCP as unavailable if that tool call fails.\n"
+        )
+        prompt += (
             f"3. You MUST verify candidates using the `verify_flag` MCP tool with challenge_id '{chall.id}' "
             "and your current swarm agent_id before answering.\n"
         )
@@ -1059,6 +1063,10 @@ class CTFManager:
             )
             prompt += (
                 "   Keep all challenge interaction scoped to the mounted challenge files or the dedicated Docker sandbox.\n"
+            )
+            prompt += (
+                "   `/challenge/distfiles` is the path inside the Docker sandbox, not necessarily in your current host shell. "
+                "If that path is absent, continue working from the host workspace path shown above.\n"
             )
             prompt += f"8. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
         
@@ -1137,7 +1145,8 @@ class CTFManager:
             "1. verify a flag and return exactly `FLAG: <flag_value>`, or\n"
             "2. report a concrete blocker with evidence and the next technical step.\n"
             "Check shared findings again before duplicating work.\n"
-            "Do not claim MCP tools are unavailable unless you attempted a tool call and include the exact tool error."
+            "Do not claim MCP tools are unavailable unless you attempted a tool call and include the exact tool error.\n"
+            "Empty MCP resource/template listings are not evidence that emmu tools are unavailable."
         )
 
     @staticmethod
