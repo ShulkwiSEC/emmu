@@ -3,9 +3,13 @@ import logging
 import sys
 import os
 import inspect
+import json
+from typing import Any
 
 # Add the project root to sys.path so we can import 'core'
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(project_root)
+os.environ.setdefault("EMMU_MAIN_WORKSPACE", os.path.join(project_root, "workspace"))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
@@ -32,8 +36,6 @@ mcp = FastMCP(
 )
 
 def register_tools():
-    import inspect  # Move inspect import up
-    
     try:
         import core.emmu.tools as t
     except Exception as e:
@@ -46,34 +48,66 @@ def register_tools():
     
     logger.info(f"Inspecting module '{t.__name__}' for tools...")
 
-    # Define the tool classes we want to register
     from cai.sdk.agents.tool import FunctionTool
 
-    for name, obj in inspect.getmembers(t):
-        # Tools are either decorated with @function_tool (FunctionTool instances)
-        # or they are plain functions (which we might want to register too)
-        is_cai_tool = isinstance(obj, FunctionTool)
-        is_local_func = inspect.isfunction(obj) and getattr(obj, '__module__', '') == t.__name__
+    def _schema_type_to_annotation(schema: dict[str, Any]) -> Any:
+        schema_type = schema.get("type")
+        if schema_type == "integer":
+            return int
+        if schema_type == "number":
+            return float
+        if schema_type == "boolean":
+            return bool
+        if schema_type == "array":
+            return list
+        if schema_type == "object":
+            return dict
+        return str
 
-        if not (is_cai_tool or is_local_func):
+    def _build_signature(tool: FunctionTool) -> inspect.Signature:
+        schema = tool.params_json_schema or {}
+        properties = schema.get("properties") or {}
+        required = set(schema.get("required") or [])
+        parameters = []
+        for param_name, param_schema in properties.items():
+            parameters.append(
+                inspect.Parameter(
+                    param_name,
+                    kind=inspect.Parameter.KEYWORD_ONLY,
+                    default=inspect.Parameter.empty if param_name in required else None,
+                    annotation=_schema_type_to_annotation(param_schema),
+                )
+            )
+        return inspect.Signature(parameters)
+
+    def _wrap_cai_tool(tool: FunctionTool):
+        async def _proxy(**kwargs):
+            payload = json.dumps(kwargs)
+            result = await tool.on_invoke_tool(None, payload)
+            if isinstance(result, (dict, list)):
+                return json.dumps(result, default=str)
+            return result if isinstance(result, str) else str(result)
+
+        _proxy.__name__ = tool.name
+        _proxy.__doc__ = tool.description or f"Proxy for {tool.name}"
+        _proxy.__signature__ = _build_signature(tool)
+        return _proxy
+
+    for name, obj in inspect.getmembers(t):
+        is_cai_tool = isinstance(obj, FunctionTool)
+        if not is_cai_tool:
             continue
 
-        # Skip private/internal members
         if name.startswith('_'):
             continue
 
         try:
-            # Pass the decorated object directly, as it contains metadata from @function_tool
-            mcp.add_tool(obj)
+            proxy = _wrap_cai_tool(obj)
+            mcp.add_tool(proxy, name=obj.name, description=obj.description)
             added_count += 1
-            
-            # Check if the original wrapped function was async
-            unwrapped_func = getattr(obj, "func", obj)
-            is_async = inspect.iscoroutinefunction(unwrapped_func)
-            
-            logger.info(f"Registered tool: {name} (async={is_async})")
+            logger.info(f"Registered tool: {obj.name}")
         except Exception as e:
-            logger.error(f"Failed to register {name}: {e}")
+            logger.error(f"Failed to register {name}: {e}", exc_info=True)
 
     logger.info(f"Successfully registered {added_count} tools dynamically.")
     print(f"[DEBUG] Registered {added_count} tools", file=sys.stderr)

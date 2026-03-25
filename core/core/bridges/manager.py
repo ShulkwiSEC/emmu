@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import os
 from typing import Dict, Optional, List
 from core.core.bridges.base import BaseBridge
 from core.core.bridges.gemini import GeminiCLIBridge
@@ -44,10 +46,54 @@ class BridgeManager:
         """Return all bridges that are enabled in the environment."""
         return [b for b in self._bridges.values() if b.is_enabled]
 
+    def get_preferred_bridges(self) -> List[BaseBridge]:
+        """Return enabled bridges ordered by EMMU_MASTER_BRIDGE when set."""
+        enabled = self.get_enabled_bridges()
+        if not enabled:
+            return []
+
+        preferred_id = os.getenv("EMMU_MASTER_BRIDGE", "").strip().lower()
+        if not preferred_id:
+            return enabled
+
+        preferred = None
+        others = []
+        for bridge in enabled:
+            if bridge.bridge_id == preferred_id:
+                preferred = bridge
+            else:
+                others.append(bridge)
+
+        return [preferred] + others if preferred else enabled
+
     @property
     def master_bridge(self) -> Optional[BaseBridge]:
-        """The primary bridge (usually gemini-cli)."""
-        return self.get_bridge("gemini-cli")
+        """The primary enabled bridge."""
+        preferred = self.get_preferred_bridges()
+        return preferred[0] if preferred else None
+
+    async def run_swarm(self, tasks: Dict[str, str]) -> Dict[str, str]:
+        """Distribute swarm tasks across the enabled bridges."""
+        bridges = self.get_preferred_bridges()
+        if not bridges:
+            return {task_id: "Error: No enabled bridges." for task_id in tasks}
+
+        async def _run_one(index: int, task_id: str, prompt: str):
+            bridge = bridges[index % len(bridges)]
+            success, result = await bridge.run(
+                prompt,
+                session_id=f"swarm_{bridge.bridge_id}_{task_id}",
+            )
+            if success:
+                return task_id, f"[bridge:{bridge.bridge_id}]\n{result}"
+            return task_id, f"[bridge:{bridge.bridge_id}]\nError: {result}"
+
+        jobs = [
+            asyncio.create_task(_run_one(index, task_id, prompt))
+            for index, (task_id, prompt) in enumerate(tasks.items())
+        ]
+        results = await asyncio.gather(*jobs)
+        return {task_id: result for task_id, result in results}
 
 # Global instance
 BRIDGE_MANAGER = BridgeManager()

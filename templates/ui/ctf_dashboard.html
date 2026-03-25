@@ -131,6 +131,9 @@
                 <span class="cm-live-dot"></span>Live
               </span>
               {% endif %}
+              <span class="cm-campaign-pill {% if event.stats.autosolve.running %}cm-campaign-pill--running{% elif event.stats.autosolve.enabled %}cm-campaign-pill--armed{% endif %}" id="autosolve-pill-{{ event.id }}">
+                {% if event.stats.autosolve.running %}autosolve: live{% elif event.stats.autosolve.enabled %}autosolve: armed{% else %}autosolve: idle{% endif %}
+              </span>
             </div>
           </div>
 
@@ -163,6 +166,12 @@
 
           <!-- Actions -->
           <div class="cm-event-row__actions">
+            <button type="button" class="cm-action-btn" title="Start Autosolve" id="autosolve-start-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', true)">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 2.5v9l8-4.5-8-4.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+            </button>
+            <button type="button" class="cm-action-btn" title="Stop Autosolve" id="autosolve-stop-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', false)">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="3.5" y="3.5" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.3"/></svg>
+            </button>
             <a href="{{ url_for('ctf_event_detail', event_id=event.id) }}" class="cm-action-btn" title="Open Dashboard">
               <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7h9M7 2.5l4.5 4.5L7 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
@@ -275,6 +284,30 @@
               </label>
               {% endfor %}
             </div>
+          </div>
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Event Autosolve Campaign</label>
+            <label class="cm-toggle">
+              <input type="checkbox" name="autosolve_enabled">
+              <span class="cm-toggle__track"></span>
+              <span class="cm-toggle__text">Arm autosolve after the event is added</span>
+            </label>
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Max Parallel Solvers</label>
+            <input class="cm-input" type="number" min="1" max="12" name="max_concurrent_challenges" value="3">
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Refresh Interval (s)</label>
+            <input class="cm-input" type="number" min="5" max="300" name="refresh_interval_s" value="30">
+          </div>
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Retry Failed After (s)</label>
+            <input class="cm-input" type="number" min="0" max="86400" name="retry_failed_after_s" value="900">
           </div>
 
         </div>
@@ -624,6 +657,28 @@
 }
 .cm-event-row__platform { color: var(--_muted); }
 
+.cm-campaign-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--_b);
+  background: var(--_glass);
+  color: var(--_muted);
+}
+
+.cm-campaign-pill--armed {
+  color: var(--_amber);
+  border-color: rgba(245,158,11,.28);
+  background: rgba(245,158,11,.08);
+}
+
+.cm-campaign-pill--running {
+  color: var(--_green);
+  border-color: rgba(16,185,129,.28);
+  background: rgba(16,185,129,.08);
+}
+
 .cm-event-row__status--sched {
   display: flex; align-items: center; gap: 0.3rem;
   color: var(--_blue);
@@ -914,6 +969,51 @@
 }
 .cm-agent__type--bridge { color: var(--_blue); opacity: 1; }
 
+.cm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.cm-toggle input { display: none; }
+
+.cm-toggle__track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--_glass);
+  border: 1px solid var(--_bhi);
+}
+
+.cm-toggle__track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--_muted);
+  transition: var(--_t);
+}
+
+.cm-toggle input:checked + .cm-toggle__track {
+  background: rgba(59,130,246,.12);
+  border-color: rgba(59,130,246,.35);
+}
+
+.cm-toggle input:checked + .cm-toggle__track::after {
+  transform: translateX(16px);
+  background: var(--_blue);
+}
+
+.cm-toggle__text {
+  font-size: 0.78rem;
+  color: var(--_muted);
+}
+
 /* Sticky footer */
 .cm-form__footer {
   display: flex;
@@ -1003,6 +1103,25 @@ document.addEventListener('keydown', e => {
 });
 
 /* ── Live stat polling ───────────────────────── */
+async function toggleEventAutosolve(eventId, shouldStart) {
+  const btn = document.getElementById(`${shouldStart ? 'autosolve-start' : 'autosolve-stop'}-${eventId}`);
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch(`/ctf/event/${eventId}/autosolve/${shouldStart ? 'start' : 'stop'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: shouldStart ? JSON.stringify({}) : undefined
+    });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || 'request failed');
+    await updateEventStats();
+  } catch(err) {
+    console.error('autosolve toggle failed', err);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function updateEventStats() {
   try {
     const resp = await fetch('/api/ctf/events/stats');
@@ -1014,15 +1133,29 @@ async function updateEventStats() {
       const dl   = document.getElementById(`stat-downloaded-${e.id}`);
       const ai   = document.getElementById(`stat-active-${e.id}`);
       const ok   = document.getElementById(`stat-solved-${e.id}`);
+      const pill = document.getElementById(`autosolve-pill-${e.id}`);
       if (text) text.textContent = `${e.solved_count}/${e.challenge_count}`;
       if (bar)  bar.style.width  = `${(e.challenge_count ? e.solved_count / e.challenge_count * 100 : 0).toFixed(1)}%`;
       if (dl)   dl.textContent   = e.stats.downloaded;
       if (ai)   ai.textContent   = e.stats.active;
       if (ok)   ok.textContent   = e.stats.solved;
+      if (pill) {
+        pill.className = 'cm-campaign-pill';
+        if (e.stats.autosolve?.running) {
+          pill.classList.add('cm-campaign-pill--running');
+          pill.textContent = 'autosolve: live';
+        } else if (e.stats.autosolve?.enabled) {
+          pill.classList.add('cm-campaign-pill--armed');
+          pill.textContent = 'autosolve: armed';
+        } else {
+          pill.textContent = 'autosolve: idle';
+        }
+      }
     });
   } catch(err) { console.error('CTF stats poll failed', err); }
 }
 
+updateEventStats();
 setInterval(updateEventStats, 5000);
 </script>
 {% endblock %}

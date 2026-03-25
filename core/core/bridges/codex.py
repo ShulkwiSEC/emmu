@@ -2,41 +2,37 @@ import asyncio
 import json
 import logging
 import os
-import traceback
+import re
+import threading
 import time
-from typing import Optional, Tuple, Dict, Any
+import traceback
+from typing import Any, Optional, Tuple
 
-from core.core.config import Config
 from core.core.bridges.base import BaseBridge
+from core.core.bridges.cli_utils import build_cli_env, resolve_cli_binary
+from core.core.config import Config
 
 logger = logging.getLogger("codex-bridge")
 
-# ── GLOBAL CONCURRENCY GUARD ──────────────────────────────────────────────────
-_SEMAPHORE = asyncio.Semaphore(20)
+_LOOP_SEMAPHORES = {}
+_REGISTRY_LOCK = threading.Lock()
 
-# ── LM STUDIO CONFIG FOR CODEX CLI ───────────────────────────────────────────
-# Codex CLI reads OPENAI_API_BASE (or OPENAI_BASE_URL) + OPENAI_API_KEY to
-# redirect its calls to any OpenAI-compatible server, including LM Studio.
-# Override via Config attributes or env vars before launching emmu.
-_CODEX_LMS_BASE_URL = getattr(Config, "CODEX_LMS_BASE_URL", "http://localhost:1234/v1")
-_CODEX_LMS_MODEL    = getattr(Config, "CODEX_LMS_MODEL",    "deepseek/deepseek-r1-0528-qwen3-8b")
+
+def _get_semaphore():
+    """Lazily retrieve or create an asyncio.Semaphore for the current running event loop."""
+    loop = asyncio.get_running_loop()
+    with _REGISTRY_LOCK:
+        if loop not in _LOOP_SEMAPHORES:
+            _LOOP_SEMAPHORES[loop] = asyncio.Semaphore(20)
+        return _LOOP_SEMAPHORES[loop]
 
 
 class CodexBridge(BaseBridge):
     """
-    Bridge for the OpenAI Codex CLI tool redirected to a local LM Studio backend.
+    Bridge for the OpenAI Codex CLI tool.
 
-    Required env vars (set before launching emmu, or via Config):
-        OPENAI_API_BASE  = http://localhost:<lmstudio_port>/v1   (e.g. 1234)
-        OPENAI_API_KEY   = lm-studio   (any non-empty string works)
-
-    These are injected per-subprocess so the rest of the process env is untouched.
-
-    CLI notes:
-      - Uses `codex exec` (non-interactive mode) so it exits cleanly.
-      - --json streams JSONL events; we extract the final assistant_message item.
-      - --skip-git-repo-check prevents hangs when cwd is not a git repo.
-      - --model selects the LM Studio model by identifier.
+    Default mode uses native Codex CLI auth on the host.
+    Optional LM Studio mode can be enabled with CODEX_USE_LM_STUDIO=true.
     """
 
     def __init__(self):
@@ -44,9 +40,27 @@ class CodexBridge(BaseBridge):
             bridge_id="codex-bridge",
             name="Codex Bridge",
             env_key="CODEX_BRIDGE_ENABLED",
-            description="OpenAI Codex CLI wired to a local LM Studio backend."
+            description="OpenAI Codex CLI using native auth by default, with optional LM Studio override.",
         )
         self.log_file = os.path.join(Config.LOGS_DIR, "codex.log")
+        self.use_lm_studio = (
+            os.getenv("CODEX_USE_LM_STUDIO")
+            or getattr(Config, "CODEX_USE_LM_STUDIO", "false")
+        ).lower() == "true"
+        self.lms_base_url = getattr(Config, "CODEX_LMS_BASE_URL", "http://localhost:1234/v1")
+        self.lms_model = getattr(Config, "CODEX_LMS_MODEL", "deepseek/deepseek-r1-0528-qwen3-8b")
+        self.model = (
+            os.getenv("CODEX_MODEL")
+            or getattr(Config, "CODEX_MODEL", "")
+            or (self.lms_model if self.use_lm_studio else "")
+        )
+        self.sandbox_mode = os.getenv("CODEX_SANDBOX_MODE", "workspace-write")
+        self.approval_policy = os.getenv("CODEX_APPROVAL_POLICY", "never")
+        self.skip_git_repo_check = (
+            os.getenv("CODEX_SKIP_GIT_REPO_CHECK")
+            or getattr(Config, "CODEX_SKIP_GIT_REPO_CHECK", "true")
+        ).lower() == "true"
+        self._configured = False
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -55,41 +69,148 @@ class CodexBridge(BaseBridge):
             f.write(f"[{ts}] {message}\n")
 
     def _build_env(self) -> dict:
-        """
-        Build a subprocess environment that points Codex CLI at LM Studio.
-        OPENAI_API_BASE  – base URL of the OpenAI-compatible endpoint.
-        OPENAI_BASE_URL  – alias used by newer SDK versions (set both to be safe).
-        OPENAI_API_KEY   – must be non-empty; value is ignored by LM Studio.
-        """
-        env = os.environ.copy()
-        env["OPENAI_API_BASE"] = _CODEX_LMS_BASE_URL   # older codex / openai-sdk
-        env["OPENAI_BASE_URL"] = _CODEX_LMS_BASE_URL   # newer openai-sdk alias
-        env["OPENAI_API_KEY"]  = "lm-studio"           # arbitrary non-empty value
+        """Build the subprocess environment for Codex CLI."""
+        env = build_cli_env()
+        if self.use_lm_studio:
+            env["OPENAI_API_BASE"] = self.lms_base_url
+            env["OPENAI_BASE_URL"] = self.lms_base_url
+            env["OPENAI_API_KEY"] = "lm-studio"
+        else:
+            for key in (
+                "OPENAI_API_KEY",
+                "OPENAI_BASE_URL",
+                "OPENAI_API_BASE",
+                "OPENAI_MODEL",
+                "OPENAI_ORGANIZATION",
+                "OPENAI_PROJECT",
+            ):
+                env.pop(key, None)
         return env
 
-    @staticmethod
-    def _extract_response(jsonl_output: str) -> str:
-        """
-        Parse JSONL events from `codex exec --json` and return the last
-        assistant_message text.  Falls back to the raw output if parsing fails.
+    def _resolve_binary(self) -> Optional[str]:
+        return resolve_cli_binary(["codex"], env_var="CODEX_CLI_BIN")
 
-        Each line is a JSON object like:
-          {"type":"item.completed","item":{"item_type":"assistant_message","text":"..."}}
-        """
-        last_message = None
-        for line in jsonl_output.splitlines():
+    async def _ensure_configured(self, binary: str):
+        if self._configured:
+            return
+
+        mcp_script = os.path.join(Config.BASE_DIR, "scripts", "mcp_emmu_server.py")
+        env = self._build_env()
+
+        proc = await asyncio.create_subprocess_exec(
+            binary,
+            "mcp",
+            "add",
+            "emmu-core",
+            "--env",
+            f"PYTHONPATH={Config.BASE_DIR}",
+            "--env",
+            f"EMMU_MAIN_WORKSPACE={Config.WORKSPACE_DIR}",
+            "--",
+            "python3",
+            mcp_script,
+            cwd=Config.WORKSPACE_DIR,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr_bytes = await proc.communicate()
+        stderr_text = stderr_bytes.decode(errors="ignore").strip()
+        if proc.returncode != 0 and "already exists" not in stderr_text.lower():
+            self._log(f"WARNING: failed to add codex MCP server: {stderr_text[:300]}")
+
+        config_dir = os.path.join(os.path.expanduser("~"), ".codex")
+        os.makedirs(config_dir, exist_ok=True)
+        config_path = os.path.join(config_dir, "config.toml")
+        existing = ""
+        if os.path.exists(config_path):
+            with open(config_path, "r", encoding="utf-8") as f:
+                existing = f.read()
+
+        project_header = f'[projects."{Config.WORKSPACE_DIR}"]'
+        project_block = f'{project_header}\ntrust_level = "trusted"\n'
+        if project_header not in existing:
+            if existing and not existing.endswith("\n"):
+                existing += "\n"
+            existing += "\n" + project_block
+            with open(config_path, "w", encoding="utf-8") as f:
+                f.write(existing)
+
+        self._configured = True
+
+    def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+        cmd = [
+            binary or self._resolve_binary() or "codex",
+            "-s",
+            self.sandbox_mode,
+            "-a",
+            self.approval_policy,
+            "exec",
+            "--json",
+        ]
+        if self.skip_git_repo_check:
+            cmd.append("--skip-git-repo-check")
+        if self.model:
+            cmd.extend(["--model", self.model])
+        cmd.append(prompt)
+        return cmd
+
+    @classmethod
+    def _extract_text(cls, payload: Any) -> str:
+        if payload is None:
+            return ""
+        if isinstance(payload, str):
+            return payload.strip()
+        if isinstance(payload, list):
+            parts = [cls._extract_text(item) for item in payload]
+            return "\n".join(part for part in parts if part).strip()
+        if not isinstance(payload, dict):
+            return str(payload).strip()
+
+        for key in ("output_text", "text", "content", "response"):
+            value = cls._extract_text(payload.get(key))
+            if value:
+                return value
+
+        item = payload.get("item")
+        if isinstance(item, dict):
+            if item.get("item_type") in (None, "assistant_message", "message"):
+                value = cls._extract_text(item.get("text") or item.get("content"))
+                if value:
+                    return value
+
+        return ""
+
+    @classmethod
+    def _extract_response(cls, raw_output: str) -> str:
+        raw_output = (raw_output or "").strip()
+        if not raw_output:
+            return ""
+
+        extracted = []
+        for line in raw_output.splitlines():
             line = line.strip()
             if not line:
                 continue
             try:
-                event = json.loads(line)
-                item = event.get("item", {})
-                if item.get("item_type") == "assistant_message" and "text" in item:
-                    last_message = item["text"]
+                payload = json.loads(line)
             except json.JSONDecodeError:
-                pass
+                continue
 
-        return last_message if last_message is not None else jsonl_output
+            response = cls._extract_text(payload)
+            if response:
+                extracted.append(response)
+
+        if extracted:
+            return extracted[-1]
+
+        try:
+            payload = json.loads(raw_output)
+        except json.JSONDecodeError:
+            return raw_output
+
+        response = cls._extract_text(payload)
+        return response or raw_output
 
     async def run(
         self,
@@ -97,10 +218,12 @@ class CodexBridge(BaseBridge):
         specialist_key: Optional[str] = None,
         session_id: str = "default",
     ) -> Tuple[bool, str]:
-
-        async with _SEMAPHORE:
-            self._log(f"RUN: Session={session_id}, PromptLen={len(prompt)}, "
-                      f"LMS_URL={_CODEX_LMS_BASE_URL}, Model={_CODEX_LMS_MODEL}")
+        async with _get_semaphore():
+            backend = "lm-studio" if self.use_lm_studio else "native-codex-auth"
+            self._log(
+                f"RUN: Session={session_id}, PromptLen={len(prompt)}, "
+                f"Backend={backend}, Model={self.model or '<codex-default>'}"
+            )
             start_time = time.time()
 
             base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
@@ -116,50 +239,52 @@ class CodexBridge(BaseBridge):
 
             history_str = self._get_history(session_id)
             full_prompt = f"{persona}{history_str}\n\nTask: {prompt}"
-
-            # codex exec = non-interactive mode (exits after one turn).
-            # --json  → JSONL events on stdout; stderr carries progress noise.
-            # --skip-git-repo-check → don't hang if cwd isn't a git repo.
-            # --model → override configured model with our LM Studio identifier.
-            cmd = [
-                "codex", "exec",
-                "--json",
-                "--skip-git-repo-check",
-                "--model", _CODEX_LMS_MODEL,
-                full_prompt,                # prompt must come AFTER flags for exec mode
-            ]
+            binary = self._resolve_binary()
+            if not binary:
+                msg = (
+                    "codex binary not found in Kali Linux. Install Codex CLI inside Kali "
+                    "or set CODEX_CLI_BIN to the native Linux binary path."
+                )
+                self._log(f"ERROR: {msg}")
+                return False, msg
+            await self._ensure_configured(binary)
+            cmd = self._build_command(full_prompt, binary=binary)
 
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     cwd=Config.WORKSPACE_DIR,
-                    env=self._build_env(),          # inject LM Studio vars
+                    env=self._build_env(),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )
 
                 stdout_bytes, stderr_bytes = await proc.communicate()
                 out_str = stdout_bytes.decode(errors="ignore").strip()
+                err_str = stderr_bytes.decode(errors="ignore").strip()
 
                 if proc.returncode != 0:
-                    err = stderr_bytes.decode(errors="ignore").strip()
-                    self._log(f"FAIL (rc={proc.returncode}): {err[:300]}")
-                    return False, f"codex failed (rc={proc.returncode})\n{err}"
+                    detail = err_str or out_str or "codex exited without error output"
+                    self._log(f"FAIL (rc={proc.returncode}): {detail[:300]}")
+                    return False, f"codex failed (rc={proc.returncode})\n{detail}"
 
-                # Extract the final assistant message from JSONL stream.
                 response_text = self._extract_response(out_str)
+                if not response_text:
+                    self._log(f"ERROR: codex returned an empty response. stderr={err_str[:300]!r}")
+                    return False, "codex returned an empty response"
 
                 self._save_history(session_id, prompt, response_text)
-
                 duration = round(time.time() - start_time, 2)
                 self._log(f"SUCCESS: Duration={duration}s, ResponseLen={len(response_text)}")
-
                 return True, response_text
 
             except FileNotFoundError:
-                msg = "codex binary not found. Install Codex CLI: npm install -g @openai/codex"
+                msg = (
+                    "codex binary not found in Kali Linux. Install Codex CLI inside Kali "
+                    "or set CODEX_CLI_BIN to the native Linux binary path."
+                )
                 self._log(f"ERROR: {msg}")
                 return False, msg
-            except Exception as e:
+            except Exception as exc:
                 self._log(f"ERROR: {traceback.format_exc()}")
-                return False, str(e)
+                return False, str(exc)

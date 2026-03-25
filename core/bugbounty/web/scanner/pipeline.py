@@ -25,12 +25,16 @@ from core.bugbounty.web.scanner.context import PipelineItem, ScanContext
 from core.bugbounty.web.scanner.steps import active as active_steps
 from core.bugbounty.web.scanner.steps import deep as deep_steps
 from core.bugbounty.web.scanner.steps import passive as passive_steps
+from core.core.config import Config
 
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE   = 25
 STEP_TIMEOUT = 300
-_WORKSPACE_BASE = os.path.join(os.getcwd(), "workspace", "targets")
+_WORKSPACE_BASE = os.path.join(
+    os.getenv("EMMU_MAIN_WORKSPACE") or Config.WORKSPACE_DIR,
+    "targets",
+)
 
 # ── Concurrency caps ──────────────────────────────────────────────────────────
 # How many subdomains can be instantly-enriched at the same time.

@@ -149,6 +149,11 @@
           </div>
         </div>
 
+        <div class="pt-notes">
+          <strong class="pt-notes__title">Runtime Notes</strong>
+          <p class="pt-notes__body">Templates should assume swarm agents can use `verify_flag`, `get_swarm_findings`, and `broadcast_finding`, and that event autosolve may relaunch failed challenges after cooldown.</p>
+        </div>
+
         <!-- Footer -->
         <div class="pt-editor__foot">
           <div class="pt-editor__foot-info">
@@ -555,6 +560,28 @@
   box-shadow: 0 3px 8px rgba(59,130,246,.15);
 }
 
+.pt-notes {
+  padding: 0.9rem 1.25rem;
+  border-bottom: 1px solid var(--_b);
+  background: rgba(59,130,246,.05);
+}
+
+.pt-notes__title {
+  display: block;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 0.35rem;
+  color: var(--_blue);
+}
+
+.pt-notes__body {
+  margin: 0;
+  font-size: 0.73rem;
+  color: var(--_muted);
+  line-height: 1.55;
+}
+
 /* Editor footer */
 .pt-editor__foot {
   display: flex;
@@ -731,8 +758,9 @@ Flag format: {flag_format}
 
 Instructions:
 1. Analyze the challenge systematically.
-2. Document your reasoning at each step.
-3. When you find the flag, return it in the format: FLAG: <value>`;
+2. Use verify_flag before final output.
+3. Check get_swarm_findings and broadcast important breakthroughs.
+4. When you find the flag, return it in the format: FLAG: <value>`;
 }
 
 // Initial load

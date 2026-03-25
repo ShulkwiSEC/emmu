@@ -1913,6 +1913,10 @@ def ctf_event_add():
     token = request.form.get("token")
     flag_format = request.form.get("flag_format")
     enabled_agents = request.form.getlist("agents")
+    autosolve_enabled = bool(request.form.get("autosolve_enabled"))
+    max_concurrent_challenges = request.form.get("max_concurrent_challenges")
+    refresh_interval_s = request.form.get("refresh_interval_s")
+    retry_failed_after_s = request.form.get("retry_failed_after_s")
     scheduled_at_str = request.form.get("scheduled_at") # YYYY-MM-DDTHH:MM
     
     scheduled_at = None
@@ -1927,7 +1931,24 @@ def ctf_event_add():
         return redirect(url_for("ctf_dashboard"))
         
     try:
-        event_id = CTF_MANAGER.add_event(name, platform, endpoint, token, flag_format, enabled_agents, scheduled_at)
+        event_config = {
+            "autosolve": {
+                "enabled": autosolve_enabled,
+                "max_concurrent_challenges": max_concurrent_challenges,
+                "refresh_interval_s": refresh_interval_s,
+                "retry_failed_after_s": retry_failed_after_s,
+            }
+        }
+        event_id = CTF_MANAGER.add_event(
+            name,
+            platform,
+            endpoint,
+            token,
+            flag_format,
+            enabled_agents,
+            scheduled_at,
+            event_config=event_config,
+        )
         flash(f"CTF Event '{name}' added successfully!", "success")
         
         # If not scheduled for later, trigger background refresh now
@@ -1936,6 +1957,8 @@ def ctf_event_add():
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
                 loop.run_until_complete(CTF_MANAGER.refresh_event_challenges(eid))
+                if autosolve_enabled:
+                    loop.run_until_complete(CTF_MANAGER.launch_event_campaign(eid))
                 loop.close()
             threading.Thread(target=run_initial_refresh, args=(event_id,), daemon=True).start()
         
@@ -1952,6 +1975,34 @@ async def ctf_event_refresh(event_id):
     try:
         await CTF_MANAGER.refresh_event_challenges(event_id)
         return jsonify({"ok": True, "message": "Challenges refreshed"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/ctf/event/<event_id>/autosolve/start", methods=["POST"])
+async def ctf_event_autosolve_start(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.json or {}
+    try:
+        started = await CTF_MANAGER.launch_event_campaign(
+            event_id,
+            max_concurrent_challenges=data.get("max_concurrent_challenges"),
+            refresh_interval_s=data.get("refresh_interval_s"),
+            retry_failed_after_s=data.get("retry_failed_after_s"),
+        )
+        return jsonify({"ok": True, "started": started, "runtime": CTF_MANAGER.get_event_runtime_status(event_id)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/ctf/event/<event_id>/autosolve/stop", methods=["POST"])
+async def ctf_event_autosolve_stop(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    try:
+        stopped = await CTF_MANAGER.stop_event_campaign(event_id)
+        return jsonify({"ok": True, "stopped": stopped, "runtime": CTF_MANAGER.get_event_runtime_status(event_id)})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -2015,7 +2066,8 @@ def ctf_event_detail(event_id):
             "api_endpoint": event.api_endpoint,
             "api_token": event.api_token,
             "scheduled_at": event.scheduled_at,
-            "enabled_agents": event.enabled_agents
+            "enabled_agents": event.enabled_agents,
+            "config": CTF_MANAGER.normalize_event_config(event.config),
         }
         
         challenges = [{
@@ -2041,7 +2093,8 @@ def ctf_event_detail(event_id):
         active_page="ctf",
         event=event_data,
         challenges=challenges,
-        available_agents=all_available
+        available_agents=all_available,
+        runtime=CTF_MANAGER.get_event_runtime_status(event_id),
     )
 
 @app.route("/ctf/event/<event_id>/update", methods=["POST"])
@@ -2050,17 +2103,38 @@ def ctf_event_update(event_id):
         return redirect(url_for("login"))
     
     name = request.form.get("name")
+    platform = request.form.get("platform")
     endpoint = request.form.get("endpoint")
     token = request.form.get("token")
     flag_format = request.form.get("flag_format")
     enabled_agents = request.form.getlist("agents")
+    autosolve_enabled = bool(request.form.get("autosolve_enabled"))
+    max_concurrent_challenges = request.form.get("max_concurrent_challenges")
+    refresh_interval_s = request.form.get("refresh_interval_s")
+    retry_failed_after_s = request.form.get("retry_failed_after_s")
     
     if not name or not endpoint:
         flash("Name and API Endpoint are required.", "error")
         return redirect(url_for("ctf_event_detail", event_id=event_id))
         
     try:
-        updated = CTF_MANAGER.update_event(event_id, name, endpoint, token, flag_format, enabled_agents)
+        updated = CTF_MANAGER.update_event(
+            event_id,
+            name,
+            endpoint,
+            token,
+            flag_format,
+            enabled_agents,
+            platform=platform,
+            event_config={
+                "autosolve": {
+                    "enabled": autosolve_enabled,
+                    "max_concurrent_challenges": max_concurrent_challenges,
+                    "refresh_interval_s": refresh_interval_s,
+                    "retry_failed_after_s": retry_failed_after_s,
+                }
+            },
+        )
         if updated:
             flash(f"CTF Event '{name}' updated successfully!", "success")
         else:
@@ -2083,6 +2157,18 @@ async def api_ctf_notifications(event_id):
         return jsonify({"error": "Unauthorized"}), 401
     notifs = await CTF_MANAGER.get_event_notifications(event_id)
     return jsonify(notifs)
+
+@app.route("/api/ctf/event/<event_id>/runtime")
+def api_ctf_event_runtime(event_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify(CTF_MANAGER.get_event_runtime_status(event_id))
+
+@app.route("/api/ctf/events/stats")
+def api_ctf_events_stats():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify(CTF_MANAGER.get_all_events())
 
 @app.route("/api/ctf/challenge/<challenge_id>/logs")
 def api_ctf_challenge_logs(challenge_id):

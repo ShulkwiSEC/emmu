@@ -7,8 +7,6 @@ from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 
 from cai.sdk.agents import function_tool
-from core.bugbounty.web.scanner import PIPELINE
-from core.bugbounty.mobile import MOBILE_PIPELINE
 from core.bugbounty.mobile.patterns import CATEGORIES
 from core.bugbounty.targets import TARGET_MANAGER
 from core.core.notifications import NOTIFICATION_MANAGER
@@ -24,6 +22,18 @@ from integrations.bugbounty.hackerone import HackerOneClient
 from integrations.bugbounty.Intigriti import IntigritiClient
 
 logger = logging.getLogger("emmu.tools")
+
+
+def _get_web_pipeline():
+    from core.bugbounty.web.scanner import PIPELINE
+
+    return PIPELINE
+
+
+def _get_mobile_pipeline():
+    from core.bugbounty.mobile import MOBILE_PIPELINE
+
+    return MOBILE_PIPELINE
 
 @function_tool
 def search_skills_knowledge(query: str) -> str:
@@ -180,7 +190,7 @@ def start_target_scan(domain: str) -> str:
         target = TARGET_MANAGER.add_target(domain, target_type="web")
         target_id = target["id"]
 
-    PIPELINE.start_scan(target_id, domain)
+    _get_web_pipeline().start_scan(target_id, domain)
     logger.info(f"🎯 Agent started scan for {domain}")
     return f"Successfully added/reset target {domain} (ID: {target_id}) and started full automated scan."
 
@@ -206,7 +216,7 @@ def start_mobile_scan(package_name: str, apk_path: str = None) -> str:
         target = TARGET_MANAGER.add_target(package_name, target_type="mobile", package_name=package_name)
         target_id = target["id"]
 
-    MOBILE_PIPELINE.start_scan(target_id, package_name, apk_path=apk_path)
+    _get_mobile_pipeline().start_scan(target_id, package_name, apk_path=apk_path)
     logger.info(f"📱 Agent started mobile scan for {package_name}")
     return f"Successfully started mobile analysis for {package_name} (ID: {target_id})."
 
@@ -583,12 +593,57 @@ def solve_ctf_challenge(challenge_id: str) -> str:
     # Fire and forget in the current loop if possible, or new loop
     try:
         loop = asyncio.get_event_loop()
-        loop.create_task(CTF_MANAGER.solve_challenge(challenge_id))
+        loop.create_task(CTF_MANAGER.launch_solver(challenge_id))
     except RuntimeError:
         # Fallback for thread environments
-        asyncio.run(CTF_MANAGER.solve_challenge(challenge_id))
+        asyncio.run(CTF_MANAGER.launch_solver(challenge_id))
         
     return f"Solver task initiated for challenge {challenge_id}. Check logs for progress."
+
+@function_tool
+async def start_ctf_event_autosolve(
+    event_id: str,
+    max_concurrent_challenges: int = 3,
+    refresh_interval_s: int = 30,
+    retry_failed_after_s: int = 900,
+) -> str:
+    """
+    Start the persistent autosolve campaign for a CTF event.
+    The campaign keeps refreshing the board and fills solver slots automatically.
+    """
+    started = await CTF_MANAGER.launch_event_campaign(
+        event_id,
+        max_concurrent_challenges=max_concurrent_challenges,
+        refresh_interval_s=refresh_interval_s,
+        retry_failed_after_s=retry_failed_after_s,
+    )
+    if started:
+        return (
+            f"Autosolve campaign started for event {event_id} with "
+            f"max_concurrent_challenges={max_concurrent_challenges}, "
+            f"refresh_interval_s={refresh_interval_s}, "
+            f"retry_failed_after_s={retry_failed_after_s}."
+        )
+    return f"Autosolve campaign is already running for event {event_id}."
+
+@function_tool
+async def stop_ctf_event_autosolve(event_id: str) -> str:
+    """
+    Stop the persistent autosolve campaign for a CTF event.
+    Running challenge solvers are left alone unless you stop them separately.
+    """
+    stopped = await CTF_MANAGER.stop_event_campaign(event_id)
+    if stopped:
+        return f"Autosolve campaign stop requested for event {event_id}."
+    return f"No running autosolve campaign was found for event {event_id}."
+
+@function_tool
+def get_ctf_event_runtime(event_id: str) -> str:
+    """
+    Inspect the current autosolve runtime state for a CTF event.
+    Returns coordinator status, last refresh times, and active challenges.
+    """
+    return json.dumps(CTF_MANAGER.get_event_runtime_status(event_id), indent=2)
 
 @function_tool
 def get_ctf_challenge_logs(challenge_id: str) -> str:
@@ -611,10 +666,11 @@ def delete_ctf_event(event_id: str) -> str:
     return f"Event {event_id} and all associated data have been permanently deleted."
 
 @function_tool
-async def verify_flag(challenge_id: str, flag: str) -> str:
+async def verify_flag(challenge_id: str, flag: str, agent_id: str = "solver") -> str:
     """
     Submits a flag to the CTF platform to check if it is correct.
     This allows you to verify flags mid-run, without waiting to finish your turn.
+    Provide your swarm agent_id when available so cooldowns are tracked correctly.
     Returns: 'Correct', 'Incorrect', or an error message.
     """
     with SessionLocal() as db_session:
@@ -627,21 +683,57 @@ async def verify_flag(challenge_id: str, flag: str) -> str:
         if not client:
             return "Error: Could not initialize API client for this event."
             
+        normalized_flag = CTF_MANAGER._sanitize_flag_candidate(flag)
+        if not normalized_flag:
+            return "Error: Empty flag."
+
+        lowered_flag = normalized_flag.lower()
+        if "..." in normalized_flag or "<flag" in lowered_flag or "flag_value" in lowered_flag:
+            return "Error: Placeholder flags are not allowed."
+
+        if event.flag_format:
+            import re
+
+            try:
+                if not re.fullmatch(event.flag_format, normalized_flag):
+                    return f"Error: Flag does not match the required format: {event.flag_format}"
+            except re.error:
+                pass
+
         try:
-            is_correct = await client.submit_flag(chall.external_id, flag)
+            allowed, status = CTF_MANAGER.prepare_flag_submission(challenge_id, normalized_flag, agent_id)
+            if not allowed:
+                chall.solver_logs += f"\n[AUTO-VERIFY] {status}"
+                db_session.commit()
+                return status
+
+            is_correct = await client.submit_flag(chall.external_id, normalized_flag)
+            CTF_MANAGER.complete_flag_submission(challenge_id, normalized_flag, agent_id, is_correct)
             if is_correct:
                 chall.status = "Solved"
-                chall.found_flag = flag
-                chall.solver_logs += f"\n[AUTO-VERIFY] ✅ Flag Correct: {flag}"
+                chall.found_flag = normalized_flag
+                chall.solver_logs += f"\n[AUTO-VERIFY] ✅ Flag Correct: {normalized_flag}"
                 db_session.commit()
-                return "Correct! The flag was verified successfully. Please end your turn by outputting FLAG: " + flag
+                return "Correct! The flag was verified successfully. Please end your turn by outputting FLAG: " + normalized_flag
             else:
-                chall.solver_logs += f"\n[AUTO-VERIFY] ❌ Flag Incorrect: {flag}"
+                chall.solver_logs += f"\n[AUTO-VERIFY] ❌ Flag Incorrect: {normalized_flag}"
                 db_session.commit()
                 return "Incorrect. The flag was rejected by the platform."
         except Exception as e:
+            CTF_MANAGER.abort_flag_submission(challenge_id, normalized_flag)
             logger.error(f"Error submitting flag: {e}")
             return f"Error submitting flag: {str(e)}"
+
+@function_tool
+def get_swarm_findings(task_id: str, agent_id: str) -> str:
+    """
+    Retrieve unread findings shared by other agents working on the same CTF task.
+
+    Args:
+        task_id: The challenge/task ID.
+        agent_id: Your unique swarm identifier (e.g. 'agent_1').
+    """
+    return CTF_MANAGER.get_swarm_findings(task_id, agent_id)
 
 @function_tool
 def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:

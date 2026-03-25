@@ -2,34 +2,65 @@ import asyncio
 import json
 import logging
 import os
-import traceback
+import threading
 import time
-from typing import Optional, Tuple, Dict, Any
+from typing import Any, Optional, Tuple
 
-from core.core.config import Config
 from core.core.bridges.base import BaseBridge
+from core.core.bridges.cli_utils import build_cli_env, resolve_cli_binary
+from core.core.config import Config
 
 logger = logging.getLogger("gemini-bridge")
 
-# ── GLOBAL CONCURRENCY GUARD ──────────────────────────────────────────────────
-_SEMAPHORE = asyncio.Semaphore(20)  # Allow parallel challenge solving
-_INSTALL_LOCK = asyncio.Lock()
+_LOOP_LOCKS = {}
+_LOOP_SEMAPHORES = {}
+_REGISTRY_LOCK = threading.Lock()
+
+
+def _get_install_lock():
+    """Lazily retrieve or create an asyncio.Lock for the current running event loop."""
+    loop = asyncio.get_running_loop()
+    with _REGISTRY_LOCK:
+        if loop not in _LOOP_LOCKS:
+            _LOOP_LOCKS[loop] = asyncio.Lock()
+        return _LOOP_LOCKS[loop]
+
+
+def _get_semaphore():
+    """Lazily retrieve or create an asyncio.Semaphore for the current running event loop."""
+    loop = asyncio.get_running_loop()
+    with _REGISTRY_LOCK:
+        if loop not in _LOOP_SEMAPHORES:
+            _LOOP_SEMAPHORES[loop] = asyncio.Semaphore(20)
+        return _LOOP_SEMAPHORES[loop]
+
 
 class GeminiCLIBridge(BaseBridge):
     """
-    Refactored Gemini CLI Bridge using agent-to-agent patterns.
-    Moves away from stateless non-interactive prompts to session-aware execution.
+    Bridge for Gemini CLI.
+
+    Uses native Gemini CLI auth on the host and injects emmu's MCP server into
+    the Gemini settings file without clobbering unrelated user settings.
     """
-    
+
     def __init__(self):
         super().__init__(
             bridge_id="gemini-cli",
             name="Gemini CLI Bridge (Master)",
             env_key="GEMINI_BRIDGE_ENABLED",
-            description="The primary reasoning engine using Google's official CLI tool."
+            description="Google Gemini CLI using native auth and emmu MCP integration.",
         )
         self._installed = False
         self.log_file = os.path.join(Config.LOGS_DIR, "gemini.log")
+        self.model = (
+            os.getenv("GEMINI_BRIDGE_MODEL")
+            or getattr(Config, "GEMINI_MODEL", "")
+            or ""
+        )
+        self.enable_internal_agents = (
+            os.getenv("GEMINI_ENABLE_INTERNAL_AGENTS")
+            or getattr(Config, "GEMINI_ENABLE_INTERNAL_AGENTS", "false")
+        ).lower() == "true"
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -37,55 +68,212 @@ class GeminiCLIBridge(BaseBridge):
         with open(self.log_file, "a", encoding="utf-8") as f:
             f.write(f"[{ts}] {message}\n")
 
+    def _build_env(self) -> dict:
+        return build_cli_env()
+
+    def _resolve_binary(self) -> Optional[str]:
+        return resolve_cli_binary(["gemini-cli", "gemini"], env_var="GEMINI_CLI_BIN")
+
+    def _apply_settings_overrides(self, settings_data: dict) -> dict:
+        mcp_script = os.path.join(Config.BASE_DIR, "scripts", "mcp_emmu_server.py")
+        command = "python3" if os.name != "nt" else "python"
+
+        mcp_servers = settings_data.get("mcpServers")
+        if not isinstance(mcp_servers, dict):
+            mcp_servers = {}
+        mcp_servers["emmu-core"] = {
+            "command": command,
+            "args": [mcp_script],
+            "env": {
+                "PYTHONPATH": Config.BASE_DIR,
+                "EMMU_MAIN_WORKSPACE": Config.WORKSPACE_DIR,
+            },
+        }
+        settings_data["mcpServers"] = mcp_servers
+        settings_data.setdefault("ide", {"hasSeenNudge": True})
+        settings_data["yolo"] = True
+
+        experimental = settings_data.get("experimental")
+        if not isinstance(experimental, dict):
+            experimental = {}
+        experimental["enableAgents"] = self.enable_internal_agents
+        settings_data["experimental"] = experimental
+
+        general = settings_data.get("general")
+        if not isinstance(general, dict):
+            general = {}
+        general["sessionRetention"] = {"enabled": True}
+        settings_data["general"] = general
+        return settings_data
+
+    @classmethod
+    def _extract_text(cls, payload: Any) -> str:
+        """Best-effort extraction from the JSON shapes emitted by Gemini CLI."""
+        if payload is None:
+            return ""
+
+        if isinstance(payload, str):
+            return payload.strip()
+
+        if isinstance(payload, list):
+            parts = [cls._extract_text(item) for item in payload]
+            return "\n".join(part for part in parts if part).strip()
+
+        if not isinstance(payload, dict):
+            return str(payload).strip()
+
+        for key in ("response", "output_text", "text"):
+            value = cls._extract_text(payload.get(key))
+            if value:
+                return value
+
+        item = payload.get("item")
+        if isinstance(item, dict):
+            item_type = item.get("item_type")
+            if item_type in (None, "assistant_message", "message"):
+                value = cls._extract_text(item.get("text") or item.get("content"))
+                if value:
+                    return value
+
+        for key in ("message", "content", "parts", "candidates", "candidate", "result", "output"):
+            value = cls._extract_text(payload.get(key))
+            if value:
+                return value
+
+        return ""
+
+    @classmethod
+    def _parse_json_payloads(cls, raw_output: str) -> list[Any]:
+        """Parse plain JSON, JSONL, or mixed output into JSON payloads."""
+        raw_output = raw_output.strip()
+        if not raw_output:
+            return []
+
+        payloads = []
+
+        try:
+            payloads.append(json.loads(raw_output))
+        except json.JSONDecodeError:
+            pass
+
+        for line in raw_output.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                payloads.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+
+        search_start = 0
+        while True:
+            json_start = raw_output.find("{", search_start)
+            if json_start == -1:
+                break
+            json_end = raw_output.rfind("}") + 1
+            try:
+                payloads.append(json.loads(raw_output[json_start:json_end]))
+                break
+            except json.JSONDecodeError:
+                search_start = json_start + 1
+
+        return payloads
+
+    @classmethod
+    def _extract_response_text(cls, raw_output: str) -> str:
+        raw_output = raw_output.strip()
+        if not raw_output:
+            return ""
+
+        payloads = cls._parse_json_payloads(raw_output)
+        for payload in payloads:
+            response_text = cls._extract_text(payload)
+            if response_text:
+                return response_text
+
+        return raw_output
+
+    @classmethod
+    def _extract_api_error_summary(cls, payloads: list[Any]) -> str:
+        """Summarize Gemini CLI API errors reported in a success-looking JSON envelope."""
+        summaries = []
+        seen = set()
+        for payload in payloads:
+            if not isinstance(payload, dict):
+                continue
+
+            stats = payload.get("stats")
+            if not isinstance(stats, dict):
+                continue
+
+            models = stats.get("models")
+            if not isinstance(models, dict):
+                continue
+
+            for model_name, model_stats in models.items():
+                if not isinstance(model_stats, dict):
+                    continue
+                api_stats = model_stats.get("api")
+                if not isinstance(api_stats, dict):
+                    continue
+                total_errors = api_stats.get("totalErrors", 0) or 0
+                if total_errors > 0:
+                    total_requests = api_stats.get("totalRequests", 0) or 0
+                    summary = f"{model_name}: totalErrors={total_errors}, totalRequests={total_requests}"
+                    if summary not in seen:
+                        seen.add(summary)
+                        summaries.append(summary)
+
+        return "; ".join(summaries)
+
     async def _ensure_installed(self):
-        async with _INSTALL_LOCK:
+        async with _get_install_lock():
             if self._installed:
                 return
 
-            self._log("INSTALL CHECK: verifying gemini-cli installation...")
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    "which", "gemini-cli",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
+            binary = self._resolve_binary()
+            if binary is None:
+                self._log("ERROR: gemini-cli not found in PATH.")
+                raise FileNotFoundError(
+                    "gemini-cli not found in Kali Linux. Install Gemini CLI inside Kali "
+                    "or set GEMINI_CLI_BIN to the native Linux binary path."
                 )
-                stdout, _ = await proc.communicate()
-                if proc.returncode != 0:
-                    self._log("INSTALL: gemini-cli not found. Installing via npm...")
-                    install_proc = await asyncio.create_subprocess_exec(
-                        "npm", "install", "-g", "@google/gemini-cli",
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE,
-                    )
-                    await install_proc.communicate()
-            except Exception:
-                self._log("INSTALL EXCEPTION:\n" + traceback.format_exc())
 
-            # Configure settings.json for gemini-cli
             home = os.path.expanduser("~")
             gemini_dir = os.path.join(home, ".gemini")
             os.makedirs(gemini_dir, exist_ok=True)
             settings_path = os.path.join(gemini_dir, "settings.json")
-            
-            settings_data = {
-                "ide": {"hasSeenNudge": True},
-                "mcpServers": {
-                    "emmu-core": {
-                        "command": "python3",
-                        "args": [f"{Config.BASE_DIR}/scripts/mcp_emmu_server.py"],
-                        "env": {"PYTHONPATH": Config.BASE_DIR},
-                    }
-                },
-                "yolo": True,
-                "experimental": {"enableAgents": True},
-                "general": {
-                    "sessionRetention": {"enabled": True},
-                },
-            }
-            with open(settings_path, "w") as f:
+
+            settings_data = {}
+            if os.path.exists(settings_path):
+                try:
+                    with open(settings_path, "r", encoding="utf-8") as f:
+                        settings_data = json.load(f) or {}
+                except Exception:
+                    settings_data = {}
+
+            settings_data = self._apply_settings_overrides(settings_data)
+
+            with open(settings_path, "w", encoding="utf-8") as f:
                 json.dump(settings_data, f, indent=2)
 
             self._installed = True
+
+    def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+        cmd = [
+            binary or self._resolve_binary() or "gemini-cli",
+            "--yolo",
+            "--allowed-mcp-server-names",
+            "emmu-core",
+            "--output-format",
+            "json",
+            "--include-directories",
+            Config.WORKSPACE_DIR,
+        ]
+        if self.model:
+            cmd.extend(["--model", self.model])
+        cmd.append(prompt)
+        return cmd
 
     async def run(
         self,
@@ -93,11 +281,14 @@ class GeminiCLIBridge(BaseBridge):
         specialist_key: Optional[str] = None,
         session_id: str = "default",
     ) -> Tuple[bool, str]:
+        async with _get_semaphore():
+            try:
+                await self._ensure_installed()
+            except FileNotFoundError as exc:
+                self._log(f"ERROR: {exc}")
+                return False, str(exc)
 
-        async with _SEMAPHORE:
-            await self._ensure_installed()
-            
-            self._log(f"RUN: Session={session_id}, PromptLen={len(prompt)}")
+            self._log(f"RUN: Session={session_id}, PromptLen={len(prompt)}, Model={self.model or '<gemini-default>'}")
             start_time = time.time()
 
             base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
@@ -113,54 +304,76 @@ class GeminiCLIBridge(BaseBridge):
 
             history_str = self._get_history(session_id)
             full_prompt = f"{persona}{history_str}\n\nTask: {prompt}"
-
-            cmd = [
-                "gemini-cli",
-                "--yolo",
-                "--model", "gemini-3-flash-preview",
-                "--allowed-mcp-server-names", "emmu-core",
-                "--output-format", "json",
-                full_prompt,
-            ]
-
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    cwd=Config.WORKSPACE_DIR,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
+            binary = self._resolve_binary()
+            if not binary:
+                msg = (
+                    "gemini-cli not found in Kali Linux. Install Gemini CLI inside Kali "
+                    "or set GEMINI_CLI_BIN to the native Linux binary path."
                 )
+                self._log(f"ERROR: {msg}")
+                return False, msg
+            cmd = self._build_command(full_prompt, binary=binary)
 
-                stdout_bytes, stderr_bytes = await proc.communicate()
-                out_str = stdout_bytes.decode(errors="ignore")
-                
-                if proc.returncode != 0:
-                    return False, f"gemini-cli failed with code {proc.returncode}"
+            max_retries = 3
+            backoff = 2
 
-                # Extract JSON response
-                json_obj = None
-                search_start = 0
-                while True:
-                    json_start = out_str.find("{", search_start)
-                    if json_start == -1: break
-                    json_end = out_str.rfind("}") + 1
-                    try:
-                        json_obj = json.loads(out_str[json_start:json_end])
-                        break
-                    except json.JSONDecodeError:
-                        search_start = json_start + 1
+            for attempt in range(max_retries):
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        cwd=Config.WORKSPACE_DIR,
+                        env=self._build_env(),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
 
-                if not json_obj:
-                    return False, "Failed to parse JSON from gemini-cli"
+                    stdout_bytes, stderr_bytes = await proc.communicate()
+                    out_str = stdout_bytes.decode(errors="ignore")
+                    err_str = stderr_bytes.decode(errors="ignore")
 
-                response_text = json_obj.get("response", "").strip()
-                self._save_history(session_id, prompt, response_text)
-                
-                duration = round(time.time() - start_time, 2)
-                self._log(f"SUCCESS: Duration={duration}s")
-                
-                return True, response_text
+                    if proc.returncode != 0:
+                        if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                            self._log(f"RETRY: Attempt {attempt + 1} hit 429. Backing off {backoff}s...")
+                            await asyncio.sleep(backoff)
+                            backoff *= 2
+                            continue
 
-            except Exception as e:
-                self._log(f"ERROR: {str(e)}")
-                return False, str(e)
+                        self._log(f"ERROR: gemini-cli failed ({proc.returncode}): {err_str[:300]}")
+                        return False, f"gemini-cli failed (rc={proc.returncode})\n{err_str}"
+
+                    payloads = self._parse_json_payloads(out_str)
+                    api_error_summary = self._extract_api_error_summary(payloads)
+                    top_level_empty_response = any(
+                        isinstance(payload, dict)
+                        and isinstance(payload.get("response"), str)
+                        and not payload.get("response", "").strip()
+                        for payload in payloads
+                    )
+                    if api_error_summary and top_level_empty_response:
+                        self._log(
+                            "ERROR: gemini-cli returned API errors with an empty response. "
+                            f"{api_error_summary}"
+                        )
+                        return False, f"gemini-cli API errors: {api_error_summary}"
+
+                    response_text = self._extract_response_text(out_str)
+                    if not response_text:
+                        self._log(
+                            "ERROR: gemini-cli returned an empty response body. "
+                            f"stderr={err_str[:300]!r}"
+                        )
+                        return False, "gemini-cli returned an empty response"
+
+                    self._save_history(session_id, prompt, response_text)
+                    duration = round(time.time() - start_time, 2)
+                    self._log(f"SUCCESS: Duration={duration}s, ResponseLen={len(response_text)}")
+                    return True, response_text
+
+                except Exception as exc:
+                    self._log(f"EXCEPTION: {exc}")
+                    if attempt == max_retries - 1:
+                        return False, str(exc)
+                    await asyncio.sleep(backoff)
+                    backoff *= 2
+
+            return False, "Maximum retries exceeded"

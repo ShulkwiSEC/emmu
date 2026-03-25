@@ -4,7 +4,10 @@ import os
 import uuid
 import time
 import subprocess
-from typing import List, Dict, Any, Optional
+import threading
+import re
+import shutil
+from typing import List, Dict, Any, Optional, Tuple, Set
 
 from core.core.database import SessionLocal, CTFEvent, CTFChallenge, CTFPromptTemplate
 from core.core.config import Config
@@ -20,9 +23,31 @@ class CTFManager:
     """
     
     def __init__(self):
+        """Initialise the CTF manager."""
         self.workspace_root = os.path.join(Config.WORKSPACE_DIR, "ctf")
         os.makedirs(self.workspace_root, exist_ok=True)
-        self._active_tasks: Dict[str, asyncio.Task] = {} # challenge_id -> task
+        self._active_tasks: dict[str, tuple[asyncio.Task, asyncio.AbstractEventLoop]] = {}
+        self._launching: set[str] = set()
+        self._event_campaigns: dict[str, dict[str, Any]] = {}
+        self._event_campaign_lock = threading.Lock()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._scheduler_running = True
+        self._submission_state_lock = threading.Lock()
+        self._submitted_flags: dict[str, set[str]] = {}
+        self._in_flight_flags: dict[str, set[str]] = {}
+        self._submit_count: dict[str, dict[str, int]] = {}
+        self._last_submit_time: dict[str, dict[str, float]] = {}
+        self._confirmed_flags: dict[str, str] = {}
+        logger.info(f"✨ CTFManager instance {id(self)} created in process {os.getpid()}")
+
+    SUBMISSION_COOLDOWNS = [0, 30, 120, 300, 600]
+    DEFAULT_AUTOSOLVE_CONFIG = {
+        "enabled": False,
+        "max_concurrent_challenges": 3,
+        "refresh_interval_s": 30,
+        "retry_failed_after_s": 900,
+    }
+    DEFAULT_SWARM_ROUNDS = 3
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -30,6 +55,231 @@ class CTFManager:
         elif event.platform == "rctf":
             return RCTFClient(event.api_endpoint, event.api_token, event.config)
         return None
+
+    @staticmethod
+    def _normalize_flag(flag: str) -> str:
+        return (flag or "").strip()
+
+    @classmethod
+    def normalize_autosolve_config(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Clamp and normalize persisted autosolve settings."""
+        raw = dict(cls.DEFAULT_AUTOSOLVE_CONFIG)
+        raw.update(config or {})
+
+        def _coerce_int(value: Any, default: int, minimum: int, maximum: int) -> int:
+            try:
+                return max(minimum, min(maximum, int(value)))
+            except (TypeError, ValueError):
+                return default
+
+        return {
+            "enabled": bool(raw.get("enabled", False)),
+            "max_concurrent_challenges": _coerce_int(
+                raw.get("max_concurrent_challenges"),
+                cls.DEFAULT_AUTOSOLVE_CONFIG["max_concurrent_challenges"],
+                1,
+                12,
+            ),
+            "refresh_interval_s": _coerce_int(
+                raw.get("refresh_interval_s"),
+                cls.DEFAULT_AUTOSOLVE_CONFIG["refresh_interval_s"],
+                5,
+                300,
+            ),
+            "retry_failed_after_s": _coerce_int(
+                raw.get("retry_failed_after_s"),
+                cls.DEFAULT_AUTOSOLVE_CONFIG["retry_failed_after_s"],
+                0,
+                86400,
+            ),
+        }
+
+    @classmethod
+    def normalize_event_config(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        normalized = dict(config or {})
+        normalized["autosolve"] = cls.normalize_autosolve_config(normalized.get("autosolve"))
+        return normalized
+
+    def _get_event_config(self, event: CTFEvent) -> Dict[str, Any]:
+        return self.normalize_event_config(event.config or {})
+
+    @staticmethod
+    def _status_rank(status: str) -> int:
+        ranks = {
+            "Unsolved": 0,
+            "Failed": 1,
+            "Solving": 2,
+            "Solved": 3,
+        }
+        return ranks.get(status or "Unsolved", 99)
+
+    def _select_event_candidates(
+        self,
+        challenges: List[CTFChallenge],
+        active_ids: Set[str],
+        launching_ids: Set[str],
+        retry_failed_after_s: int,
+        limit: int,
+        now: Optional[float] = None,
+    ) -> List[CTFChallenge]:
+        """Pick the next challenges to launch for an event autosolve pass."""
+        if limit <= 0:
+            return []
+
+        now = now or time.time()
+        blocked_ids = set(active_ids) | set(launching_ids)
+        eligible: List[CTFChallenge] = []
+        for chall in challenges:
+            if chall.id in blocked_ids:
+                continue
+            if chall.status in {"Solved", "Solving"}:
+                continue
+            if chall.status == "Failed" and retry_failed_after_s > 0 and chall.last_attempt:
+                if now - chall.last_attempt < retry_failed_after_s:
+                    continue
+            eligible.append(chall)
+
+        eligible.sort(
+            key=lambda chall: (
+                self._status_rank(chall.status),
+                -(chall.points or 0),
+                (chall.name or "").lower(),
+            )
+        )
+        return eligible[:limit]
+
+    def _event_runtime_snapshot(self, event_id: str) -> Dict[str, Any]:
+        with self._event_campaign_lock:
+            runtime = self._event_campaigns.get(event_id) or {}
+            return {
+                "running": bool(runtime.get("running")),
+                "last_cycle_at": runtime.get("last_cycle_at"),
+                "last_refresh_at": runtime.get("last_refresh_at"),
+                "last_error": runtime.get("last_error"),
+                "last_launches": list(runtime.get("last_launches", [])),
+                "task": runtime.get("task"),
+                "stopped_at": runtime.get("stopped_at"),
+            }
+
+    def _upsert_event_runtime(self, event_id: str, **fields):
+        with self._event_campaign_lock:
+            runtime = self._event_campaigns.setdefault(
+                event_id,
+                {
+                    "running": False,
+                    "last_cycle_at": None,
+                    "last_refresh_at": None,
+                    "last_error": None,
+                    "last_launches": [],
+                    "task": None,
+                    "stopped_at": None,
+                },
+            )
+            runtime.update(fields)
+
+    async def _ensure_persistent_loop(self):
+        if self._loop:
+            return
+
+        logger.warning("CTF Persistent Loop not initialized! Starting scheduler...")
+        self.start_scheduler()
+        for _ in range(50):
+            if self._loop:
+                return
+            await asyncio.sleep(0.1)
+
+        raise RuntimeError("CTF Event Loop could not be initialized.")
+
+    def prepare_flag_submission(self, challenge_id: str, flag: str, agent_id: str = "solver") -> tuple[bool, str]:
+        """Gate duplicate or overly frequent flag submissions for one challenge."""
+        normalized = self._normalize_flag(flag)
+        if not normalized:
+            return False, "Error: Empty flag."
+
+        with self._submission_state_lock:
+            confirmed = self._confirmed_flags.get(challenge_id)
+            if confirmed:
+                return False, f"ALREADY SOLVED — flag already confirmed: {confirmed}"
+
+            submitted = self._submitted_flags.setdefault(challenge_id, set())
+            in_flight = self._in_flight_flags.setdefault(challenge_id, set())
+            if normalized in submitted or normalized in in_flight:
+                return False, "INCORRECT — already tried this exact flag."
+
+            wrong_count = self._submit_count.setdefault(challenge_id, {}).get(agent_id, 0)
+            cooldown_idx = min(wrong_count, len(self.SUBMISSION_COOLDOWNS) - 1)
+            cooldown = self.SUBMISSION_COOLDOWNS[cooldown_idx]
+            if cooldown > 0:
+                last_time = self._last_submit_time.setdefault(challenge_id, {}).get(agent_id, 0.0)
+                elapsed = time.monotonic() - last_time
+                if elapsed < cooldown:
+                    remaining = int(cooldown - elapsed)
+                    return (
+                        False,
+                        f"COOLDOWN — wait {remaining}s before submitting again. "
+                        f"You have {wrong_count} incorrect submissions.",
+                    )
+
+            in_flight.add(normalized)
+            return True, normalized
+
+    def complete_flag_submission(self, challenge_id: str, flag: str, agent_id: str, is_correct: bool):
+        """Record the result of a flag submission attempt."""
+        normalized = self._normalize_flag(flag)
+        if not normalized:
+            return
+
+        with self._submission_state_lock:
+            self._in_flight_flags.setdefault(challenge_id, set()).discard(normalized)
+            self._submitted_flags.setdefault(challenge_id, set()).add(normalized)
+            if is_correct:
+                self._confirmed_flags[challenge_id] = normalized
+                return
+
+            submit_count = self._submit_count.setdefault(challenge_id, {})
+            submit_count[agent_id] = submit_count.get(agent_id, 0) + 1
+            self._last_submit_time.setdefault(challenge_id, {})[agent_id] = time.monotonic()
+
+    def abort_flag_submission(self, challenge_id: str, flag: str):
+        """Release an in-flight submission after a transport or API error."""
+        normalized = self._normalize_flag(flag)
+        if not normalized:
+            return
+
+        with self._submission_state_lock:
+            self._in_flight_flags.setdefault(challenge_id, set()).discard(normalized)
+
+    def get_swarm_findings(self, challenge_id: str, agent_id: str) -> str:
+        """Return unread findings from other swarm agents for one challenge."""
+        from core.core.message_bus import MESSAGE_BUS
+
+        unread = MESSAGE_BUS.get_unread_for(challenge_id, agent_id)
+        if not unread:
+            return "No new findings from other swarm agents."
+
+        parts = [f"[{entry['source_agent']}] {entry['content']}" for entry in unread]
+        return "Findings from other swarm agents:\n" + "\n".join(parts)
+
+    def cleanup_challenge_state(self, challenge_id: str):
+        """Drop per-challenge transient swarm state after completion."""
+        from core.core.message_bus import MESSAGE_BUS
+
+        with self._submission_state_lock:
+            self._submitted_flags.pop(challenge_id, None)
+            self._in_flight_flags.pop(challenge_id, None)
+            self._submit_count.pop(challenge_id, None)
+            self._last_submit_time.pop(challenge_id, None)
+            self._confirmed_flags.pop(challenge_id, None)
+
+        MESSAGE_BUS.cleanup_task(challenge_id)
+
+    @staticmethod
+    def _reset_solver_attempt_state(chall: CTFChallenge):
+        """Start a fresh solver attempt for one challenge."""
+        chall.status = "Solving"
+        chall.last_attempt = time.time()
+        chall.found_flag = None
+        chall.solver_logs = f"[{time.strftime('%H:%M:%S')}] Starting solver attempt.\n"
 
     def get_all_events(self) -> List[Dict[str, Any]]:
         from urllib.parse import urlparse
@@ -52,7 +302,6 @@ class CTFManager:
                     "scheduled_at": e.scheduled_at,
                     "api_endpoint": e.api_endpoint,
                     "domain": domain,
-                    # Real-time Stats for the card
                     "stats": self.get_event_stats(e.id)
                 })
             return result
@@ -60,6 +309,7 @@ class CTFManager:
     def get_event_stats(self, event_id: str) -> Dict[str, Any]:
         """Calculates granular stats for a single event card."""
         with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
             challs = session.query(CTFChallenge).filter_by(event_id=event_id).all()
             
             downloaded = 0
@@ -67,19 +317,34 @@ class CTFManager:
                 if c.files and any(f.get("local_path") for f in c.files):
                     downloaded += 1
             
-            active_solvers = 0
-            for c in challs:
-                if c.id in self._active_tasks:
-                    active_solvers += 1
+            active_solvers = sum(1 for c in challs if c.id in self._active_tasks or c.id in self._launching)
+            runtime = self._event_runtime_snapshot(event_id)
+            autosolve = self._get_event_config(event).get("autosolve", self.DEFAULT_AUTOSOLVE_CONFIG) if event else self.DEFAULT_AUTOSOLVE_CONFIG
 
             return {
                 "downloaded": downloaded,
                 "active": active_solvers,
                 "total": len(challs),
-                "solved": len([c for c in challs if c.status == "Solved"])
+                "solved": len([c for c in challs if c.status == "Solved"]),
+                "autosolve": {
+                    "enabled": autosolve.get("enabled", False),
+                    "running": runtime["running"],
+                    "active_count": active_solvers,
+                    "last_error": runtime["last_error"],
+                },
             }
 
-    def add_event(self, name: str, platform: str, endpoint: str, token: str = None, flag_format: str = None, enabled_agents: List[str] = None, scheduled_at: float = None):
+    def add_event(
+        self,
+        name: str,
+        platform: str,
+        endpoint: str,
+        token: str = None,
+        flag_format: str = None,
+        enabled_agents: List[str] = None,
+        scheduled_at: float = None,
+        event_config: Optional[Dict[str, Any]] = None,
+    ):
         event_id = str(uuid.uuid4())
         with SessionLocal() as session:
             new_event = CTFEvent(
@@ -89,29 +354,40 @@ class CTFManager:
                 api_endpoint=endpoint,
                 api_token=token,
                 flag_format=flag_format,
+                config=self.normalize_event_config(event_config),
                 enabled_agents=enabled_agents or [],
                 scheduled_at=scheduled_at,
                 status="Scheduled" if scheduled_at and scheduled_at > time.time() else "Active"
             )
             session.add(new_event)
             session.commit()
-            
-            # If not scheduled for later, refresh now
-            if not scheduled_at or scheduled_at <= time.time():
-                # This needs to be called from an async context. The UI handler does this.
-                pass
-                
-            return event_id
+        return event_id
 
-    def update_event(self, event_id: str, name: str, endpoint: str, token: str = None, flag_format: str = None, enabled_agents: List[str] = None):
+    def update_event(
+        self,
+        event_id: str,
+        name: str,
+        endpoint: str,
+        token: str = None,
+        flag_format: str = None,
+        enabled_agents: List[str] = None,
+        platform: Optional[str] = None,
+        event_config: Optional[Dict[str, Any]] = None,
+    ):
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
             if event:
                 event.name = name
+                if platform:
+                    event.platform = platform
                 event.api_endpoint = endpoint
                 event.api_token = token
                 event.flag_format = flag_format
                 event.enabled_agents = enabled_agents or []
+                if event_config is not None:
+                    event.config = self.normalize_event_config(event_config)
+                else:
+                    event.config = self.normalize_event_config(event.config)
                 session.commit()
                 return True
             return False
@@ -124,7 +400,6 @@ class CTFManager:
             loop.run_until_complete(self.run_scheduler_loop())
             loop.close()
         
-        import threading
         t = threading.Thread(target=_thread_target, daemon=True, name="ctf-scheduler")
         t.start()
         logger.info("🚀 CTF Scheduler background thread spawned.")
@@ -132,7 +407,8 @@ class CTFManager:
     async def run_scheduler_loop(self):
         """A long-running background coroutine to launch scheduled events."""
         logger.info("✅ CTF Event Scheduler Started.")
-        while True:
+        self._loop = asyncio.get_running_loop() # Capture the persistent loop
+        while self._scheduler_running:
             try:
                 now = time.time()
                 with SessionLocal() as session:
@@ -145,21 +421,24 @@ class CTFManager:
                         logger.info(f"⏰ Launching scheduled event: {event.name}")
                         event.status = "Active"
                         session.commit()
-                        # Trigger refresh
                         asyncio.create_task(self.refresh_event_challenges(event.id))
+                        if self._get_event_config(event).get("autosolve", {}).get("enabled"):
+                            asyncio.create_task(self.launch_event_campaign(event.id))
             except Exception as e:
                 logger.error(f"Scheduler Loop Error: {e}")
             
-            await asyncio.sleep(30) # Check every 30s
+            await asyncio.sleep(30)
 
     async def refresh_event_challenges(self, event_id: str):
         """Fetch challenges from API and sync with DB."""
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event: return
+            if not event:
+                return
             
             client = self._get_client(event)
-            if not client: return
+            if not client:
+                return
             
             remote_challs = await client.get_challenges()
             for rc in remote_challs:
@@ -167,7 +446,6 @@ class CTFManager:
                 existing = session.query(CTFChallenge).filter_by(event_id=event_id, external_id=ext_id).first()
                 
                 if not existing:
-                    # Fetch full details for new challenges
                     details = await client.get_challenge_details(ext_id)
                     new_chall = CTFChallenge(
                         id=str(uuid.uuid4()),
@@ -182,38 +460,92 @@ class CTFManager:
                     )
                     session.add(new_chall)
                 else:
-                    # Sync status if it was solved externally by a teammate
-                    if rc.get("status") == "Solved" and existing.status != "Solved":
+                    existing.name = rc.get("name", existing.name)
+                    existing.category = rc.get("category", existing.category)
+                    existing.points = rc.get("points", existing.points)
+                    # FIX: A task in _active_tasks OR _launching means we just started or
+                    # are actively solving. Never cancel based on a stale "Unsolved" DB status —
+                    # the task may not have had a chance to write "Solving" yet.
+                    task_is_live = existing.id in self._active_tasks or existing.id in self._launching
+
+                    if not task_is_live and rc.get("status") == "Solved" and existing.status != "Solved":
                         existing.status = "Solved"
-                        existing.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Marked as Solved from external API sync.\n"
-                        # Force cancel locally if it was running
-                        if existing.id in self._active_tasks:
-                            asyncio.create_task(self.stop_solver(existing.id))
+                        existing.solver_logs += (
+                            f"\n[{time.strftime('%H:%M:%S')}] Synced solved state from platform.\n"
+                        )
+                    elif task_is_live and existing.status == "Solving":
+                        # Actively solving and platform now shows Solved — let our task finish
+                        # its own submission flow rather than yanking it mid-flight.
+                        logger.info(
+                            f"ℹ️  Challenge '{existing.name}' solved on platform, "
+                            f"but local solver is still BUSY. Letting it finish."
+                        )
+                    elif task_is_live:
+                        # FIX: status is "Unsolved" (or anything non-Solving) but a task exists.
+                        # This is the race window — the task was just created and hasn't written
+                        # "Solving" to the DB yet. DO NOT cancel here; it would kill a healthy solver.
+                        logger.info(
+                            f"ℹ️  Challenge '{existing.name}' has a live task but status is "
+                            f"'{existing.status}' — likely still initialising. Not cancelling."
+                        )
+                    # If no task is live, nothing to cancel — just leave the DB as-is.
 
             session.commit()
 
     async def launch_solver(self, challenge_id: str):
-        """Starts the solver task and tracks it."""
-        if challenge_id in self._active_tasks:
-            return # Already running
+        """Launches a solver task for a specific challenge on the persistent loop."""
+        if challenge_id in self._active_tasks or challenge_id in self._launching:
+            logger.info(f"Solver already active for {challenge_id}")
+            return
+
+        await self._ensure_persistent_loop()
+
+        # Schedule on the PERSISTENT loop to survive HTTP request completion
+        logger.info(f"🚀 Scheduling solver for challenge {challenge_id} on persistent loop (PID {os.getpid()})")
         
-        task = asyncio.create_task(self.solve_challenge(challenge_id))
-        self._active_tasks[challenge_id] = task
-        
-        # Cleanup task on completion
-        def _cleanup(t):
+        self._launching.add(challenge_id)
+        try:
+            # Use call_soon_threadsafe because we are calling from Flask/Waitress thread (likely)
+            self._loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(self._task_wrapper(challenge_id))
+            )
+        except Exception:
+            self._launching.discard(challenge_id)
+            raise
+        return True
+
+    async def _task_wrapper(self, challenge_id: str):
+        """Wrapper to track tasks in the persistent loop."""
+        task = asyncio.current_task()
+        self._active_tasks[challenge_id] = (task, self._loop)
+        self._launching.discard(challenge_id)
+        try:
+            await self.solve_challenge(challenge_id)
+        except asyncio.CancelledError:
+            logger.info(f"Task wrapper: Solver for {challenge_id} was cancelled.")
+            raise
+        except Exception as e:
+            logger.error(f"Task wrapper error for {challenge_id}: {e}")
+        finally:
+            self._launching.discard(challenge_id)
             if challenge_id in self._active_tasks:
-                del self._active_tasks[challenge_id]
-        
-        task.add_done_callback(_cleanup)
+                task_data = self._active_tasks.get(challenge_id)
+                if task_data and task_data[0] == task:
+                    del self._active_tasks[challenge_id]
+                    logger.info(f"Task wrapper: Cleaned up task for {challenge_id}")
+
+    def stop_solver_threadsafe(self, challenge_id: str):
+        """Thread-safe way to cancel a solver task from any event loop or thread."""
+        if challenge_id in self._active_tasks:
+            task, loop = self._active_tasks[challenge_id]
+            loop.call_soon_threadsafe(task.cancel)
 
     async def stop_solver(self, challenge_id: str):
         """Cancels a running solver task."""
         if challenge_id in self._active_tasks:
-            task = self._active_tasks[challenge_id]
+            task, _ = self._active_tasks[challenge_id]
             task.cancel()
             
-            # Update DB status
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 if chall:
@@ -221,10 +553,220 @@ class CTFManager:
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Solver stopped by user.\n"
                     session.commit()
             
-            if challenge_id in self._active_tasks:
-                del self._active_tasks[challenge_id]
+            self._active_tasks.pop(challenge_id, None)
+            self._launching.discard(challenge_id)
             return True
         return False
+
+    async def launch_event_campaign(
+        self,
+        event_id: str,
+        max_concurrent_challenges: Optional[int] = None,
+        refresh_interval_s: Optional[int] = None,
+        retry_failed_after_s: Optional[int] = None,
+    ) -> bool:
+        """Start or resume autosolve orchestration for an event."""
+        await self._ensure_persistent_loop()
+
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                raise ValueError(f"Event '{event_id}' not found.")
+
+            config = self._get_event_config(event)
+            autosolve = dict(config.get("autosolve") or {})
+            if max_concurrent_challenges is not None:
+                autosolve["max_concurrent_challenges"] = max_concurrent_challenges
+            if refresh_interval_s is not None:
+                autosolve["refresh_interval_s"] = refresh_interval_s
+            if retry_failed_after_s is not None:
+                autosolve["retry_failed_after_s"] = retry_failed_after_s
+            autosolve["enabled"] = True
+            config["autosolve"] = self.normalize_autosolve_config(autosolve)
+            event.config = config
+            session.commit()
+
+        snapshot = self._event_runtime_snapshot(event_id)
+        task = snapshot.get("task")
+        if snapshot.get("running") and task and not task.done():
+            return False
+
+        def _schedule():
+            campaign_task = asyncio.create_task(self._event_campaign_loop(event_id))
+            self._upsert_event_runtime(
+                event_id,
+                task=campaign_task,
+                running=True,
+                stopped_at=None,
+                last_error=None,
+            )
+
+        self._upsert_event_runtime(event_id, running=True, stopped_at=None, last_error=None)
+        self._loop.call_soon_threadsafe(_schedule)
+        return True
+
+    async def stop_event_campaign(self, event_id: str) -> bool:
+        """Stop the event autosolve coordinator without killing active challenge tasks."""
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if event:
+                config = self._get_event_config(event)
+                autosolve = dict(config.get("autosolve") or {})
+                autosolve["enabled"] = False
+                config["autosolve"] = self.normalize_autosolve_config(autosolve)
+                event.config = config
+                session.commit()
+
+        snapshot = self._event_runtime_snapshot(event_id)
+        task = snapshot.get("task")
+        if task and not task.done():
+            self._upsert_event_runtime(event_id, running=False, stopped_at=time.time())
+            task.get_loop().call_soon_threadsafe(task.cancel)
+            return True
+
+        self._upsert_event_runtime(event_id, running=False, stopped_at=time.time())
+        return False
+
+    async def _event_campaign_loop(self, event_id: str):
+        """Keep refreshing a live event and fill available solver slots."""
+        logger.info(f"Starting event autosolve campaign for {event_id}")
+        task = asyncio.current_task()
+        self._upsert_event_runtime(event_id, task=task, running=True, stopped_at=None)
+        try:
+            while True:
+                now = time.time()
+                self._upsert_event_runtime(event_id, last_cycle_at=now, last_launches=[])
+
+                with SessionLocal() as session:
+                    event = session.query(CTFEvent).filter_by(id=event_id).first()
+                    if not event:
+                        logger.info(f"Stopping autosolve campaign for deleted event {event_id}")
+                        break
+
+                    config = self._get_event_config(event)
+                    autosolve = config["autosolve"]
+                    if not autosolve.get("enabled"):
+                        logger.info(f"Autosolve disabled for event {event_id}.")
+                        break
+
+                    is_waiting_for_schedule = (
+                        event.status == "Scheduled"
+                        and event.scheduled_at
+                        and event.scheduled_at > now
+                    )
+
+                if not is_waiting_for_schedule:
+                    try:
+                        await self.refresh_event_challenges(event_id)
+                        self._upsert_event_runtime(event_id, last_refresh_at=time.time(), last_error=None)
+                    except Exception as exc:
+                        logger.error(f"Autosolve refresh failed for event {event_id}: {exc}")
+                        self._upsert_event_runtime(event_id, last_error=str(exc))
+
+                    with SessionLocal() as session:
+                        event = session.query(CTFEvent).filter_by(id=event_id).first()
+                        if not event:
+                            break
+
+                        config = self._get_event_config(event)
+                        autosolve = config["autosolve"]
+                        challenges = session.query(CTFChallenge).filter_by(event_id=event_id).all()
+
+                    event_challenge_ids = {chall.id for chall in challenges}
+                    active_ids = {chall_id for chall_id in self._active_tasks if chall_id in event_challenge_ids}
+                    launching_ids = {chall_id for chall_id in self._launching if chall_id in event_challenge_ids}
+                    available_slots = max(
+                        0,
+                        autosolve["max_concurrent_challenges"] - len(active_ids | launching_ids),
+                    )
+                    candidates = self._select_event_candidates(
+                        challenges,
+                        active_ids,
+                        launching_ids,
+                        autosolve["retry_failed_after_s"],
+                        available_slots,
+                        now=time.time(),
+                    )
+
+                    launched_ids: List[str] = []
+                    for chall in candidates:
+                        try:
+                            started = await self.launch_solver(chall.id)
+                            if started:
+                                launched_ids.append(chall.id)
+                        except Exception as exc:
+                            logger.error(f"Failed to launch solver for {chall.id}: {exc}")
+                            self._upsert_event_runtime(event_id, last_error=str(exc))
+
+                    self._upsert_event_runtime(event_id, last_launches=launched_ids)
+
+                await asyncio.sleep(autosolve["refresh_interval_s"])
+        except asyncio.CancelledError:
+            logger.info(f"Event autosolve campaign cancelled for {event_id}")
+            raise
+        finally:
+            snapshot = self._event_runtime_snapshot(event_id)
+            current_task = snapshot.get("task")
+            if current_task is task or current_task is None:
+                self._upsert_event_runtime(
+                    event_id,
+                    running=False,
+                    task=None,
+                    stopped_at=time.time(),
+                )
+
+    def get_event_runtime_status(self, event_id: str) -> Dict[str, Any]:
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                return {"event_id": event_id, "exists": False}
+
+            config = self._get_event_config(event)
+            challenges = session.query(CTFChallenge).filter_by(event_id=event_id).all()
+
+        event_challenge_ids = {chall.id for chall in challenges}
+        active_challenges = [
+            {
+                "id": chall.id,
+                "name": chall.name,
+                "status": chall.status,
+                "points": chall.points,
+            }
+            for chall in challenges
+            if chall.id in self._active_tasks or chall.id in self._launching
+        ]
+        snapshot = self._event_runtime_snapshot(event_id)
+        eligible = self._select_event_candidates(
+            challenges,
+            {chall_id for chall_id in self._active_tasks if chall_id in event_challenge_ids},
+            {chall_id for chall_id in self._launching if chall_id in event_challenge_ids},
+            config["autosolve"]["retry_failed_after_s"],
+            len(challenges),
+            now=time.time(),
+        )
+
+        return {
+            "event_id": event_id,
+            "exists": True,
+            "event_status": event.status,
+            "autosolve": config["autosolve"],
+            "running": snapshot["running"],
+            "last_cycle_at": snapshot["last_cycle_at"],
+            "last_refresh_at": snapshot["last_refresh_at"],
+            "last_error": snapshot["last_error"],
+            "last_launches": snapshot["last_launches"],
+            "stopped_at": snapshot["stopped_at"],
+            "active_count": len(active_challenges),
+            "eligible_count": len(eligible),
+            "challenge_counts": {
+                "total": len(challenges),
+                "solved": len([chall for chall in challenges if chall.status == "Solved"]),
+                "failed": len([chall for chall in challenges if chall.status == "Failed"]),
+                "solving": len([chall for chall in challenges if chall.status == "Solving"]),
+                "unsolved": len([chall for chall in challenges if chall.status == "Unsolved"]),
+            },
+            "active_challenges": active_challenges,
+        }
 
     def get_global_stats(self) -> Dict[str, Any]:
         """Calculate detailed statistics across all competitions."""
@@ -235,7 +777,6 @@ class CTFManager:
             total_points = sum([c.points for c in challenges])
             earned_points = sum([c.points for c in challenges if c.status == "Solved"])
             
-            # Category breakdown
             cat_stats = {}
             for c in challenges:
                 cat = c.category or "Unknown"
@@ -245,7 +786,6 @@ class CTFManager:
                 if c.status == "Solved":
                     cat_stats[cat]["solved"] += 1
             
-            # Sort categories by solved count
             top_cats = sorted(cat_stats.items(), key=lambda x: x[1]["solved"], reverse=True)[:5]
 
             return {
@@ -286,15 +826,14 @@ class CTFManager:
     def get_template_for_category(self, category: str) -> str:
         """Fetch the specific template for a category or fallback to default."""
         with SessionLocal() as session:
-            # 1. Try exact match
             temp = session.query(CTFPromptTemplate).filter_by(category=category.lower()).first()
-            if temp: return temp.template
+            if temp:
+                return temp.template
             
-            # 2. Try 'default'
             default = session.query(CTFPromptTemplate).filter_by(category="default").first()
-            if default: return default.template
+            if default:
+                return default.template
             
-            # 3. Hardcoded system default
             return (
                 "CTF CHALLENGE SOLVER MODE\n"
                 "Challenge: {challenge_name}\n"
@@ -309,7 +848,6 @@ class CTFManager:
     def _build_prompt(self, chall: CTFChallenge, event: CTFEvent, workspace_path: str, sandbox_id: str = None) -> str:
         template = self.get_template_for_category(chall.category or "default")
         
-        # Replace variables
         prompt = template.replace("{challenge_name}", chall.name)
         prompt = prompt.replace("{category}", chall.category or "Unknown")
         prompt = prompt.replace("{description}", chall.description or "No description provided.")
@@ -320,21 +858,160 @@ class CTFManager:
         
         prompt += "\n\nCRITICAL INSTRUCTIONS:\n"
         prompt += "1. DO NOT GUESS. Keep using tools until you have the flag.\n"
-        prompt += f"2. You MUST verify candidates using the `verify_flag` MCP tool with challenge_id '{chall.id}' before answering.\n"
+        prompt += (
+            f"2. First confirm the emmu MCP connection by calling one of these tools immediately: "
+            f"`get_ctf_challenge_logs(challenge_id='{chall.id}')`, "
+            f"`get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')`, "
+            "`search_skills_knowledge(query='...')`.\n"
+        )
+        prompt += (
+            f"3. You MUST verify candidates using the `verify_flag` MCP tool with challenge_id '{chall.id}' "
+            "and your current swarm agent_id before answering.\n"
+        )
+        prompt += (
+            f"4. Regularly check `get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')` "
+            "to avoid repeating work other agents already did.\n"
+        )
+        prompt += (
+            f"5. When you find a useful lead, immediately call "
+            f"`broadcast_finding(task_id='{chall.id}', agent_id='<your swarm id>', finding='...')`.\n"
+        )
+        prompt += (
+            "6. EMMU MCP tools you should actively use: `verify_flag`, `get_swarm_findings`, "
+            "`broadcast_finding`, `get_ctf_challenge_logs`, and `search_skills_knowledge`.\n"
+        )
         if sandbox_id:
-            prompt += f"2. A dedicated Docker sandbox is running for this challenge. YOU MUST execute all shell commands inside the sandbox by using ONLY the `execute_sandbox_cmd` tool.\n"
-            prompt += f"   NEVER use your native `run_command` or bash tools for challenge interaction.\n"
-            prompt += f"   When calling `execute_sandbox_cmd`, provide the task_id '{chall.id}'.\n"
-            prompt += f"3. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
+            prompt += (
+                "7. A dedicated Docker sandbox is running for this challenge. "
+                "Use your bridge's available shell/tooling to work against the sandboxed challenge environment.\n"
+            )
+            prompt += (
+                "   If your bridge exposes native shell tools, you may use them. "
+                "If an emmu sandbox wrapper tool is available, prefer it.\n"
+            )
+            prompt += (
+                "   Keep all challenge interaction scoped to the mounted challenge files or the dedicated Docker sandbox.\n"
+            )
+            prompt += f"8. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
         
         try:
             files = os.listdir(workspace_path)
             if any(f.endswith(ext) for f in files for ext in ['.jpg', '.png', '.jpeg']):
                 prompt += "\nHINT: Images detected. Ensure you check strings, exiftool, steghide, and zsteg.\n"
-        except:
+        except Exception:
             pass
             
         return prompt
+
+    @classmethod
+    def _get_swarm_rounds(cls) -> int:
+        try:
+            configured = int(os.getenv("EMMU_CTF_SWARM_ROUNDS", str(cls.DEFAULT_SWARM_ROUNDS)))
+        except (TypeError, ValueError):
+            configured = cls.DEFAULT_SWARM_ROUNDS
+        return max(1, min(5, configured))
+
+    @staticmethod
+    def _build_swarm_round_prompt(base_prompt: str, agent_id: str, round_index: int) -> str:
+        if round_index == 1:
+            return base_prompt + f"\n\n[Swarm ID: {agent_id}]. Priority: Explore a unique path."
+
+        return (
+            "Continue from your previous work on this same challenge.\n"
+            "Do not stop at planning, status updates, or high-level intent.\n"
+            "Use tools, inspect files, test hypotheses, and keep progressing until you either:\n"
+            "1. verify a flag and return exactly `FLAG: <flag_value>`, or\n"
+            "2. report a concrete blocker with evidence and the next technical step.\n"
+            "Check shared findings again before duplicating work.\n"
+            "Do not claim MCP tools are unavailable unless you attempted a tool call and include the exact tool error."
+        )
+
+    @staticmethod
+    def _sanitize_flag_candidate(flag: str) -> str:
+        candidate = (flag or "").strip()
+        candidate = candidate.strip("`")
+        candidate = candidate.strip()
+        candidate = candidate.strip("`")
+        candidate = candidate.strip("\"'")
+        candidate = re.sub(r"^[`'\"]+|[`'\"]+$", "", candidate).strip()
+        return candidate
+
+    @classmethod
+    def _extract_flag_from_response(cls, response: str, flag_format: Optional[str]) -> Optional[str]:
+        if not response:
+            return None
+
+        for raw_line in response.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("FLAG:"):
+                continue
+
+            candidate = cls._sanitize_flag_candidate(line.split("FLAG:", 1)[1])
+            if not candidate:
+                continue
+            lowered = candidate.lower()
+            if "..." in candidate or "<flag" in lowered or "flag_value" in lowered:
+                continue
+            if "{" not in candidate or "}" not in candidate:
+                continue
+            if flag_format:
+                try:
+                    if not re.fullmatch(flag_format, candidate):
+                        continue
+                except re.error:
+                    pass
+            return candidate
+
+        return None
+
+    @staticmethod
+    def _is_already_solved_status(status: str) -> bool:
+        return (status or "").startswith("ALREADY SOLVED")
+
+    async def _run_swarm_campaign(self, challenge_id: str, prompt: str) -> tuple[Optional[str], Optional[str]]:
+        found_flag = None
+        successful_agent = None
+        swarm_rounds = self._get_swarm_rounds()
+
+        for round_index in range(1, swarm_rounds + 1):
+            if round_index > 1:
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    if chall:
+                        chall.solver_logs += (
+                            f"\n[{time.strftime('%H:%M:%S')}] Continuation round {round_index}/{swarm_rounds}\n"
+                        )
+                        session.commit()
+
+            swarm_tasks = {
+                f"agent_{i}": self._build_swarm_round_prompt(prompt, f"agent_{i}", round_index)
+                for i in range(1, 4)
+            }
+            results = await BRIDGE_MANAGER.run_swarm(swarm_tasks)
+
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if not chall:
+                    return found_flag, successful_agent
+
+                for agent_id, response in results.items():
+                    response = (response or "").strip()
+                    if not response:
+                        response = "[ERROR] Bridge returned an empty response."
+
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
+
+                    candidate_flag = self._extract_flag_from_response(response, chall.event.flag_format if chall.event else None)
+                    if candidate_flag and not found_flag:
+                        found_flag = candidate_flag
+                        successful_agent = agent_id
+
+                session.commit()
+
+            if found_flag:
+                break
+
+        return found_flag, successful_agent
 
     async def solve_challenge(self, challenge_id: str):
         """Launch the EMMU AI solver on a challenge."""
@@ -342,18 +1019,21 @@ class CTFManager:
         try:
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                if not chall: return
+                if not chall:
+                    return
                 
                 event = chall.event
-                chall.status = "Solving"
-                chall.last_attempt = time.time()
+
+                # FIX: Write "Solving" status to DB immediately, before any awaits.
+                # This ensures refresh_event_challenges sees the correct status even if
+                # it runs concurrently right after the task is created.
+                self._reset_solver_attempt_state(chall)
                 session.commit()
-                
-                # Copy values we need out of the session before closing it
+
                 event_name = event.name
                 chall_name = chall.name
                 chall_id = chall.id
-                
+
             # 1. Download files to workspace
             local_dir = os.path.join(self.workspace_root, event_name.replace(" ", "_"), chall_name.replace(" ", "_"))
             os.makedirs(local_dir, exist_ok=True)
@@ -363,22 +1043,42 @@ class CTFManager:
                 await self._download_challenge_files(chall, local_dir)
                 session.commit()
             
-            # Setup Docker Sandbox
+            # 2. Setup Docker Sandbox
+            # FIX: Shield the docker rm + docker run calls so that an external CancelledError
+            # arriving during sandbox startup doesn't leave a zombie container — the subprocess
+            # still completes, then CancelledError is re-raised and caught by the finally block.
             sandbox_id = f"ctf-sandbox-{chall_id[:8]}"
             logger.info(f"Starting Docker sandbox: {sandbox_id}")
-            subprocess.run(["docker", "rm", "-f", sandbox_id], capture_output=True)
-            wsl_dir = local_dir.replace("\\", "/") # Formatting path safely
-            subprocess.run(["docker", "run", "-d", "--rm", "--name", sandbox_id, "-v", f"{wsl_dir}:/challenge/distfiles", "kalilinux/kali-rolling", "sleep", "infinity"], check=False)
+
+            await asyncio.shield(
+                asyncio.to_thread(
+                    subprocess.run,
+                    ["docker", "rm", "-f", sandbox_id],
+                    capture_output=True
+                )
+            )
+            wsl_dir = local_dir.replace("\\", "/")
+            await asyncio.shield(
+                asyncio.to_thread(
+                    subprocess.run,
+                    [
+                        "docker", "run", "-d", "--rm", "--name", sandbox_id,
+                        "-v", f"{wsl_dir}:/challenge/distfiles",
+                        "kalilinux/kali-rolling", "sleep", "infinity"
+                    ],
+                    check=False
+                )
+            )
             
-            # 2. Prepare Solver Prompt
+            # 3. Prepare Solver Prompt
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 prompt = self._build_prompt(chall, chall.event, local_dir, sandbox_id)
                 session.commit()
 
-            # 3. Run through Master Bridge
-            bridge = BRIDGE_MANAGER.master_bridge
-            if not bridge:
+            # 4. Run through enabled bridges
+            bridges = BRIDGE_MANAGER.get_preferred_bridges()
+            if not bridges:
                 with SessionLocal() as session:
                     chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                     chall.status = "Failed"
@@ -388,16 +1088,105 @@ class CTFManager:
 
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Started solver swarm (size 3)\n"
+                bridge_ids = ", ".join(bridge.bridge_id for bridge in bridges)
+                chall.solver_logs += (
+                    f"\n[{time.strftime('%H:%M:%S')}] Started solver swarm (size 3) "
+                    f"using bridges: {bridge_ids}\n"
+                )
                 session.commit()
+
+            max_attempts = max(1, int(os.getenv("EMMU_VERIFY_FLAG_ATTEMPTS", "3")))
+            verify_attempt = 0
+            verified_success = False
+            client = self._get_client(chall.event)
+            candidate_agent = None
+
+            while verify_attempt < max_attempts:
+                found_flag, successful_agent = await self._run_swarm_campaign(challenge_id, prompt)
+                if not found_flag:
+                    break
+                candidate_agent = successful_agent
+
+                if not client:
+                    break
+
+                allowed, status = self.prepare_flag_submission(challenge_id, found_flag, successful_agent or "solver")
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    if not chall:
+                        return
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Attempt {verify_attempt + 1}: {status}\n"
+                    session.commit()
+
+                if not allowed:
+                    if self._is_already_solved_status(status):
+                        with SessionLocal() as session:
+                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                            if chall:
+                                chall.status = "Solved"
+                                chall.found_flag = chall.found_flag or found_flag
+                                chall.solver_logs += (
+                                    f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
+                                )
+                                session.commit()
+                        verified_success = True
+                        break
+                    verify_attempt += 1
+                    continue
+
+                try:
+                    is_correct = await client.submit_flag(chall.external_id, found_flag)
+                except Exception as exc:
+                    self.abort_flag_submission(challenge_id, found_flag)
+                    with SessionLocal() as session:
+                        chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                        if chall:
+                            chall.status = "Failed"
+                            chall.solver_logs += f"\n[AUTO-VERIFY] Error submitting flag: {exc}\n"
+                            session.commit()
+                    break
+                else:
+                    self.complete_flag_submission(challenge_id, found_flag, successful_agent or "solver", is_correct)
+                    with SessionLocal() as session:
+                        chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                        if not chall:
+                            return
+                        chall.found_flag = chall.found_flag or found_flag
+                        if is_correct:
+                            chall.status = "Solved"
+                            chall.solver_logs += "âœ… FLAG CORRECT! Challenge solved."
+                            session.commit()
+                            verified_success = True
+                            break
+                        chall.status = "Solving"
+                        chall.solver_logs += "âŒ Flag submission rejected, continuing search.\n"
+                        session.commit()
+
+                verify_attempt += 1
+
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if not chall:
+                    return
+                if verified_success:
+                    return
+                if chall.status == "Solved" and chall.found_flag:
+                    chall.solver_logs += (
+                        f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
+                    )
+                else:
+                    chall.status = "Failed"
+                    chall.solver_logs += "\n[INFO] No flag found in any swarm response.\n"
+                session.commit()
+            return
             
-            # Swarm Parallel Execution
+            # 5. Swarm Parallel Execution
             swarm_tasks = {
                 f"agent_{i}": prompt + f"\n\n[Swarm ID: agent_{i}]. Priority: Explore a unique path." for i in range(1, 4)
             }
-            results = await bridge.run_swarm(swarm_tasks)
+            results = await BRIDGE_MANAGER.run_swarm(swarm_tasks)
             
-            # 4. Process Response
+            # 6. Process Response
             found_flag = None
             successful_agent = None
             
@@ -405,9 +1194,12 @@ class CTFManager:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 
                 for agent_id, response in results.items():
+                    response = (response or "").strip()
+                    if not response:
+                        response = "[ERROR] Bridge returned an empty response."
+
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
                     
-                    import re
                     flag_match = re.search(r"FLAG:\s*([^\s\n]+)", response)
                     if flag_match and not found_flag:
                         found_flag = flag_match.group(1).strip()
@@ -417,16 +1209,27 @@ class CTFManager:
                     chall.found_flag = found_flag
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Potential flag found by {successful_agent}: {found_flag}\n"
                     
-                    # Try auto-submit
                     client = self._get_client(chall.event)
                     if client:
-                        is_correct = await client.submit_flag(chall.external_id, found_flag)
-                        if is_correct:
-                            chall.status = "Solved"
-                            chall.solver_logs += "✅ FLAG CORRECT! Challenge solved."
-                        else:
+                        allowed, status = self.prepare_flag_submission(challenge_id, found_flag, successful_agent or "solver")
+                        if not allowed:
                             chall.status = "Failed"
-                            chall.solver_logs += "❌ Flag submission rejected."
+                            chall.solver_logs += f"\n[AUTO-VERIFY] {status}"
+                        else:
+                            try:
+                                is_correct = await client.submit_flag(chall.external_id, found_flag)
+                            except Exception as exc:
+                                self.abort_flag_submission(challenge_id, found_flag)
+                                chall.status = "Failed"
+                                chall.solver_logs += f"\n[AUTO-VERIFY] Error submitting flag: {exc}"
+                            else:
+                                self.complete_flag_submission(challenge_id, found_flag, successful_agent or "solver", is_correct)
+                                if is_correct:
+                                    chall.status = "Solved"
+                                    chall.solver_logs += "✅ FLAG CORRECT! Challenge solved."
+                                else:
+                                    chall.status = "Failed"
+                                    chall.solver_logs += "❌ Flag submission rejected."
                 else:
                     chall.status = "Failed"
                     chall.solver_logs += "\n[INFO] No flag found in any swarm response."
@@ -443,12 +1246,16 @@ class CTFManager:
                     session.commit()
             raise
         finally:
+            self.cleanup_challenge_state(challenge_id)
             if sandbox_id:
                 logger.info(f"Force terminating Docker sandbox: {sandbox_id}")
-                subprocess.run(["docker", "rm", "-f", sandbox_id], capture_output=True)
+                threading.Thread(
+                    target=lambda: subprocess.run(["docker", "rm", "-f", sandbox_id], capture_output=True),
+                    daemon=True
+                ).start()
 
     async def _download_challenge_files(self, chall: CTFChallenge, local_dir: str):
-        """Download files using curl.exe for reliability."""
+        """Download files using curl for reliability."""
         updated_files = []
         for f in chall.files:
             name = f.get("name")
@@ -457,8 +1264,11 @@ class CTFManager:
             
             logger.info(f"Downloading {name} from {url} to {local_path}")
             try:
-                # Use curl.exe -k (insecure) for self-signed CTF certs
-                subprocess.run(["curl", "-k", "-L", "-o", local_path, url], check=True)
+                await asyncio.to_thread(
+                    subprocess.run,
+                    ["curl", "-k", "-L", "-o", local_path, url],
+                    check=True
+                )
                 updated_files.append({"name": name, "url": url, "local_path": local_path})
             except Exception as e:
                 logger.error(f"Failed to download {name}: {e}")
@@ -470,15 +1280,13 @@ class CTFManager:
         """Delete an event, its challenges, and all associated files/folders."""
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event: return
+            if not event:
+                return
             
-            # 1. Path cleanup
             event_dir = os.path.join(self.workspace_root, event.name.replace(" ", "_"))
             if os.path.exists(event_dir):
-                import shutil
                 shutil.rmtree(event_dir, ignore_errors=True)
             
-            # 2. Database cleanup (Cascade delete should handle challenges)
             session.delete(event)
             session.commit()
             logger.info(f"Event {event_id} and all data deleted.")
@@ -486,18 +1294,23 @@ class CTFManager:
     async def get_event_leaderboard(self, event_id: str) -> List[Dict[str, Any]]:
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event: return []
+            if not event:
+                return []
             client = self._get_client(event)
-            if not client: return []
+            if not client:
+                return []
             return await client.get_leaderboard()
 
     async def get_event_notifications(self, event_id: str) -> List[Dict[str, Any]]:
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event: return []
+            if not event:
+                return []
             client = self._get_client(event)
-            if not client: return []
+            if not client:
+                return []
             return await client.get_notifications()
+
 
 # Global instance
 CTF_MANAGER = CTFManager()
