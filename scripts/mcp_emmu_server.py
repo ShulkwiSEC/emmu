@@ -18,6 +18,9 @@ if project_root not in sys.path:
 
 from core.core.config import Config
 from mcp.server.fastmcp import FastMCP
+from mcp.server.lowlevel.server import NotificationOptions
+from mcp.server.stdio import stdio_server
+import anyio
 
 # Setup logging to file using absolute path from Config
 log_dir = Config.LOGS_DIR
@@ -117,11 +120,24 @@ def register_tools():
 
 # Run registration on module load
 register_tools()
+
+
+async def _run_stdio_with_capabilities():
+    async with stdio_server() as (read_stream, write_stream):
+        init_options = mcp._mcp_server.create_initialization_options(
+            notification_options=NotificationOptions(
+                prompts_changed=True,
+                resources_changed=True,
+                tools_changed=True,
+            )
+        )
+        await mcp._mcp_server.run(read_stream, write_stream, init_options)
+
+
 if __name__ == "__main__":
     logger.info("Starting EMMU MCP server on STDIO transport...")
     try:
-        # FastMCP's run() method defaults to stdio and wraps exactly what is needed
-        mcp.run()
+        anyio.run(_run_stdio_with_capabilities)
     except Exception as e:
         logger.error(f"Error starting MCP server: {e}")
         print(f"Error starting MCP server: {e}", file=sys.stderr)

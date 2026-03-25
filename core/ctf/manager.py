@@ -12,6 +12,7 @@ from typing import List, Dict, Any, Optional, Tuple, Set
 from core.core.database import SessionLocal, CTFEvent, CTFChallenge, CTFPromptTemplate
 from core.core.config import Config
 from core.core.bridges.manager import BRIDGE_MANAGER
+from core.core.notifications import NOTIFICATION_MANAGER
 from core.ctf.api_clients.ctfd import CTFdClient
 from core.ctf.api_clients.rctf import RCTFClient
 
@@ -29,6 +30,8 @@ class CTFManager:
         self._active_tasks: dict[str, tuple[asyncio.Task, asyncio.AbstractEventLoop]] = {}
         self._launching: set[str] = set()
         self._stop_requested: set[str] = set()
+        self._single_bridge_cursor = 0
+        self._single_bridge_lock = threading.Lock()
         self._event_campaigns: dict[str, dict[str, Any]] = {}
         self._event_campaign_lock = threading.Lock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -49,6 +52,8 @@ class CTFManager:
         "retry_failed_after_s": 900,
     }
     DEFAULT_SWARM_ROUNDS = 3
+    DEFAULT_SOLVER_WORKFLOW = "collaborative_swarm"
+    VALID_SOLVER_WORKFLOWS = {"collaborative_swarm", "single_bridge"}
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -66,6 +71,11 @@ class CTFManager:
     @staticmethod
     def _normalize_flag(flag: str) -> str:
         return (flag or "").strip()
+
+    @classmethod
+    def normalize_solver_workflow(cls, workflow: Optional[str] = None) -> str:
+        candidate = (workflow or cls.DEFAULT_SOLVER_WORKFLOW).strip().lower()
+        return candidate if candidate in cls.VALID_SOLVER_WORKFLOWS else cls.DEFAULT_SOLVER_WORKFLOW
 
     @classmethod
     def normalize_autosolve_config(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -105,6 +115,13 @@ class CTFManager:
     def normalize_event_config(cls, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         normalized = dict(config or {})
         normalized["autosolve"] = cls.normalize_autosolve_config(normalized.get("autosolve"))
+        normalized["solver_workflow"] = cls.normalize_solver_workflow(normalized.get("solver_workflow"))
+        normalized["discord_channel_id"] = str(normalized.get("discord_channel_id") or "").strip()
+        normalized["discord_threads"] = (
+            dict(normalized.get("discord_threads"))
+            if isinstance(normalized.get("discord_threads"), dict)
+            else {}
+        )
         return normalized
 
     def _get_event_config(self, event: CTFEvent) -> Dict[str, Any]:
@@ -280,6 +297,99 @@ class CTFManager:
 
         MESSAGE_BUS.cleanup_task(challenge_id)
 
+    async def _send_discord_event_message(self, event_id: str, message: str) -> bool:
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                return False
+            config = self._get_event_config(event)
+            channel_id = config.get("discord_channel_id")
+        if not channel_id:
+            return False
+        payload = await NOTIFICATION_MANAGER.send_discord_channel_message(channel_id, message)
+        return bool(payload)
+
+    async def _ensure_discord_challenge_thread(
+        self,
+        event_id: str,
+        challenge_id: str,
+        event_name: str,
+        challenge_name: str,
+    ) -> Optional[str]:
+        if not NOTIFICATION_MANAGER.discord_enabled:
+            return None
+
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                return None
+            config = self._get_event_config(event)
+            channel_id = config.get("discord_channel_id")
+            threads = dict(config.get("discord_threads") or {})
+            existing_thread = threads.get(challenge_id)
+            if existing_thread:
+                return existing_thread
+
+        if not channel_id:
+            return None
+
+        root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(
+            channel_id,
+            f"CTF challenge opened: {event_name} / {challenge_name}",
+        )
+        if not root_message:
+            return None
+
+        thread = await NOTIFICATION_MANAGER.create_discord_thread(
+            channel_id,
+            root_message.get("id"),
+            f"{event_name} / {challenge_name}",
+        )
+        if not thread:
+            return None
+
+        thread_id = thread.get("id")
+        if not thread_id:
+            return None
+
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                return thread_id
+            config = self._get_event_config(event)
+            threads = dict(config.get("discord_threads") or {})
+            threads[challenge_id] = thread_id
+            config["discord_threads"] = threads
+            event.config = config
+            session.commit()
+
+        return thread_id
+
+    async def _send_discord_challenge_message(self, challenge_id: str, message: str) -> bool:
+        if not NOTIFICATION_MANAGER.discord_enabled:
+            return False
+
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return False
+            event = chall.event
+            if not event:
+                return False
+            event_name = event.name
+            challenge_name = chall.name
+            event_id = event.id
+
+        thread_id = await self._ensure_discord_challenge_thread(
+            event_id,
+            challenge_id,
+            event_name,
+            challenge_name,
+        )
+        if not thread_id:
+            return False
+        return await NOTIFICATION_MANAGER.send_discord_thread_message(thread_id, message)
+
     @staticmethod
     def _reset_solver_attempt_state(chall: CTFChallenge):
         """Start a fresh solver attempt for one challenge."""
@@ -451,6 +561,7 @@ class CTFManager:
 
     async def refresh_event_challenges(self, event_id: str):
         """Fetch challenges from API and sync with DB."""
+        new_challenge_names: List[str] = []
         with SessionLocal() as session:
             event = session.query(CTFEvent).filter_by(id=event_id).first()
             if not event:
@@ -479,6 +590,7 @@ class CTFManager:
                         status="Solved" if rc.get("status") == "Solved" else "Unsolved"
                     )
                     session.add(new_chall)
+                    new_challenge_names.append(new_chall.name)
                 else:
                     existing.name = rc.get("name", existing.name)
                     existing.category = rc.get("category", existing.category)
@@ -511,6 +623,14 @@ class CTFManager:
                     # If no task is live, nothing to cancel — just leave the DB as-is.
 
             session.commit()
+
+        if new_challenge_names:
+            joined = ", ".join(new_challenge_names[:10])
+            suffix = "" if len(new_challenge_names) <= 10 else f" and {len(new_challenge_names) - 10} more"
+            await self._send_discord_event_message(
+                event_id,
+                f"New CTF challenges discovered: {joined}{suffix}",
+            )
 
     async def launch_solver(self, challenge_id: str):
         """Launches a solver task for a specific challenge on the persistent loop."""
@@ -609,6 +729,7 @@ class CTFManager:
         max_concurrent_challenges: Optional[int] = None,
         refresh_interval_s: Optional[int] = None,
         retry_failed_after_s: Optional[int] = None,
+        solver_workflow: Optional[str] = None,
     ) -> bool:
         """Start or resume autosolve orchestration for an event."""
         await self._ensure_persistent_loop()
@@ -628,6 +749,8 @@ class CTFManager:
                 autosolve["retry_failed_after_s"] = retry_failed_after_s
             autosolve["enabled"] = True
             config["autosolve"] = self.normalize_autosolve_config(autosolve)
+            if solver_workflow is not None:
+                config["solver_workflow"] = self.normalize_solver_workflow(solver_workflow)
             event.config = config
             session.commit()
 
@@ -948,6 +1071,47 @@ class CTFManager:
             
         return prompt
 
+    @staticmethod
+    def _swarm_role_hint(agent_id: str) -> str:
+        role_map = {
+            "agent_1": "Primary role: inspect files, metadata, encodings, and static artifacts first.",
+            "agent_2": "Primary role: try alternate transforms, crypto/decode paths, and logic pivots.",
+            "agent_3": "Primary role: focus on runtime interaction, service probing, or exploit execution paths.",
+        }
+        return role_map.get(agent_id, "Primary role: pursue a unique technical path and avoid duplication.")
+
+    @staticmethod
+    def _filter_bridges_by_event_selection(bridges: List[Any], enabled_agents: Optional[List[str]] = None) -> List[Any]:
+        selected_ids = {
+            str(agent_id).strip()
+            for agent_id in (enabled_agents or [])
+            if str(agent_id).strip()
+        }
+        if not selected_ids:
+            return bridges
+
+        selected_bridge_ids = {
+            agent_id for agent_id in selected_ids if BRIDGE_MANAGER.get_bridge(agent_id) is not None
+        }
+        if not selected_bridge_ids:
+            return []
+
+        return [bridge for bridge in bridges if bridge.bridge_id in selected_bridge_ids]
+
+    def _select_solver_bridges(self, event_config: Dict[str, Any], enabled_agents: Optional[List[str]] = None):
+        bridges = self._filter_bridges_by_event_selection(
+            BRIDGE_MANAGER.get_preferred_bridges(),
+            enabled_agents,
+        )
+        workflow = self.normalize_solver_workflow(event_config.get("solver_workflow"))
+        if workflow != "single_bridge" or len(bridges) <= 1:
+            return workflow, bridges
+
+        with self._single_bridge_lock:
+            bridge = bridges[self._single_bridge_cursor % len(bridges)]
+            self._single_bridge_cursor += 1
+        return workflow, [bridge]
+
     @classmethod
     def _get_swarm_rounds(cls) -> int:
         try:
@@ -957,9 +1121,14 @@ class CTFManager:
         return max(1, min(5, configured))
 
     @staticmethod
-    def _build_swarm_round_prompt(base_prompt: str, agent_id: str, round_index: int) -> str:
+    def _build_swarm_round_prompt(base_prompt: str, agent_id: str, round_index: int, workflow: str = DEFAULT_SOLVER_WORKFLOW) -> str:
         if round_index == 1:
-            return base_prompt + f"\n\n[Swarm ID: {agent_id}]. Priority: Explore a unique path."
+            prompt = base_prompt + f"\n\n[Swarm ID: {agent_id}]."
+            if workflow == "collaborative_swarm":
+                prompt += f" {CTFManager._swarm_role_hint(agent_id)}"
+            else:
+                prompt += " You are the sole active bridge for this challenge right now. Work end-to-end."
+            return prompt
 
         return (
             "Continue from your previous work on this same challenge.\n"
@@ -1013,7 +1182,13 @@ class CTFManager:
     def _is_already_solved_status(status: str) -> bool:
         return (status or "").startswith("ALREADY SOLVED")
 
-    async def _run_swarm_campaign(self, challenge_id: str, prompt: str) -> tuple[Optional[str], Optional[str]]:
+    async def _run_swarm_campaign(
+        self,
+        challenge_id: str,
+        prompt: str,
+        bridges: List[Any],
+        workflow: str,
+    ) -> tuple[Optional[str], Optional[str]]:
         found_flag = None
         successful_agent = None
         swarm_rounds = self._get_swarm_rounds()
@@ -1029,10 +1204,11 @@ class CTFManager:
                         session.commit()
 
             swarm_tasks = {
-                f"agent_{i}": self._build_swarm_round_prompt(prompt, f"agent_{i}", round_index)
-                for i in range(1, 4)
+                f"agent_{i}": self._build_swarm_round_prompt(prompt, f"agent_{i}", round_index, workflow)
+                for i in range(1, len(bridges) + 1)
             }
-            results = await BRIDGE_MANAGER.run_swarm(swarm_tasks)
+            results = await BRIDGE_MANAGER.run_swarm_with_bridges(swarm_tasks, bridges)
+            discord_messages: List[str] = []
 
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -1045,6 +1221,9 @@ class CTFManager:
                         response = "[ERROR] Bridge returned an empty response."
 
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
+                    discord_messages.append(
+                        f"[{time.strftime('%H:%M:%S')}] {agent_id} Response\n{response}"
+                    )
 
                     candidate_flag = self._extract_flag_from_response(response, chall.event.flag_format if chall.event else None)
                     if candidate_flag and not found_flag:
@@ -1052,6 +1231,9 @@ class CTFManager:
                         successful_agent = agent_id
 
                 session.commit()
+
+            for message in discord_messages:
+                await self._send_discord_challenge_message(challenge_id, message)
 
             if found_flag:
                 break
@@ -1068,6 +1250,7 @@ class CTFManager:
                     return
                 
                 event = chall.event
+                event_config = self._get_event_config(event)
 
                 # FIX: Write "Solving" status to DB immediately, before any awaits.
                 # This ensures refresh_event_challenges sees the correct status even if
@@ -1078,6 +1261,11 @@ class CTFManager:
                 event_name = event.name
                 chall_name = chall.name
                 chall_id = chall.id
+
+            await self._send_discord_challenge_message(
+                challenge_id,
+                f"[{time.strftime('%H:%M:%S')}] Starting solver attempt for {event_name} / {chall_name}",
+            )
 
             # 1. Download files to workspace
             local_dir = os.path.join(self.workspace_root, event_name.replace(" ", "_"), chall_name.replace(" ", "_"))
@@ -1119,10 +1307,11 @@ class CTFManager:
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 prompt = self._build_prompt(chall, chall.event, local_dir, sandbox_id)
+                event_enabled_agents = list(chall.event.enabled_agents or []) if chall and chall.event else []
                 session.commit()
 
             # 4. Run through enabled bridges
-            bridges = BRIDGE_MANAGER.get_preferred_bridges()
+            workflow, bridges = self._select_solver_bridges(event_config, event_enabled_agents)
             if not bridges:
                 with SessionLocal() as session:
                     chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -1137,8 +1326,9 @@ class CTFManager:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 bridge_ids = ", ".join(bridge.bridge_id for bridge in bridges)
                 chall.solver_logs += (
-                    f"\n[{time.strftime('%H:%M:%S')}] Started solver swarm (size 3) "
-                    f"using bridges: {bridge_ids}\n"
+                    f"\n[{time.strftime('%H:%M:%S')}] Started solver "
+                    f"{'swarm' if workflow == 'collaborative_swarm' else 'single-bridge run'} "
+                    f"(size {len(bridges)}) using bridges: {bridge_ids}\n"
                 )
                 event_id = chall.event_id
                 challenge_external_id = chall.external_id
@@ -1152,7 +1342,12 @@ class CTFManager:
             candidate_agent = None
 
             while verify_attempt < max_attempts:
-                found_flag, successful_agent = await self._run_swarm_campaign(challenge_id, prompt)
+                found_flag, successful_agent = await self._run_swarm_campaign(
+                    challenge_id,
+                    prompt,
+                    bridges,
+                    workflow,
+                )
                 if not found_flag:
                     break
                 candidate_agent = successful_agent
@@ -1232,6 +1427,14 @@ class CTFManager:
                                 f"\n[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}\n"
                             )
                             session.commit()
+                            await self._send_discord_challenge_message(
+                                challenge_id,
+                                f"[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}",
+                            )
+                            await self._send_discord_event_message(
+                                event_id,
+                                f"✅ Solved challenge: {chall.name} ({chall.found_flag or found_flag})",
+                            )
                             verified_success = True
                             break
                         chall.status = "Solving"
@@ -1239,6 +1442,10 @@ class CTFManager:
                             f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected, continuing search.'}\n"
                         )
                         session.commit()
+                        await self._send_discord_challenge_message(
+                            challenge_id,
+                            f"[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected, continuing search.'}",
+                        )
 
                 verify_attempt += 1
 
@@ -1248,6 +1455,7 @@ class CTFManager:
                     return
                 if verified_success:
                     return
+                latest_candidate = chall.found_flag or "none"
                 if chall.status == "Solved" and chall.found_flag:
                     chall.solver_logs += (
                         f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
@@ -1261,6 +1469,12 @@ class CTFManager:
                     chall.status = "Failed"
                     chall.solver_logs += "\n[INFO] No flag found in any swarm response.\n"
                 session.commit()
+            if verified_success:
+                return
+            await self._send_discord_challenge_message(
+                challenge_id,
+                f"[FINAL] Challenge status: Failed. Latest candidate: {latest_candidate}",
+            )
             return
             
             # 5. Swarm Parallel Execution

@@ -1917,6 +1917,8 @@ def ctf_event_add():
     max_concurrent_challenges = request.form.get("max_concurrent_challenges")
     refresh_interval_s = request.form.get("refresh_interval_s")
     retry_failed_after_s = request.form.get("retry_failed_after_s")
+    solver_workflow = request.form.get("solver_workflow")
+    discord_channel_id = request.form.get("discord_channel_id")
     scheduled_at_str = request.form.get("scheduled_at") # YYYY-MM-DDTHH:MM
     
     scheduled_at = None
@@ -1932,6 +1934,8 @@ def ctf_event_add():
         
     try:
         event_config = {
+            "solver_workflow": solver_workflow,
+            "discord_channel_id": discord_channel_id,
             "autosolve": {
                 "enabled": autosolve_enabled,
                 "max_concurrent_challenges": max_concurrent_challenges,
@@ -1990,6 +1994,7 @@ async def ctf_event_autosolve_start(event_id):
             max_concurrent_challenges=data.get("max_concurrent_challenges"),
             refresh_interval_s=data.get("refresh_interval_s"),
             retry_failed_after_s=data.get("retry_failed_after_s"),
+            solver_workflow=data.get("solver_workflow"),
         )
         return jsonify({"ok": True, "started": started, "runtime": CTF_MANAGER.get_event_runtime_status(event_id)})
     except Exception as e:
@@ -2112,6 +2117,8 @@ def ctf_event_update(event_id):
     max_concurrent_challenges = request.form.get("max_concurrent_challenges")
     refresh_interval_s = request.form.get("refresh_interval_s")
     retry_failed_after_s = request.form.get("retry_failed_after_s")
+    solver_workflow = request.form.get("solver_workflow")
+    discord_channel_id = request.form.get("discord_channel_id")
     
     if not name or not endpoint:
         flash("Name and API Endpoint are required.", "error")
@@ -2127,6 +2134,8 @@ def ctf_event_update(event_id):
             enabled_agents,
             platform=platform,
             event_config={
+                "solver_workflow": solver_workflow,
+                "discord_channel_id": discord_channel_id,
                 "autosolve": {
                     "enabled": autosolve_enabled,
                     "max_concurrent_challenges": max_concurrent_challenges,

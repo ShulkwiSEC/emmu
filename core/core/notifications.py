@@ -16,6 +16,7 @@ class NotificationManager:
         self.channels: List[Dict[str, str]] = []
         # Persistent log for notifications — stored in emmu_logs/ directory
         self.log_file = os.path.join(Config.LOGS_DIR, "notifications.log")
+        self.discord_log_file = os.path.join(Config.LOGS_DIR, "discord.log")
         self._init_log()
 
     def _init_log(self):
@@ -23,6 +24,25 @@ class NotificationManager:
         if not os.path.exists(self.log_file):
             with open(self.log_file, "a") as f:
                 f.write("--- emmu Notification History ---\n")
+        if not os.path.exists(self.discord_log_file):
+            with open(self.discord_log_file, "a", encoding="utf-8") as f:
+                f.write("--- emmu Discord History ---\n")
+
+    @staticmethod
+    def _chunk_message(message: str, limit: int = 1800) -> List[str]:
+        message = (message or "").strip()
+        if not message:
+            return []
+        chunks = []
+        while len(message) > limit:
+            split_at = message.rfind("\n", 0, limit)
+            if split_at <= 0:
+                split_at = limit
+            chunks.append(message[:split_at].strip())
+            message = message[split_at:].strip()
+        if message:
+            chunks.append(message)
+        return chunks
 
     def _log_to_file(self, message: str, severity: str):
         """Append a notification to the persistent log."""
@@ -31,6 +51,13 @@ class NotificationManager:
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with open(self.log_file, "a") as f:
             f.write(f"[{timestamp}] [{severity.upper()}] {message}\n")
+
+    def _log_discord(self, action: str, detail: str, severity: str = "info"):
+        import datetime
+
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(self.discord_log_file, "a", encoding="utf-8") as f:
+            f.write(f"[{timestamp}] [{severity.upper()}] [{action}] {detail}\n")
 
     def register(self, channel_id: str, url: str):
         """Register or update an integration's ping endpoint."""
@@ -124,6 +151,113 @@ class NotificationManager:
                 )
         except Exception as e:
             logger.error(f"❌ Error pinging {channel['id']} at {channel['url']}: {e}")
+
+
+    @property
+    def discord_enabled(self) -> bool:
+        return bool(Config.DISCORD_BOT_TOKEN)
+
+    def _discord_headers(self) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bot {Config.DISCORD_BOT_TOKEN}",
+            "Content-Type": "application/json",
+        }
+
+    async def send_discord_channel_message(self, channel_id: str, message: str) -> Optional[Dict]:
+        if not self.discord_enabled or not channel_id:
+            self._log_discord(
+                "channel_message_skip",
+                f"enabled={self.discord_enabled} channel_id={channel_id or 'missing'}",
+                "warning",
+            )
+            return None
+        url = f"https://discord.com/api/v10/channels/{channel_id}/messages"
+        async with httpx.AsyncClient() as client:
+            last_payload = None
+            for chunk in self._chunk_message(message):
+                resp = await client.post(
+                    url,
+                    headers=self._discord_headers(),
+                    json={"content": chunk},
+                    timeout=15.0,
+                )
+                if resp.status_code not in {200, 201}:
+                    self._log_discord(
+                        "channel_message_error",
+                        f"channel_id={channel_id} status={resp.status_code} body={resp.text[:500]}",
+                        "error",
+                    )
+                    logger.warning(f"Discord channel message failed ({resp.status_code}): {resp.text}")
+                    return None
+                last_payload = resp.json()
+            if last_payload:
+                self._log_discord(
+                    "channel_message_sent",
+                    f"channel_id={channel_id} message_id={last_payload.get('id', 'unknown')}",
+                )
+            return last_payload
+
+    async def create_discord_thread(self, channel_id: str, message_id: str, thread_name: str) -> Optional[Dict]:
+        if not self.discord_enabled or not channel_id or not message_id:
+            self._log_discord(
+                "thread_create_skip",
+                f"enabled={self.discord_enabled} channel_id={channel_id or 'missing'} message_id={message_id or 'missing'}",
+                "warning",
+            )
+            return None
+        url = f"https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}/threads"
+        payload = {
+            "name": thread_name[:100],
+            "auto_archive_duration": 1440,
+        }
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(url, headers=self._discord_headers(), json=payload, timeout=15.0)
+            if resp.status_code not in {200, 201}:
+                self._log_discord(
+                    "thread_create_error",
+                    f"channel_id={channel_id} message_id={message_id} status={resp.status_code} body={resp.text[:500]}",
+                    "error",
+                )
+                logger.warning(f"Discord thread create failed ({resp.status_code}): {resp.text}")
+                return None
+            thread = resp.json()
+            self._log_discord(
+                "thread_created",
+                f"channel_id={channel_id} message_id={message_id} thread_id={thread.get('id', 'unknown')} name={thread.get('name', thread_name[:100])}",
+            )
+            return thread
+
+    async def send_discord_thread_message(self, thread_id: str, message: str) -> bool:
+        if not self.discord_enabled or not thread_id:
+            self._log_discord(
+                "thread_message_skip",
+                f"enabled={self.discord_enabled} thread_id={thread_id or 'missing'}",
+                "warning",
+            )
+            return False
+        url = f"https://discord.com/api/v10/channels/{thread_id}/messages"
+        async with httpx.AsyncClient() as client:
+            for chunk in self._chunk_message(message):
+                resp = await client.post(
+                    url,
+                    headers=self._discord_headers(),
+                    json={"content": chunk},
+                    timeout=15.0,
+                )
+                if resp.status_code not in {200, 201}:
+                    self._log_discord(
+                        "thread_message_error",
+                        f"thread_id={thread_id} status={resp.status_code} body={resp.text[:500]}",
+                        "error",
+                    )
+                    logger.warning(f"Discord thread message failed ({resp.status_code}): {resp.text}")
+                    return False
+                payload = resp.json()
+                self._log_discord(
+                    "thread_message_sent",
+                    f"thread_id={thread_id} message_id={payload.get('id', 'unknown')}",
+                )
+        return True
 
 
 # Singleton instance

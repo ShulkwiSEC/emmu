@@ -72,9 +72,12 @@ class BridgeManager:
         preferred = self.get_preferred_bridges()
         return preferred[0] if preferred else None
 
-    async def run_swarm(self, tasks: Dict[str, str]) -> Dict[str, str]:
-        """Distribute swarm tasks across the enabled bridges."""
-        bridges = self.get_preferred_bridges()
+    async def run_swarm_with_bridges(
+        self,
+        tasks: Dict[str, str],
+        bridges: List[BaseBridge],
+    ) -> Dict[str, str]:
+        """Distribute swarm tasks across a specific bridge set."""
         if not bridges:
             return {task_id: "Error: No enabled bridges." for task_id in tasks}
 
@@ -94,6 +97,10 @@ class BridgeManager:
         ]
         results = await asyncio.gather(*jobs)
         return {task_id: result for task_id, result in results}
+
+    async def run_swarm(self, tasks: Dict[str, str]) -> Dict[str, str]:
+        """Distribute swarm tasks across the enabled bridges."""
+        return await self.run_swarm_with_bridges(tasks, self.get_preferred_bridges())
 
 # Global instance
 BRIDGE_MANAGER = BridgeManager()

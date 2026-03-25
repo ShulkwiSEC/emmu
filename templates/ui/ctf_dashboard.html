@@ -305,6 +305,19 @@
             <input class="cm-input" type="number" min="5" max="300" name="refresh_interval_s" value="30">
           </div>
 
+          <div class="cm-fg">
+            <label class="cm-label">Solver Workflow</label>
+            <select class="cm-input" name="solver_workflow">
+              <option value="collaborative_swarm" selected>Collaborative Swarm</option>
+              <option value="single_bridge">Single Bridge Per Challenge</option>
+            </select>
+          </div>
+
+          <div class="cm-fg cm-fg--full">
+            <label class="cm-label">Discord Channel ID</label>
+            <input class="cm-input" type="text" name="discord_channel_id" placeholder="Optional: Discord text channel ID for challenge threads">
+          </div>
+
           <div class="cm-fg cm-fg--full">
             <label class="cm-label">Retry Failed After (s)</label>
             <input class="cm-input" type="number" min="0" max="86400" name="retry_failed_after_s" value="900">

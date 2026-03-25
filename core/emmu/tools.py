@@ -606,6 +606,7 @@ async def start_ctf_event_autosolve(
     max_concurrent_challenges: int = 3,
     refresh_interval_s: int = 30,
     retry_failed_after_s: int = 900,
+    solver_workflow: str = "collaborative_swarm",
 ) -> str:
     """
     Start the persistent autosolve campaign for a CTF event.
@@ -616,13 +617,15 @@ async def start_ctf_event_autosolve(
         max_concurrent_challenges=max_concurrent_challenges,
         refresh_interval_s=refresh_interval_s,
         retry_failed_after_s=retry_failed_after_s,
+        solver_workflow=solver_workflow,
     )
     if started:
         return (
             f"Autosolve campaign started for event {event_id} with "
             f"max_concurrent_challenges={max_concurrent_challenges}, "
             f"refresh_interval_s={refresh_interval_s}, "
-            f"retry_failed_after_s={retry_failed_after_s}."
+            f"retry_failed_after_s={retry_failed_after_s}, "
+            f"solver_workflow={solver_workflow}."
         )
     return f"Autosolve campaign is already running for event {event_id}."
 

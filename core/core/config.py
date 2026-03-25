@@ -10,6 +10,7 @@ class Config:
     # PUSHOVER
     PUSHOVER_TOKEN = os.getenv("PUSHOVER_TOKEN")
     PUSHOVER_USER = os.getenv("PUSHOVER_USER")
+    DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 
 
     # Server configuration

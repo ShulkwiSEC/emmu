@@ -413,6 +413,23 @@
                   <input class="ced-input" type="number" min="0" max="86400" name="retry_failed_after_s" id="retryFailedAfterInput" value="{{ event.config.autosolve.retry_failed_after_s }}">
                 </div>
               </div>
+              <div class="ced-settings-grid" style="margin-top:.85rem">
+                <div class="ced-form-group">
+                  <label class="ced-label">Solver Workflow</label>
+                  <select class="ced-input" name="solver_workflow" id="solverWorkflowInput">
+                    <option value="collaborative_swarm" {% if event.config.solver_workflow == 'collaborative_swarm' %}selected{% endif %}>Collaborative Swarm</option>
+                    <option value="single_bridge" {% if event.config.solver_workflow == 'single_bridge' %}selected{% endif %}>Single Bridge Per Challenge</option>
+                  </select>
+                  <p class="ced-inline-help" style="margin-top:.4rem">Collaborative Swarm keeps all enabled bridges on one challenge. Single Bridge spreads challenge launches across bridges instead.</p>
+                </div>
+              </div>
+              <div class="ced-settings-grid" style="margin-top:.85rem">
+                <div class="ced-form-group">
+                  <label class="ced-label">Discord Channel ID</label>
+                  <input class="ced-input" type="text" name="discord_channel_id" id="discordChannelInput" value="{{ event.config.discord_channel_id or '' }}" placeholder="Optional: Discord text channel ID">
+                  <p class="ced-inline-help" style="margin-top:.4rem">Requires `DISCORD_BOT_TOKEN` in the environment. emmu will create one thread per challenge and post solver logs, AI outputs, solve/fail states, and new challenge-wave notices there.</p>
+                </div>
+              </div>
               <p class="ced-inline-help" style="margin-top:.5rem">Failed challenges can be retried after this cooldown if the campaign is still running.</p>
             </div>
 
@@ -881,6 +898,7 @@
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+  min-width: 60vw;
 }
 
 .ced-search-wrap {
@@ -1809,7 +1827,8 @@
     return {
       max_concurrent_challenges: parseInt(document.getElementById('maxConcurrentInput')?.value || '3', 10),
       refresh_interval_s: parseInt(document.getElementById('refreshIntervalInput')?.value || '30', 10),
-      retry_failed_after_s: parseInt(document.getElementById('retryFailedAfterInput')?.value || '900', 10)
+      retry_failed_after_s: parseInt(document.getElementById('retryFailedAfterInput')?.value || '900', 10),
+      solver_workflow: document.getElementById('solverWorkflowInput')?.value || 'collaborative_swarm'
     };
   }
 

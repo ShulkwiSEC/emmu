@@ -23,6 +23,11 @@ from core.core.message_bus import MESSAGE_BUS
 from core.ctf.manager import CTFManager
 
 
+class _DummyBridge:
+    def __init__(self, bridge_id: str):
+        self.bridge_id = bridge_id
+
+
 class TestCTFManagerSubmissionControls(unittest.TestCase):
     def setUp(self):
         self.manager = CTFManager()
@@ -102,6 +107,43 @@ class TestCTFManagerAutosolve(unittest.TestCase):
         self.assertEqual(config["refresh_interval_s"], 5)
         self.assertEqual(config["retry_failed_after_s"], 0)
 
+    def test_normalize_event_config_keeps_supported_solver_workflow(self):
+        config = self.manager.normalize_event_config({"solver_workflow": "single_bridge"})
+        self.assertEqual(config["solver_workflow"], "single_bridge")
+
+    def test_select_solver_bridges_respects_event_bridge_allowlist(self):
+        codex = _DummyBridge("codex-bridge")
+        gemini = _DummyBridge("gemini-cli")
+        claude = _DummyBridge("claude-code")
+
+        with (
+            patch("core.ctf.manager.BRIDGE_MANAGER.get_preferred_bridges", return_value=[codex, gemini, claude]),
+            patch("core.ctf.manager.BRIDGE_MANAGER.get_bridge", side_effect=lambda bridge_id: {"codex-bridge": codex, "gemini-cli": gemini, "claude-code": claude}.get(bridge_id)),
+        ):
+            workflow, bridges = self.manager._select_solver_bridges(
+                {"solver_workflow": "collaborative_swarm"},
+                ["codex-bridge"],
+            )
+
+        self.assertEqual(workflow, "collaborative_swarm")
+        self.assertEqual([bridge.bridge_id for bridge in bridges], ["codex-bridge"])
+
+    def test_select_solver_bridges_returns_none_when_only_internal_agents_selected(self):
+        codex = _DummyBridge("codex-bridge")
+        gemini = _DummyBridge("gemini-cli")
+
+        with (
+            patch("core.ctf.manager.BRIDGE_MANAGER.get_preferred_bridges", return_value=[codex, gemini]),
+            patch("core.ctf.manager.BRIDGE_MANAGER.get_bridge", return_value=None),
+        ):
+            workflow, bridges = self.manager._select_solver_bridges(
+                {"solver_workflow": "collaborative_swarm"},
+                ["internal-cai-agent"],
+            )
+
+        self.assertEqual(workflow, "collaborative_swarm")
+        self.assertEqual(bridges, [])
+
     def test_select_event_candidates_prioritizes_unsolved_and_respects_retry_backoff(self):
         now = 1_000.0
         challenges = [
@@ -156,6 +198,11 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertNotIn("base prompt", second)
         self.assertIn("Continue from your previous work", second)
         self.assertIn("Do not claim MCP tools are unavailable", second)
+
+    def test_build_swarm_round_prompt_assigns_first_round_role(self):
+        manager = CTFManager()
+        first = manager._build_swarm_round_prompt("base prompt", "agent_2", 1, "collaborative_swarm")
+        self.assertIn("alternate transforms", first)
 
     def test_extract_flag_from_response_requires_explicit_flag_line(self):
         manager = CTFManager()
