@@ -144,7 +144,10 @@ class Config:
     LMSTUDIO_MODEL = os.getenv("LMSTUDIO_MODEL")
 
     # ANTHROPIC
-    ANTHROPIC_API_KEY= os.getenv("ANTHROPIC_API_KEY")
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+    # Allow configuring LM Studio / Anthropic bridge endpoint and token via .env
+    ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL")
+    ANTHROPIC_AUTH_TOKEN = os.getenv("ANTHROPIC_AUTH_TOKEN")
 
     # Go Bin Path
     GO_BIN_PATH = os.getenv("EMMU_GO_BIN_PATH", "/usr/local/.go/bin:/root/.go/bin:/home/shulkwisec/.go/bin")

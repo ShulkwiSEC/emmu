@@ -126,15 +126,40 @@ class AgentFactory:
     ) -> Agent:
         """Base method to create a CAI agent with specific provider config"""
         # Moved imports inside to fix circular dependency
-        from core.emmu.tools import (add_target_finding, get_active_targets,
-                                get_target_details, init_mission_workspace,
-                                notify_user, record_achievement, record_writeup,
-                                search_skills_knowledge, start_target_scan,
-                                start_mobile_scan, get_mobile_targets,
-                                get_mobile_patterns, add_mobile_pattern,
-                                get_hackerone_programs,get_hackerone_program_details,
-                                get_intigriti_programs,get_intigriti_program_details,
-                                )
+        from core.emmu.tools import (
+            add_target_finding,
+            get_active_targets,
+            get_target_details,
+            init_mission_workspace,
+            notify_user,
+            record_achievement,
+            record_writeup,
+            search_skills_knowledge,
+            start_target_scan,
+            start_mobile_scan,
+            get_mobile_targets,
+            get_mobile_patterns,
+            add_mobile_pattern,
+            get_hackerone_programs,
+            get_hackerone_program_details,
+            get_intigriti_programs,
+            get_intigriti_program_details,
+            # CTF / bridge parity tools
+            list_ctf_events,
+            get_ctf_event_details,
+            solve_ctf_challenge,
+            start_ctf_event_autosolve,
+            stop_ctf_event_autosolve,
+            get_ctf_event_runtime,
+            get_ctf_challenge_logs,
+            get_ctf_solver_playbook,
+            get_ctf_challenge_snapshot,
+            delete_ctf_event,
+            verify_flag,
+            get_swarm_findings,
+            broadcast_finding,
+            get_ctf_solver_playbook_by_category
+        )
 
         # Ensure we have a valid base URL to prevent global env contamination
         actual_base_url = base_url if base_url else "https://api.openai.com/v1"
@@ -147,18 +172,32 @@ class AgentFactory:
             max_retries=0,
             timeout=300.0,
         )
+        # Enhance agent instructions so API-based agents act like bridges
+        bridge_parity_note = (
+            "\n\n[BRIDGE PARITY] This agent runs as an in-process bridge. "
+            "You have access to CTF, verification, and notification tools. "
+            "When solving CTF challenges: first consult `get_ctf_challenge_logs` and `get_ctf_event_details` for context, "
+            "then use `verify_flag(challenge_id, flag)` to check flag correctness. "
+            "If a flag is correct, use `broadcast_finding(task_id, agent_id, finding)` or `notify_user` to notify operators. "
+            "Prefer calling tools rather than asserting actions in plain text."
+        )
+        instructions = (instructions or "") + bridge_parity_note
+
         llm_model = OpenAIChatCompletionsModel(model=model, openai_client=client)
 
         return Agent(
             name=name,
             instructions=instructions,
             tools=[
+                # Core enrichment & workspace tools
                 search_skills_knowledge,
                 generic_linux_command,
                 notify_user,
                 record_achievement,
                 record_writeup,
                 init_mission_workspace,
+
+                # Target management
                 get_active_targets,
                 start_target_scan,
                 get_target_details,
@@ -167,12 +206,28 @@ class AgentFactory:
                 get_mobile_targets,
                 get_mobile_patterns,
                 add_mobile_pattern,
-                # --- Bug Bounty Platform Tools ---
+
+                # Bug bounty platform tools
                 get_hackerone_programs,
                 get_hackerone_program_details,
                 get_intigriti_programs,
                 get_intigriti_program_details,
-                
+
+                # CTF parity tools (bridge-like capabilities)
+                list_ctf_events,
+                get_ctf_event_details,
+                solve_ctf_challenge,
+                start_ctf_event_autosolve,
+                stop_ctf_event_autosolve,
+                get_ctf_event_runtime,
+                get_ctf_challenge_logs,
+                get_ctf_solver_playbook,
+                get_ctf_solver_playbook_by_category,
+                get_ctf_challenge_snapshot,
+                delete_ctf_event,
+                verify_flag,
+                get_swarm_findings,
+                broadcast_finding,
             ],
             mcp_servers=mcp_servers or [],
             model=llm_model, # Use the determined llm_model

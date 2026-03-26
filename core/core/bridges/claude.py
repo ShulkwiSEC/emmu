@@ -67,8 +67,16 @@ class ClaudeCodeBridge(BaseBridge):
     def _build_env(self) -> dict:
         env = build_cli_env()
         if self.use_lm_studio:
-            env["ANTHROPIC_BASE_URL"] = self.lms_base_url
-            env["ANTHROPIC_AUTH_TOKEN"] = "lmstudio"
+            # Respect any user-provided environment overrides first (useful when launching
+            # emmu from an environment that already configured LM Studio). Only set defaults
+            # when the variables are not present.
+            env.setdefault("ANTHROPIC_BASE_URL", os.environ.get("ANTHROPIC_BASE_URL", self.lms_base_url))
+            env.setdefault("ANTHROPIC_AUTH_TOKEN", os.environ.get("ANTHROPIC_AUTH_TOKEN", "lmstudio"))
+            # Log which LM Studio endpoint we will attempt to use and whether a token was present.
+            logger.debug(
+                f"LM Studio mode active. Using ANTHROPIC_BASE_URL={env.get('ANTHROPIC_BASE_URL')} "
+                f"ANON_TOKEN_SET={'ANTHROPIC_AUTH_TOKEN' in env and bool(env.get('ANTHROPIC_AUTH_TOKEN'))}"
+            )
         return env
 
     def _resolve_binary(self) -> Optional[str]:

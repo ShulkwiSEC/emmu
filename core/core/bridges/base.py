@@ -60,13 +60,20 @@ class BaseBridge(abc.ABC):
         """Build a text history for non-interactive agents if needed."""
         if session_id not in self._history:
             return ""
-        
-        recent = self._history[session_id][-10:]
+        from core.core.prompt_utils import compress_history
+
+        recent = self._history[session_id][-50:]  # keep more raw entries for compression logic
         history_str = "\n\nCONVERSATION HISTORY:\n"
         for msg in recent:
             role = "User" if msg["role"] == "user" else "Assistant"
             history_str += f"{role}: {msg['content']}\n"
-        return history_str
+
+        # Compress history to preserve recent, important messages while reducing size
+        try:
+            return compress_history(history_str)
+        except Exception:
+            # Fallback: return the uncompressed recent block
+            return history_str
 
     def _save_history(self, session_id: str, user_msg: str, assistant_msg: str):
         """Save interaction to history."""

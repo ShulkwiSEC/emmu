@@ -677,6 +677,16 @@ def get_ctf_solver_playbook(challenge_id: str = "", category: str = "") -> str:
 
     return get_category_playbook(resolved_category or "misc")
 
+
+@function_tool
+def get_ctf_solver_playbook_by_category(category: str) -> str:
+    """Alias tool for LLMs to request a playbook by category only.
+
+    Some LLM tool schemas require explicit parameter names; provide a category-only wrapper
+    to avoid tool-call validation errors when the model lacks challenge_id.
+    """
+    return get_ctf_solver_playbook("", category)
+
 @function_tool
 def get_ctf_challenge_snapshot(challenge_id: str) -> str:
     """

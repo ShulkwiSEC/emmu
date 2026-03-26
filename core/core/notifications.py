@@ -205,12 +205,30 @@ class NotificationManager:
                 "warning",
             )
             return None
-        url = f"https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}/threads"
-        payload = {
-            "name": thread_name[:100],
-            "auto_archive_duration": 1440,
-        }
+        # Before creating, check for existing active threads with same name or parent message
         async with httpx.AsyncClient() as client:
+            try:
+                threads_url = f"https://discord.com/api/v10/channels/{channel_id}/threads/active"
+                resp = await client.get(threads_url, headers=self._discord_headers(), timeout=10.0)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    for t in data.get("threads", []):
+                        # Match by exact name or by parent_id if provided
+                        if t.get("name") == thread_name[:100] or t.get("parent_id") == message_id:
+                            self._log_discord(
+                                "thread_found_existing",
+                                f"channel_id={channel_id} found_existing_thread_id={t.get('id')} name={t.get('name')}",
+                            )
+                            return t
+            except Exception:
+                # Non-fatal: fall through to create attempt
+                pass
+
+            url = f"https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}/threads"
+            payload = {
+                "name": thread_name[:100],
+                "auto_archive_duration": 1440,
+            }
             resp = await client.post(url, headers=self._discord_headers(), json=payload, timeout=15.0)
             if resp.status_code not in {200, 201}:
                 self._log_discord(

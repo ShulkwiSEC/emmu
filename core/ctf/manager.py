@@ -16,6 +16,8 @@ from core.core.notifications import NOTIFICATION_MANAGER
 from core.ctf.api_clients.ctfd import CTFdClient
 from core.ctf.api_clients.rctf import RCTFClient
 from core.ctf.playbooks import get_category_playbook, infer_tactic_tags
+from core.ctf.prompt_engine import build_challenge_prompt, build_round_prompt
+from core.core.orchestrator import run_prompt_with_fallback
 
 logger = logging.getLogger("emmu-ctf-manager")
 
@@ -35,6 +37,8 @@ class CTFManager:
         self._single_bridge_lock = threading.Lock()
         self._event_campaigns: dict[str, dict[str, Any]] = {}
         self._event_campaign_lock = threading.Lock()
+        # Per-challenge async locks to prevent duplicate Discord thread creation
+        self._discord_thread_locks: dict[str, asyncio.Lock] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._scheduler_running = True
         self._submission_state_lock = threading.Lock()
@@ -385,8 +389,12 @@ class CTFManager:
             channel_id = config.get("discord_channel_id")
         if not channel_id:
             return False
-        payload = await NOTIFICATION_MANAGER.send_discord_channel_message(channel_id, message)
-        return bool(payload)
+        try:
+            payload = await NOTIFICATION_MANAGER.send_discord_channel_message(channel_id, message)
+            return bool(payload)
+        except Exception as e:
+            logger.warning(f"Discord channel message failed for event {event_id}: {e}")
+            return False
 
     async def _ensure_discord_challenge_thread(
         self,
@@ -397,52 +405,62 @@ class CTFManager:
     ) -> Optional[str]:
         if not NOTIFICATION_MANAGER.discord_enabled:
             return None
+        # Use a per-challenge async lock to avoid concurrent creations
+        lock = self._discord_thread_locks.setdefault(challenge_id, asyncio.Lock())
 
-        with SessionLocal() as session:
-            event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event:
+        async with lock:
+            with SessionLocal() as session:
+                event = session.query(CTFEvent).filter_by(id=event_id).first()
+                if not event:
+                    return None
+                config = self._get_event_config(event)
+                channel_id = config.get("discord_channel_id")
+                threads = dict(config.get("discord_threads") or {})
+                existing_thread = threads.get(challenge_id)
+                if existing_thread:
+                    return existing_thread
+
+            if not channel_id:
                 return None
-            config = self._get_event_config(event)
-            channel_id = config.get("discord_channel_id")
-            threads = dict(config.get("discord_threads") or {})
-            existing_thread = threads.get(challenge_id)
-            if existing_thread:
-                return existing_thread
 
-        if not channel_id:
-            return None
+            try:
+                root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(
+                    channel_id,
+                    f"CTF challenge opened: {event_name} / {challenge_name}",
+                )
+                if not root_message:
+                    return None
 
-        root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(
-            channel_id,
-            f"CTF challenge opened: {event_name} / {challenge_name}",
-        )
-        if not root_message:
-            return None
+                thread = await NOTIFICATION_MANAGER.create_discord_thread(
+                    channel_id,
+                    root_message.get("id"),
+                    f"{event_name} / {challenge_name}",
+                )
+                if not thread:
+                    return None
 
-        thread = await NOTIFICATION_MANAGER.create_discord_thread(
-            channel_id,
-            root_message.get("id"),
-            f"{event_name} / {challenge_name}",
-        )
-        if not thread:
-            return None
+                thread_id = thread.get("id")
+                if not thread_id:
+                    return None
+            except Exception as e:
+                logger.warning(
+                    f"Discord thread ensure failed for event {event_id} challenge {challenge_id}: {e}"
+                )
+                return None
 
-        thread_id = thread.get("id")
-        if not thread_id:
-            return None
+            # Persist mapping
+            with SessionLocal() as session:
+                event = session.query(CTFEvent).filter_by(id=event_id).first()
+                if not event:
+                    return thread_id
+                config = self._get_event_config(event)
+                threads = dict(config.get("discord_threads") or {})
+                threads[challenge_id] = thread_id
+                config["discord_threads"] = threads
+                event.config = config
+                session.commit()
 
-        with SessionLocal() as session:
-            event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event:
-                return thread_id
-            config = self._get_event_config(event)
-            threads = dict(config.get("discord_threads") or {})
-            threads[challenge_id] = thread_id
-            config["discord_threads"] = threads
-            event.config = config
-            session.commit()
-
-        return thread_id
+            return thread_id
 
     async def _send_discord_challenge_message(self, challenge_id: str, message: str) -> bool:
         if not NOTIFICATION_MANAGER.discord_enabled:
@@ -459,15 +477,19 @@ class CTFManager:
             challenge_name = chall.name
             event_id = event.id
 
-        thread_id = await self._ensure_discord_challenge_thread(
-            event_id,
-            challenge_id,
-            event_name,
-            challenge_name,
-        )
-        if not thread_id:
+        try:
+            thread_id = await self._ensure_discord_challenge_thread(
+                event_id,
+                challenge_id,
+                event_name,
+                challenge_name,
+            )
+            if not thread_id:
+                return False
+            return await NOTIFICATION_MANAGER.send_discord_thread_message(thread_id, message)
+        except Exception as e:
+            logger.warning(f"Discord thread message failed for challenge {challenge_id}: {e}")
             return False
-        return await NOTIFICATION_MANAGER.send_discord_thread_message(thread_id, message)
 
     @staticmethod
     def _reset_solver_attempt_state(chall: CTFChallenge, preserve_history: bool = False):
@@ -1199,102 +1221,21 @@ class CTFManager:
             )
         return "\n".join(history_lines)
 
-    def _build_prompt(
-        self,
-        chall: CTFChallenge,
-        event: CTFEvent,
-        workspace_path: str,
-        sandbox_id: str = None,
-        prior_context: str = "",
-    ) -> str:
-        template = self.get_template_for_category(chall.category or "default")
-        
-        prompt = template.replace("{challenge_name}", chall.name)
-        prompt = prompt.replace("{category}", chall.category or "Unknown")
-        prompt = prompt.replace("{description}", chall.description or "No description provided.")
-        prompt = prompt.replace("{flag_format}", event.flag_format or "Unknown")
-        prompt = prompt.replace("{workspace_path}", workspace_path)
-        prompt = prompt.replace("{event_name}", event.name)
-        prompt = prompt.replace("{points}", str(chall.points))
-        prompt += (
-            "\n\nCATEGORY PLAYBOOK:\n"
-            f"{get_category_playbook(chall.category)}"
+    def _build_prompt(self, chall, event, workspace_path, sandbox_id=None, prior_context=""):
+        return build_challenge_prompt(
+            challenge_id=chall.id,
+            challenge_name=chall.name,
+            category=chall.category or "misc",
+            description=chall.description or "",
+            points=chall.points,
+            flag_format=event.flag_format or "",
+            event_name=event.name,
+            workspace_path=workspace_path,
+            files_meta=chall.files or [],
+            sandbox_id=sandbox_id,
+            prior_context=prior_context,
+            similar_solves=self._summarize_similar_solves(chall),
         )
-        prompt += (
-            "\nWORKSPACE SNAPSHOT:\n"
-            f"{self._build_workspace_snapshot(chall, workspace_path)}\n"
-        )
-        prompt += (
-            "\nRECENT SOLVED HISTORY:\n"
-            f"{self._summarize_similar_solves(chall)}\n"
-        )
-
-        if prior_context:
-            prompt += (
-                "\n\nPREVIOUS ATTEMPT CONTEXT (most recent solver logs):\n"
-                f"{prior_context}\n"
-            )
-        
-        prompt += "\n\nCRITICAL INSTRUCTIONS:\n"
-        prompt += "1. DO NOT GUESS. Keep using tools until you have the flag.\n"
-        prompt += (
-            f"2. First confirm the emmu MCP connection by calling one of these tools immediately: "
-            f"`get_ctf_challenge_logs(challenge_id='{chall.id}')`, "
-            f"`get_ctf_challenge_snapshot(challenge_id='{chall.id}')`, "
-            f"`get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')`, "
-            "`search_skills_knowledge(query='...')`.\n"
-        )
-        prompt += (
-            "   Empty MCP resource/template listings do not mean emmu tools are unavailable. "
-            "emmu mainly exposes tools, so directly call the tool you need.\n"
-        )
-        prompt += (
-            f"3. Use the `verify_flag` tool with challenge_id '{chall.id}' and your current swarm agent_id when it is available. "
-            "If it is unavailable but you have strong evidence from real analysis, still return `FLAG: <flag_value>` and emmu will attempt final platform verification.\n"
-        )
-        prompt += (
-            f"4. Regularly check `get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')` "
-            "to avoid repeating work other agents already did.\n"
-        )
-        prompt += (
-            f"5. When you find a useful lead, immediately call "
-            f"`broadcast_finding(task_id='{chall.id}', agent_id='<your swarm id>', finding='...')`.\n"
-        )
-        prompt += (
-            "6. EMMU MCP tools you should actively use: `verify_flag`, `get_swarm_findings`, "
-            "`broadcast_finding`, `get_ctf_challenge_logs`, `get_ctf_challenge_snapshot`, "
-            "`get_ctf_solver_playbook`, and `search_skills_knowledge`.\n"
-        )
-        prompt += (
-            "7. Never expose internal emmu function names, MCP server names, bridge workflow details, absolute local paths, "
-            "UUIDs, or internal verification mechanics in your user-facing answer. Summarize blockers generically.\n"
-        )
-        if sandbox_id:
-            prompt += (
-                "8. A dedicated Docker sandbox is running for this challenge. "
-                "Use your bridge's available shell/tooling to work against the sandboxed challenge environment.\n"
-            )
-            prompt += (
-                "   If your bridge exposes native shell tools, you may use them. "
-                "If an emmu sandbox wrapper tool is available, prefer it.\n"
-            )
-            prompt += (
-                "   Keep all challenge interaction scoped to the mounted challenge files or the dedicated Docker sandbox.\n"
-            )
-            prompt += (
-                "   `/challenge/distfiles` is the path inside the Docker sandbox, not necessarily in your current host shell. "
-                "If that path is absent, continue working from the host workspace path shown above.\n"
-            )
-            prompt += f"9. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
-        
-        try:
-            files = os.listdir(workspace_path)
-            if any(f.endswith(ext) for f in files for ext in ['.jpg', '.png', '.jpeg']):
-                prompt += "\nHINT: Images detected. Ensure you check strings, exiftool, steghide, and zsteg.\n"
-        except Exception:
-            pass
-            
-        return prompt
 
     @staticmethod
     def _swarm_role_hint(agent_id: str) -> str:
@@ -1346,25 +1287,9 @@ class CTFManager:
         return max(1, min(5, configured))
 
     @staticmethod
-    def _build_swarm_round_prompt(base_prompt: str, agent_id: str, round_index: int, workflow: str = DEFAULT_SOLVER_WORKFLOW) -> str:
-        if round_index == 1:
-            prompt = base_prompt + f"\n\n[Swarm ID: {agent_id}]."
-            if workflow == "collaborative_swarm":
-                prompt += f" {CTFManager._swarm_role_hint(agent_id)}"
-            else:
-                prompt += " You are the sole active bridge for this challenge right now. Work end-to-end."
-            return prompt
-
-        return (
-            "Continue from your previous work on this same challenge.\n"
-            "Do not stop at planning, status updates, or high-level intent.\n"
-            "Use tools, inspect files, test hypotheses, and keep progressing until you either:\n"
-            "1. verify a flag and return exactly `FLAG: <flag_value>`, or\n"
-            "2. report a concrete blocker with evidence and the next technical step.\n"
-            "Check shared findings again before duplicating work.\n"
-            "If internal tooling or verification is unavailable, summarize that blocker generically and keep pushing local analysis.\n"
-            "Never expose internal function names, server names, raw tool calls, UUIDs, or absolute local paths in your answer."
-        )
+    def _build_swarm_round_prompt(base_prompt, agent_id, round_index, 
+                                   workflow="collaborative_swarm", prior_logs=""):
+        return build_round_prompt(base_prompt, agent_id, round_index, workflow, prior_logs)
 
     @staticmethod
     def _sanitize_flag_candidate(flag: str) -> str:
@@ -1533,24 +1458,24 @@ class CTFManager:
         swarm_rounds = self._get_swarm_rounds()
 
         for round_index in range(1, swarm_rounds + 1):
+            prior_logs = ""
             if round_index > 1:
-                with SessionLocal() as session:
-                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                    if chall:
-                        chall.solver_logs += (
-                            f"\n[{time.strftime('%H:%M:%S')}] Continuation round {round_index}/{swarm_rounds}\n"
-                        )
-                        session.commit()
+                with SessionLocal() as _s:
+                    _c = _s.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    prior_logs = (_c.solver_logs or "") if _c else ""
 
             swarm_tasks = {}
             for i in range(1, len(bridges) + 1):
                 agent_id = f"agent_{i}"
-                round_prompt = self._build_swarm_round_prompt(prompt, agent_id, round_index, workflow)
+                round_prompt = self._build_swarm_round_prompt(
+                    prompt, agent_id, round_index, workflow, prior_logs
+                )
                 swarm_tasks[agent_id] = self._inject_unread_findings_into_prompt(
                     challenge_id,
                     agent_id,
                     round_prompt,
                 )
+
             results = await BRIDGE_MANAGER.run_swarm_with_bridges(swarm_tasks, bridges)
             discord_messages: List[str] = []
 
@@ -1660,15 +1585,107 @@ class CTFManager:
                     prior_context=prior_context,
                 )
                 event_enabled_agents = list(chall.event.enabled_agents or []) if chall and chall.event else []
+                logger.info(f"CTF solver using enabled_agents for event: {event_enabled_agents}")
+                # Log detailed agent info from the manager for debugging agent-selection mismatches
+                available_agents_info = []
+                try:
+                    for a in getattr(EMMU_MANAGER, "agents", []):
+                        available_agents_info.append({
+                            "id": getattr(a, "id", None),
+                            "name": getattr(a, "name", None),
+                            "bridge_id": getattr(a, "bridge_id", None),
+                        })
+                except Exception:
+                    available_agents_info = []
+                logger.info("Available internal agents: %s", available_agents_info)
                 session.commit()
 
             # 4. Run through enabled bridges
             workflow, bridges = self._select_solver_bridges(event_config, event_enabled_agents)
             if not bridges:
+                # No external bridges configured — fall back to internal orchestrator/agents
+                logger.info("No bridges enabled for CTF solver; falling back to orchestrator agents.")
+                try:
+                    ok, reply, provider = await run_prompt_with_fallback(prompt, prompt, allowed_agent_ids=event_enabled_agents)
+                except Exception as e:
+                    logger.error(f"Fallback orchestrator error: {e}")
+                    with SessionLocal() as session:
+                        chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                        chall.status = "Failed"
+                        chall.solver_logs += f"\n[ERROR] No bridge available and orchestrator fallback failed: {e}"
+                        session.commit()
+                    return
+
                 with SessionLocal() as session:
                     chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    chall.solver_logs += f"\n[BRIDGE FALLBACK -> {provider}]\n{reply}\n"
+                    # Attempt to extract a flag from the single-agent reply
+                    event = chall.event
+                    flag = None
+                    try:
+                        flag = self._extract_flag_from_response(reply or "", (event.flag_format if event else None))
+                    except Exception:
+                        flag = None
+
+                    if flag:
+                        chall.found_flag = flag
+                        session.commit()
+                        logger.info(f"CTF solver fallback found flag for {challenge_id}: {flag}")
+                        # Try to auto-verify / submit via event API client if available
+                        event_obj = chall.event
+                        client = self._get_client(event_obj) if event_obj else None
+                        if client:
+                            allowed, status = self.prepare_flag_submission(challenge_id, flag, provider or "solver")
+                            chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [FALLBACK-AUTO-VERIFY] {status}\n"
+                            session.commit()
+                            if allowed:
+                                try:
+                                    submission = await client.submit_flag(chall.external_id, flag)
+                                except Exception as exc:
+                                    self.abort_flag_submission(challenge_id, flag)
+                                    chall.status = "Failed"
+                                    chall.solver_logs += f"\n[FALLBACK-AUTO-VERIFY] Error submitting flag: {exc}\n"
+                                    session.commit()
+                                    return
+                                else:
+                                    if submission.is_error:
+                                        self.abort_flag_submission(challenge_id, flag)
+                                        chall.status = "Failed"
+                                        chall.solver_logs += f"\n[FALLBACK-AUTO-VERIFY] Submission error: {submission.display or submission.message}\n"
+                                        session.commit()
+                                        return
+                                    # successful submission
+                                    self.complete_flag_submission(challenge_id, flag, provider or "solver", submission.is_correct)
+                                    chall.found_flag = chall.found_flag or flag
+                                    if submission.is_correct:
+                                        chall.status = "Solved"
+                                        chall.solver_logs += f"\n[FALLBACK-AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}\n"
+                                        session.commit()
+                                        await self._send_discord_challenge_message(
+                                            challenge_id,
+                                            f"[FALLBACK-AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}",
+                                        )
+                                        await self._send_discord_event_message(
+                                            event_obj.id,
+                                            f"✅ Solved challenge: {chall.name} ({chall.found_flag or flag})",
+                                        )
+                                        return
+                                    else:
+                                        chall.status = "Solving"
+                                        chall.solver_logs += f"\n[FALLBACK-AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}\n"
+                                        session.commit()
+                                        await self._send_discord_challenge_message(
+                                            challenge_id,
+                                            f"[FALLBACK-AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}",
+                                        )
+                                        return
+                        else:
+                            # No client available; mark solved locally
+                            chall.status = "Solved"
+                            session.commit()
+                            return
+
                     chall.status = "Failed"
-                    chall.solver_logs += "\n[ERROR] No bridge available."
                     session.commit()
                 return
 

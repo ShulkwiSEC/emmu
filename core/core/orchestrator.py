@@ -9,11 +9,12 @@ from cai.sdk.agents.items import ItemHelpers
 from core.core.manager import EMMU_MANAGER
 from core.core.router import SpecialistRouter
 from core.core.bridges.manager import BRIDGE_MANAGER
+from core.core.prompt_utils import compress_task_prompt
 
 logger = logging.getLogger("emmu-orchestrator")
 
 
-async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[bool, str, Optional[str]]:
+async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agent_ids: Optional[List[str]] = None) -> Tuple[bool, str, Optional[str]]:
     """
     Runs a prompt through the agent orchestrator, using the new BridgeManager
     to communicate with external agents (Gemini, Codex, Claude) with fallback.
@@ -21,12 +22,23 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
     # Determine specialist routing
     specialist_key = SpecialistRouter.find_best_specialist_key(original_text)
     
+    # Compute allowed set early for consistent filtering
+    allowed_set = None
+    if allowed_agent_ids:
+        allowed_set = {str(a).strip() for a in allowed_agent_ids if str(a).strip()}
+
     # 1. Primary: Use the master bridge from BRIDGE_MANAGER
     bridge = BRIDGE_MANAGER.master_bridge
     if bridge and bridge.is_enabled:
-        logger.info(f"🧠 Routing to {bridge.name} (Specialist: {specialist_key or 'None'})")
+        if allowed_set and bridge.bridge_id not in allowed_set and bridge.name not in allowed_set:
+            logger.info(f"Master bridge '{bridge.bridge_id}' not allowed by event selection; skipping master bridge.")
+        else:
+            logger.info(f"🧠 Routing to {bridge.name} (Specialist: {specialist_key or 'None'})")
         try:
-            success, result = await bridge.run(prompt, specialist_key)
+            sent_prompt = compress_task_prompt(prompt)
+            if sent_prompt != prompt:
+                logger.info("Prompt compressed before sending to bridge to preserve critical structure.")
+            success, result = await bridge.run(sent_prompt, specialist_key)
             if success and result:
                 return True, result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
             else:
@@ -40,18 +52,57 @@ async def run_prompt_with_fallback(prompt: str, original_text: str) -> Tuple[boo
     logger.warning("🔄 FALLBACK: Activating original specialist agents...")
     
     specialist = await SpecialistRouter.route_query(original_text, EMMU_MANAGER.mcp_servers)
-    execution_list = (
-        [specialist] + EMMU_MANAGER.agents if specialist else EMMU_MANAGER.agents
-    )
+    # Build execution list: include specialist only if allowed, then the allowed internal agents.
+    agents_pool = EMMU_MANAGER.agents
+    if allowed_agent_ids:
+        allowed_set = {str(a).strip() for a in allowed_agent_ids if str(a).strip()}
+        # Filter internal agents by their id attribute if present, else by name
+        filtered = [a for a in agents_pool if (getattr(a, "id", None) in allowed_set) or (getattr(a, "name", None) in allowed_set) or (a.name in allowed_set) or (getattr(a, "bridge_id", None) in allowed_set)]
+        agents_pool = filtered
+
+    logger.info(f"Orchestrator allowed_set={allowed_set} available_agents={[getattr(a,'name',None) for a in EMMU_MANAGER.agents]} filtered_agents={[getattr(a,'name',None) for a in agents_pool]}")
+
+    # Enforce a maximum number of fallback agents to avoid cascading load
+    try:
+        max_fallback = int(os.getenv("EMMU_MAX_FALLBACK_AGENTS", "3"))
+    except Exception:
+        max_fallback = 3
+
+    # Only prepend the specialist if it exists and is allowed (or no explicit allowed set provided)
+    include_specialist = False
+    if specialist:
+        if not allowed_set:
+            include_specialist = True
+        else:
+            spec_id = getattr(specialist, "id", None)
+            spec_name = getattr(specialist, "name", None)
+            if (spec_id and str(spec_id) in allowed_set) or (spec_name and str(spec_name) in allowed_set) or (specialist.name and specialist.name in allowed_set):
+                include_specialist = True
+
+    # Build the final execution list and truncate if necessary
+    execution_list = ([specialist] + agents_pool) if include_specialist and specialist else agents_pool
+    if max_fallback and len(execution_list) > max_fallback:
+        logger.warning(f"Orchestrator truncating execution_list from {len(execution_list)} to {max_fallback} due to EMMU_MAX_FALLBACK_AGENTS={max_fallback}")
+        execution_list = execution_list[:max_fallback]
 
     for agent in execution_list:
-        if not agent: continue
+        if not agent:
+            continue
+        logger.info(f"Orchestrator executing agent: id={getattr(agent,'id',None)} name={getattr(agent,'name',None)} bridge_id={getattr(agent,'bridge_id',None)}")
         try:
-            result = await Runner.run(agent, prompt)
+            # Compress prompt for agent-run if it would otherwise be large
+            try:
+                sent_prompt = compress_task_prompt(prompt)
+                if sent_prompt != prompt:
+                    logger.info("Prompt compressed before sending to agent to reduce token usage.")
+            except Exception:
+                sent_prompt = prompt
+
+            result = await Runner.run(agent, sent_prompt)
             if result and hasattr(result, "final_output") and result.final_output:
                 return True, str(result.final_output), agent.name
         except Exception as e:
-            logger.error(f"❌ {agent.name} failed: {e}")
+            logger.error(f"❌ {getattr(agent,'name',str(agent))} failed: {e}")
             continue
 
     return False, "⚠️ All agents failed to respond.", None

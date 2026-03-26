@@ -3,6 +3,7 @@ import logging
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from core.core.manager import EMMU_MANAGER
@@ -87,8 +88,26 @@ async def trigger_ping(req: PingRequest):
 
 @app.post("/event")
 async def handle_event(req: EventRequest):
+    # If agents are not yet ready (startup or slow MCP connections), wait briefly
+    # before rejecting. This avoids returning 503 when the bridge is still initializing.
     if not EMMU_MANAGER.agents:
-        raise HTTPException(status_code=503, detail="No agents initialized")
+        wait_seconds = 10
+        waited = 0
+        interval = 0.5
+        while waited < wait_seconds and not EMMU_MANAGER.agents:
+            await asyncio.sleep(interval)
+            waited += interval
+
+        if not EMMU_MANAGER.agents:
+            logger.warning("Event received while agents not ready; returning 202 to caller")
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "ok": False,
+                    "reply": "Service is starting up — agents not yet available. Please retry in a few seconds.",
+                    "provider": None,
+                },
+            )
 
     logger.info(f"📩 Event received from {req.source}")
 
