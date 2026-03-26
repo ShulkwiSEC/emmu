@@ -13,6 +13,7 @@ from sqlalchemy import (JSON, Column, Float, ForeignKey, Integer, String, Text,
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, sessionmaker
+from sqlalchemy.pool import NullPool
 
 Base = declarative_base()
 logger = logging.getLogger("emmu-db")
@@ -215,8 +216,12 @@ DB_PATH = Config.DB_PATH
 # If DB_PATH starts with /, f"sqlite:///{DB_PATH}" becomes sqlite:////path
 _db_uri = f"sqlite:///{DB_PATH}"
 
+# SQLite in emmu is hit from many short-lived background threads and polling
+# endpoints. NullPool avoids QueuePool exhaustion under bursty solver loads.
 engine = create_engine(
-    _db_uri, connect_args={"check_same_thread": False, "timeout": 30}
+    _db_uri,
+    connect_args={"check_same_thread": False, "timeout": 60},
+    poolclass=NullPool,
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

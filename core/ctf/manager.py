@@ -42,6 +42,8 @@ class CTFManager:
         self._submit_count: dict[str, dict[str, int]] = {}
         self._last_submit_time: dict[str, dict[str, float]] = {}
         self._confirmed_flags: dict[str, str] = {}
+        self._operator_followup_lock = threading.Lock()
+        self._operator_followups: set[str] = set()
         logger.info(f"✨ CTFManager instance {id(self)} created in process {os.getpid()}")
 
     SUBMISSION_COOLDOWNS = [0, 30, 120, 300, 600]
@@ -282,9 +284,84 @@ class CTFManager:
             return "No new findings from other swarm agents."
 
         parts = [f"[{entry['source_agent']}] {entry['content']}" for entry in unread]
-        return "Findings from other swarm agents:\n" + "\n".join(parts)
+        return "Findings from other contributors:\n" + "\n".join(parts)
 
-    def cleanup_challenge_state(self, challenge_id: str):
+    @staticmethod
+    def _format_unread_findings(unread: List[Dict[str, Any]]) -> str:
+        if not unread:
+            return ""
+        parts = [f"[{entry['source_agent']}] {entry['content']}" for entry in unread]
+        return "\n".join(parts)
+
+    def _mark_operator_followup(self, challenge_id: str):
+        with self._operator_followup_lock:
+            self._operator_followups.add(challenge_id)
+
+    def _has_operator_followup(self, challenge_id: str) -> bool:
+        with self._operator_followup_lock:
+            return challenge_id in self._operator_followups
+
+    def _consume_operator_followup(self, challenge_id: str) -> bool:
+        with self._operator_followup_lock:
+            if challenge_id not in self._operator_followups:
+                return False
+            self._operator_followups.discard(challenge_id)
+            return True
+
+    def _inject_unread_findings_into_prompt(self, challenge_id: str, agent_id: str, prompt: str) -> str:
+        """Attach unread swarm/operator guidance directly to a solver round prompt."""
+        from core.core.message_bus import MESSAGE_BUS
+
+        unread = MESSAGE_BUS.get_unread_for(challenge_id, agent_id)
+        if not unread:
+            return prompt
+
+        return (
+            f"{prompt}\n\n"
+            "Unread guidance from other contributors:\n"
+            f"{self._format_unread_findings(unread)}\n"
+            "Use these notes to avoid duplication and incorporate the latest operator guidance."
+        )
+
+    async def post_operator_message(self, challenge_id: str, message: str, author: str = "operator") -> tuple[bool, str]:
+        """Post an operator message into the live challenge context."""
+        from core.core.message_bus import MESSAGE_BUS
+
+        normalized = (message or "").strip()
+        if not normalized:
+            return False, "Message is empty."
+
+        timestamp = time.strftime("%H:%M:%S")
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return False, "Challenge not found."
+
+            chall.solver_logs += f"\n[{timestamp}] [OPERATOR] {normalized}\n"
+            session.commit()
+
+        MESSAGE_BUS.post_finding(challenge_id, author, normalized)
+        await self._send_discord_challenge_message(
+            challenge_id,
+            f"[{timestamp}] [OPERATOR] {normalized}",
+        )
+
+        is_active = challenge_id in self._active_tasks or challenge_id in self._launching
+        if is_active:
+            self._mark_operator_followup(challenge_id)
+            return True, "Operator message queued for the current solver and will trigger follow-up if needed."
+
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return False, "Challenge not found."
+            if chall.status == "Solved":
+                return True, "Challenge is already solved. Operator note saved to logs."
+
+        await self.launch_solver(challenge_id, preserve_context=True)
+        return True, "Operator message queued and a follow-up solver attempt with preserved context was launched."
+
+    def cleanup_challenge_state(self, challenge_id: str, preserve_bus: bool = False):
         """Drop per-challenge transient swarm state after completion."""
         from core.core.message_bus import MESSAGE_BUS
 
@@ -295,7 +372,8 @@ class CTFManager:
             self._last_submit_time.pop(challenge_id, None)
             self._confirmed_flags.pop(challenge_id, None)
 
-        MESSAGE_BUS.cleanup_task(challenge_id)
+        if not preserve_bus:
+            MESSAGE_BUS.cleanup_task(challenge_id)
 
     async def _send_discord_event_message(self, event_id: str, message: str) -> bool:
         with SessionLocal() as session:
@@ -391,12 +469,27 @@ class CTFManager:
         return await NOTIFICATION_MANAGER.send_discord_thread_message(thread_id, message)
 
     @staticmethod
-    def _reset_solver_attempt_state(chall: CTFChallenge):
-        """Start a fresh solver attempt for one challenge."""
+    def _reset_solver_attempt_state(chall: CTFChallenge, preserve_history: bool = False):
+        """Start a solver attempt for one challenge, optionally preserving prior logs."""
+        timestamp = time.strftime('%H:%M:%S')
         chall.status = "Solving"
         chall.last_attempt = time.time()
         chall.found_flag = None
-        chall.solver_logs = f"[{time.strftime('%H:%M:%S')}] Starting solver attempt.\n"
+        if preserve_history and chall.solver_logs:
+            chall.solver_logs = chall.solver_logs.rstrip() + (
+                f"\n\n[{timestamp}] Starting follow-up solver attempt with preserved context.\n"
+            )
+        else:
+            chall.solver_logs = f"[{timestamp}] Starting solver attempt.\n"
+
+    @staticmethod
+    def _build_attempt_context(logs: Optional[str], max_chars: int = 5000) -> str:
+        logs = (logs or "").strip()
+        if not logs:
+            return ""
+        if len(logs) <= max_chars:
+            return logs
+        return "... prior solver context truncated ...\n" + logs[-max_chars:]
 
     def _mark_challenge_stopped_or_failed(self, challenge_id: str, status: str, message: str):
         with SessionLocal() as session:
@@ -632,7 +725,7 @@ class CTFManager:
                 f"New CTF challenges discovered: {joined}{suffix}",
             )
 
-    async def launch_solver(self, challenge_id: str):
+    async def launch_solver(self, challenge_id: str, preserve_context: bool = False):
         """Launches a solver task for a specific challenge on the persistent loop."""
         if challenge_id in self._active_tasks or challenge_id in self._launching:
             logger.info(f"Solver already active for {challenge_id}")
@@ -647,14 +740,14 @@ class CTFManager:
         try:
             # Use call_soon_threadsafe because we are calling from Flask/Waitress thread (likely)
             self._loop.call_soon_threadsafe(
-                lambda: asyncio.create_task(self._task_wrapper(challenge_id))
+                lambda: asyncio.create_task(self._task_wrapper(challenge_id, preserve_context))
             )
         except Exception:
             self._launching.discard(challenge_id)
             raise
         return True
 
-    async def _task_wrapper(self, challenge_id: str):
+    async def _task_wrapper(self, challenge_id: str, preserve_context: bool = False):
         """Wrapper to track tasks in the persistent loop."""
         task = asyncio.current_task()
         self._active_tasks[challenge_id] = (task, self._loop)
@@ -668,7 +761,7 @@ class CTFManager:
                     "Solver stopped by user before execution started.",
                 )
                 return
-            await self.solve_challenge(challenge_id)
+            await self.solve_challenge(challenge_id, preserve_context=preserve_context)
         except asyncio.CancelledError:
             logger.info(f"Task wrapper: Solver for {challenge_id} was cancelled.")
             raise
@@ -687,6 +780,13 @@ class CTFManager:
                 if task_data and task_data[0] == task:
                     del self._active_tasks[challenge_id]
                     logger.info(f"Task wrapper: Cleaned up task for {challenge_id}")
+            if self._consume_operator_followup(challenge_id):
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    should_resume = bool(chall and chall.status != "Solved")
+                if should_resume:
+                    logger.info(f"Scheduling follow-up solver attempt for {challenge_id} after operator guidance")
+                    await self.launch_solver(challenge_id, preserve_context=True)
 
     def stop_solver_threadsafe(self, challenge_id: str):
         """Thread-safe way to cancel a solver task from any event loop or thread."""
@@ -1013,7 +1113,14 @@ class CTFManager:
                 "When found, output: FLAG: <flag_value>"
             )
 
-    def _build_prompt(self, chall: CTFChallenge, event: CTFEvent, workspace_path: str, sandbox_id: str = None) -> str:
+    def _build_prompt(
+        self,
+        chall: CTFChallenge,
+        event: CTFEvent,
+        workspace_path: str,
+        sandbox_id: str = None,
+        prior_context: str = "",
+    ) -> str:
         template = self.get_template_for_category(chall.category or "default")
         
         prompt = template.replace("{challenge_name}", chall.name)
@@ -1023,6 +1130,12 @@ class CTFManager:
         prompt = prompt.replace("{workspace_path}", workspace_path)
         prompt = prompt.replace("{event_name}", event.name)
         prompt = prompt.replace("{points}", str(chall.points))
+
+        if prior_context:
+            prompt += (
+                "\n\nPREVIOUS ATTEMPT CONTEXT (most recent solver logs):\n"
+                f"{prior_context}\n"
+            )
         
         prompt += "\n\nCRITICAL INSTRUCTIONS:\n"
         prompt += "1. DO NOT GUESS. Keep using tools until you have the flag.\n"
@@ -1212,10 +1325,15 @@ class CTFManager:
                         )
                         session.commit()
 
-            swarm_tasks = {
-                f"agent_{i}": self._build_swarm_round_prompt(prompt, f"agent_{i}", round_index, workflow)
-                for i in range(1, len(bridges) + 1)
-            }
+            swarm_tasks = {}
+            for i in range(1, len(bridges) + 1):
+                agent_id = f"agent_{i}"
+                round_prompt = self._build_swarm_round_prompt(prompt, agent_id, round_index, workflow)
+                swarm_tasks[agent_id] = self._inject_unread_findings_into_prompt(
+                    challenge_id,
+                    agent_id,
+                    round_prompt,
+                )
             results = await BRIDGE_MANAGER.run_swarm_with_bridges(swarm_tasks, bridges)
             discord_messages: List[str] = []
 
@@ -1249,7 +1367,7 @@ class CTFManager:
 
         return found_flag, successful_agent
 
-    async def solve_challenge(self, challenge_id: str):
+    async def solve_challenge(self, challenge_id: str, preserve_context: bool = False):
         """Launch the EMMU AI solver on a challenge."""
         sandbox_id = None
         try:
@@ -1264,7 +1382,8 @@ class CTFManager:
                 # FIX: Write "Solving" status to DB immediately, before any awaits.
                 # This ensures refresh_event_challenges sees the correct status even if
                 # it runs concurrently right after the task is created.
-                self._reset_solver_attempt_state(chall)
+                prior_context = self._build_attempt_context(chall.solver_logs) if preserve_context else ""
+                self._reset_solver_attempt_state(chall, preserve_history=preserve_context)
                 session.commit()
 
                 event_name = event.name
@@ -1315,7 +1434,13 @@ class CTFManager:
             # 3. Prepare Solver Prompt
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                prompt = self._build_prompt(chall, chall.event, local_dir, sandbox_id)
+                prompt = self._build_prompt(
+                    chall,
+                    chall.event,
+                    local_dir,
+                    sandbox_id,
+                    prior_context=prior_context,
+                )
                 event_enabled_agents = list(chall.event.enabled_agents or []) if chall and chall.event else []
                 session.commit()
 
@@ -1563,7 +1688,10 @@ class CTFManager:
                     session.commit()
             raise
         finally:
-            self.cleanup_challenge_state(challenge_id)
+            self.cleanup_challenge_state(
+                challenge_id,
+                preserve_bus=self._has_operator_followup(challenge_id),
+            )
             if sandbox_id:
                 logger.info(f"Force terminating Docker sandbox: {sandbox_id}")
                 threading.Thread(

@@ -2193,3 +2193,22 @@ def api_ctf_challenge_logs(challenge_id):
             "logs": chall.solver_logs,
             "found_flag": chall.found_flag
         })
+
+@app.route("/api/ctf/challenge/<challenge_id>/message", methods=["POST"])
+async def api_ctf_challenge_message(challenge_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.json or {}
+    message = (data.get("message") or "").strip()
+    if not message:
+        return jsonify({"error": "Message is required"}), 400
+
+    ok, status = await CTF_MANAGER.post_operator_message(
+        challenge_id,
+        message,
+        author="operator",
+    )
+    if not ok:
+        return jsonify({"error": status}), 400
+    return jsonify({"ok": True, "message": status})

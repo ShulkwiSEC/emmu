@@ -88,6 +88,36 @@ class TestCTFManagerSwarmFindings(unittest.TestCase):
         second_read = self.manager.get_swarm_findings(self.challenge_id, "agent_1")
         self.assertEqual(second_read, "No new findings from other swarm agents.")
 
+    def test_inject_unread_findings_into_prompt_includes_operator_guidance(self):
+        MESSAGE_BUS.post_finding(self.challenge_id, "operator", "Try XOR with a single-byte key")
+        MESSAGE_BUS.post_finding(self.challenge_id, "agent_2", "I found base64 padding anomalies")
+
+        prompt = self.manager._inject_unread_findings_into_prompt(
+            self.challenge_id,
+            "agent_1",
+            "base prompt",
+        )
+
+        self.assertIn("Unread guidance from other contributors", prompt)
+        self.assertIn("[operator] Try XOR with a single-byte key", prompt)
+        self.assertIn("[agent_2] I found base64 padding anomalies", prompt)
+
+    def test_cleanup_challenge_state_can_preserve_message_bus(self):
+        MESSAGE_BUS.post_finding(self.challenge_id, "operator", "keep this note")
+
+        self.manager.cleanup_challenge_state(self.challenge_id, preserve_bus=True)
+
+        preserved = MESSAGE_BUS.get_unread_for(self.challenge_id, "agent_1")
+        self.assertEqual(len(preserved), 1)
+        self.assertEqual(preserved[0]["content"], "keep this note")
+
+    def test_operator_followup_marker_roundtrip(self):
+        self.assertFalse(self.manager._has_operator_followup(self.challenge_id))
+        self.manager._mark_operator_followup(self.challenge_id)
+        self.assertTrue(self.manager._has_operator_followup(self.challenge_id))
+        self.assertTrue(self.manager._consume_operator_followup(self.challenge_id))
+        self.assertFalse(self.manager._has_operator_followup(self.challenge_id))
+
 
 class TestCTFManagerAutosolve(unittest.TestCase):
     def setUp(self):
@@ -188,6 +218,26 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIsNone(chall.found_flag)
         self.assertEqual(chall.solver_logs, "[14:40:52] Starting solver attempt.\n")
 
+    def test_reset_solver_attempt_state_can_preserve_logs_for_followup(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            status="Failed",
+            last_attempt=None,
+            solver_logs="[14:40:52] old logs\n[14:41:00] blocker",
+            found_flag="flag{old}",
+        )
+
+        with (
+            patch("core.ctf.manager.time.time", return_value=1234.5),
+            patch("core.ctf.manager.time.strftime", return_value="15:10:11"),
+        ):
+            manager._reset_solver_attempt_state(chall, preserve_history=True)
+
+        self.assertEqual(chall.status, "Solving")
+        self.assertIsNone(chall.found_flag)
+        self.assertIn("[14:40:52] old logs", chall.solver_logs)
+        self.assertIn("[15:10:11] Starting follow-up solver attempt with preserved context.", chall.solver_logs)
+
     def test_build_swarm_round_prompt_uses_continuation_after_round_one(self):
         manager = CTFManager()
         first = manager._build_swarm_round_prompt("base prompt", "agent_1", 1)
@@ -238,6 +288,23 @@ class TestCTFManagerSolverReset(unittest.TestCase):
 
         self.assertIn("First confirm the emmu MCP connection", prompt)
         self.assertIn("verify_flag", prompt)
+
+    def test_build_prompt_includes_prior_context_when_provided(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            id="challenge-1",
+            name="Challenge One",
+            category="crypto",
+            description="desc",
+            points=100,
+        )
+        event = SimpleNamespace(name="Event", flag_format=r"LSE\{.*\}")
+
+        with patch.object(manager, "get_template_for_category", return_value="Task in {workspace_path}"):
+            prompt = manager._build_prompt(chall, event, "/tmp/workspace", prior_context="[old] prior logs")
+
+        self.assertIn("PREVIOUS ATTEMPT CONTEXT", prompt)
+        self.assertIn("[old] prior logs", prompt)
 
 
 if __name__ == "__main__":
