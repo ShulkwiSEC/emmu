@@ -17,6 +17,7 @@ from core.emmu.writeups import WRITEUP_MANAGER
 from core.emmu.knowledge.skills import search_skills
 from core.core.config import Config
 from core.ctf.manager import CTF_MANAGER
+from core.ctf.playbooks import get_category_playbook
 from core.core.database import SessionLocal, CTFEvent, CTFChallenge
 from integrations.bugbounty.hackerone import HackerOneClient
 from integrations.bugbounty.Intigriti import IntigritiClient
@@ -659,6 +660,46 @@ def get_ctf_challenge_logs(challenge_id: str) -> str:
             return "Challenge not found."
         
         return f"Status: {chall.status}\nLogs:\n{chall.solver_logs}"
+
+@function_tool
+def get_ctf_solver_playbook(challenge_id: str = "", category: str = "") -> str:
+    """
+    Retrieve emmu's category-specific CTF solving playbook.
+    Provide either a challenge_id or a category name.
+    """
+    resolved_category = (category or "").strip()
+    if challenge_id and not resolved_category:
+        with SessionLocal() as db_session:
+            chall = db_session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return "Challenge not found."
+            resolved_category = chall.category or "misc"
+
+    return get_category_playbook(resolved_category or "misc")
+
+@function_tool
+def get_ctf_challenge_snapshot(challenge_id: str) -> str:
+    """
+    Inspect artifact readiness for a challenge: workspace health, downloaded files, and recent solved history.
+    """
+    with SessionLocal() as db_session:
+        chall = db_session.query(CTFChallenge).filter_by(id=challenge_id).first()
+        if not chall:
+            return "Challenge not found."
+
+        workspace_path = os.path.join(
+            CTF_MANAGER.workspace_root,
+            chall.event.name,
+            chall.name.replace(" ", "_").replace("/", "_"),
+        )
+        snapshot = CTF_MANAGER._build_workspace_snapshot(chall, workspace_path)
+        history = CTF_MANAGER._summarize_similar_solves(chall)
+        return (
+            f"Category: {chall.category or 'Unknown'}\n"
+            f"Playbook:\n{get_category_playbook(chall.category)}\n\n"
+            f"Workspace Snapshot:\n{snapshot}\n\n"
+            f"Recent Solved History:\n{history}"
+        )
 
 @function_tool
 def delete_ctf_event(event_id: str) -> str:

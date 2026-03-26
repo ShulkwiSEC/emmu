@@ -53,7 +53,7 @@ class GeminiCLIBridge(BaseBridge):
         self._installed = False
         self.log_file = os.path.join(Config.LOGS_DIR, "gemini.log")
         self.model = (
-            os.getenv("GEMINI_BRIDGE_MODEL")
+            os.getenv("GEMINI_BRIDGE_MODEL","gemini-3-flash-preview")
             or getattr(Config, "GEMINI_MODEL", "")
             or ""
         )

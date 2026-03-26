@@ -15,6 +15,7 @@ from core.core.bridges.manager import BRIDGE_MANAGER
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.ctf.api_clients.ctfd import CTFdClient
 from core.ctf.api_clients.rctf import RCTFClient
+from core.ctf.playbooks import get_category_playbook, infer_tactic_tags
 
 logger = logging.getLogger("emmu-ctf-manager")
 
@@ -766,11 +767,12 @@ class CTFManager:
             logger.info(f"Task wrapper: Solver for {challenge_id} was cancelled.")
             raise
         except Exception as e:
-            logger.error(f"Task wrapper error for {challenge_id}: {e}")
+            logger.exception(f"Task wrapper error for {challenge_id}")
+            detail = str(e).strip() or e.__class__.__name__
             self._mark_challenge_stopped_or_failed(
                 challenge_id,
                 "Failed",
-                f"Solver stopped after internal error: {e}",
+                f"Solver stopped after internal error: {detail}",
             )
         finally:
             self._stop_requested.discard(challenge_id)
@@ -1113,6 +1115,90 @@ class CTFManager:
                 "When found, output: FLAG: <flag_value>"
             )
 
+    @staticmethod
+    def _build_workspace_snapshot(chall: CTFChallenge, workspace_path: str) -> str:
+        snapshot_lines: List[str] = []
+        expected_files = getattr(chall, "files", None) or []
+        if expected_files:
+            expected_names = [f.get("name") or os.path.basename(f.get("local_path") or "") for f in expected_files]
+            expected_names = [name for name in expected_names if name][:6]
+            snapshot_lines.append(
+                "Platform attachments recorded: "
+                + (", ".join(expected_names) if expected_names else "yes")
+            )
+        else:
+            snapshot_lines.append("Platform attachments recorded: none")
+
+        local_files: List[str] = []
+        html_like: List[str] = []
+        workspace_exists = os.path.isdir(workspace_path)
+        if workspace_exists:
+            for root, _, files in os.walk(workspace_path):
+                for name in files:
+                    rel_path = os.path.relpath(os.path.join(root, name), workspace_path).replace("\\", "/")
+                    local_files.append(rel_path)
+                    if len(local_files) >= 12:
+                        break
+                if len(local_files) >= 12:
+                    break
+
+            for rel_path in local_files[:5]:
+                abs_path = os.path.join(workspace_path, rel_path)
+                try:
+                    with open(abs_path, "r", encoding="utf-8", errors="ignore") as handle:
+                        sample = handle.read(512)
+                    lowered = sample.lower()
+                    if "<html" in lowered or "403 forbidden" in lowered or "ctfd" in lowered:
+                        html_like.append(rel_path)
+                except OSError:
+                    continue
+
+        if not workspace_exists:
+            snapshot_lines.append("Local workspace status: missing")
+        elif not local_files:
+            snapshot_lines.append("Local workspace status: empty")
+        else:
+            snapshot_lines.append(f"Local workspace files ({len(local_files)} sampled): {', '.join(local_files[:8])}")
+
+        if html_like:
+            snapshot_lines.append(
+                "Possible bad downloads detected: "
+                + ", ".join(html_like[:4])
+                + " look like saved HTML/error pages instead of real artifacts"
+            )
+
+        return "\n".join(snapshot_lines)
+
+    @staticmethod
+    def _summarize_similar_solves(chall: CTFChallenge) -> str:
+        if SessionLocal is None:
+            return "No recent solved-history examples recorded for this category."
+        with SessionLocal() as session:
+            query = (
+                session.query(CTFChallenge, CTFEvent)
+                .join(CTFEvent, CTFChallenge.event_id == CTFEvent.id)
+                .filter(CTFChallenge.status == "Solved", CTFChallenge.id != chall.id)
+            )
+            if chall.category:
+                query = query.filter(CTFChallenge.category == chall.category)
+
+            rows = query.order_by(CTFChallenge.last_attempt.desc(), CTFChallenge.created_at.desc()).limit(4).all()
+
+        if not rows:
+            return "No recent solved-history examples recorded for this category."
+
+        history_lines: List[str] = []
+        for solved_chall, solved_event in rows:
+            tags = infer_tactic_tags([
+                solved_chall.description or "",
+                solved_chall.solver_logs or "",
+            ])
+            tag_text = ", ".join(tags[:4]) if tags else "general analysis"
+            history_lines.append(
+                f"- {solved_event.name} / {solved_chall.name}: tactics seen -> {tag_text}"
+            )
+        return "\n".join(history_lines)
+
     def _build_prompt(
         self,
         chall: CTFChallenge,
@@ -1130,6 +1216,18 @@ class CTFManager:
         prompt = prompt.replace("{workspace_path}", workspace_path)
         prompt = prompt.replace("{event_name}", event.name)
         prompt = prompt.replace("{points}", str(chall.points))
+        prompt += (
+            "\n\nCATEGORY PLAYBOOK:\n"
+            f"{get_category_playbook(chall.category)}"
+        )
+        prompt += (
+            "\nWORKSPACE SNAPSHOT:\n"
+            f"{self._build_workspace_snapshot(chall, workspace_path)}\n"
+        )
+        prompt += (
+            "\nRECENT SOLVED HISTORY:\n"
+            f"{self._summarize_similar_solves(chall)}\n"
+        )
 
         if prior_context:
             prompt += (
@@ -1142,16 +1240,17 @@ class CTFManager:
         prompt += (
             f"2. First confirm the emmu MCP connection by calling one of these tools immediately: "
             f"`get_ctf_challenge_logs(challenge_id='{chall.id}')`, "
+            f"`get_ctf_challenge_snapshot(challenge_id='{chall.id}')`, "
             f"`get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')`, "
             "`search_skills_knowledge(query='...')`.\n"
         )
         prompt += (
-            "   Empty results from `list_mcp_resources` or `list_mcp_resource_templates` do not mean emmu tools are unavailable. "
-            "emmu mainly exposes tools, so directly call the tool you need and only report MCP as unavailable if that tool call fails.\n"
+            "   Empty MCP resource/template listings do not mean emmu tools are unavailable. "
+            "emmu mainly exposes tools, so directly call the tool you need.\n"
         )
         prompt += (
-            f"3. You MUST verify candidates using the `verify_flag` MCP tool with challenge_id '{chall.id}' "
-            "and your current swarm agent_id before answering.\n"
+            f"3. Use the `verify_flag` tool with challenge_id '{chall.id}' and your current swarm agent_id when it is available. "
+            "If it is unavailable but you have strong evidence from real analysis, still return `FLAG: <flag_value>` and emmu will attempt final platform verification.\n"
         )
         prompt += (
             f"4. Regularly check `get_swarm_findings(task_id='{chall.id}', agent_id='<your swarm id>')` "
@@ -1163,11 +1262,16 @@ class CTFManager:
         )
         prompt += (
             "6. EMMU MCP tools you should actively use: `verify_flag`, `get_swarm_findings`, "
-            "`broadcast_finding`, `get_ctf_challenge_logs`, and `search_skills_knowledge`.\n"
+            "`broadcast_finding`, `get_ctf_challenge_logs`, `get_ctf_challenge_snapshot`, "
+            "`get_ctf_solver_playbook`, and `search_skills_knowledge`.\n"
+        )
+        prompt += (
+            "7. Never expose internal emmu function names, MCP server names, bridge workflow details, absolute local paths, "
+            "UUIDs, or internal verification mechanics in your user-facing answer. Summarize blockers generically.\n"
         )
         if sandbox_id:
             prompt += (
-                "7. A dedicated Docker sandbox is running for this challenge. "
+                "8. A dedicated Docker sandbox is running for this challenge. "
                 "Use your bridge's available shell/tooling to work against the sandboxed challenge environment.\n"
             )
             prompt += (
@@ -1181,7 +1285,7 @@ class CTFManager:
                 "   `/challenge/distfiles` is the path inside the Docker sandbox, not necessarily in your current host shell. "
                 "If that path is absent, continue working from the host workspace path shown above.\n"
             )
-            prompt += f"8. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
+            prompt += f"9. Challenge files are mounted at `/challenge/distfiles` inside the sandbox.\n"
         
         try:
             files = os.listdir(workspace_path)
@@ -1258,8 +1362,8 @@ class CTFManager:
             "1. verify a flag and return exactly `FLAG: <flag_value>`, or\n"
             "2. report a concrete blocker with evidence and the next technical step.\n"
             "Check shared findings again before duplicating work.\n"
-            "Do not claim MCP tools are unavailable unless you attempted a tool call and include the exact tool error.\n"
-            "Empty MCP resource/template listings are not evidence that emmu tools are unavailable."
+            "If internal tooling or verification is unavailable, summarize that blocker generically and keep pushing local analysis.\n"
+            "Never expose internal function names, server names, raw tool calls, UUIDs, or absolute local paths in your answer."
         )
 
     @staticmethod
@@ -1271,6 +1375,87 @@ class CTFManager:
         candidate = candidate.strip("\"'")
         candidate = re.sub(r"^[`'\"]+|[`'\"]+$", "", candidate).strip()
         return candidate
+
+    @staticmethod
+    def _looks_like_flag(candidate: str) -> bool:
+        if not candidate:
+            return False
+        lowered = candidate.lower()
+        if "..." in candidate or "<flag" in lowered or "flag_value" in lowered:
+            return False
+        if "{" not in candidate or "}" not in candidate:
+            return False
+        return re.fullmatch(r"[A-Za-z0-9_!@#$%^&*+=:./\\-]{2,64}\{[^{}\n]{1,256}\}", candidate) is not None
+
+    @classmethod
+    def _find_flag_candidates(cls, text: str) -> List[str]:
+        seen: List[str] = []
+        for match in re.finditer(r"([A-Za-z0-9_!@#$%^&*+=:./\\-]{2,64}\{[^{}\n]{1,256}\})", text or ""):
+            candidate = cls._sanitize_flag_candidate(match.group(1))
+            if cls._looks_like_flag(candidate) and candidate not in seen:
+                seen.append(candidate)
+        return seen
+
+    @staticmethod
+    def _sanitize_response_for_logs(response: str) -> str:
+        if not response:
+            return response
+
+        sanitized = response
+        workspace_root = os.path.normpath(Config.WORKSPACE_DIR).replace("\\", "/").rstrip("/")
+        if workspace_root:
+            sanitized = sanitized.replace(workspace_root, "[workspace]")
+        sanitized = sanitized.replace("/challenge/distfiles", "[sandbox files]")
+
+        sanitized = re.sub(
+            r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
+            "[challenge-id]",
+            sanitized,
+        )
+
+        tool_names = [
+            "get_ctf_challenge_logs",
+            "get_swarm_findings",
+            "broadcast_finding",
+            "verify_flag",
+            "search_skills_knowledge",
+            "list_mcp_resources",
+            "list_mcp_resource_templates",
+            "read_mcp_resource",
+        ]
+        for tool_name in tool_names:
+            sanitized = re.sub(rf"\b{re.escape(tool_name)}\b", "internal tool", sanitized)
+
+        replacements = {
+            "unknown MCP server 'emmu'": "internal tool bridge unavailable",
+            "The required emmu MCP tools are not exposed here.": "The internal verification bridge is unavailable in this session.",
+            "The requested emmu MCP tools, including `verify_flag`, are not exposed in this session, so MCP-side verification was not possible here.": "The internal verification bridge was unavailable in this session, so platform verification could not be performed from inside the agent response.",
+            "The requested emmu MCP actions (`get_ctf_challenge_logs`, `get_swarm_findings`, `broadcast_finding`, `verify_flag`) are not exposed in this session, so MCP-side verification could not be performed here.": "The internal verification bridge was unavailable in this session, so platform verification could not be performed from inside the agent response.",
+            "Empty MCP resource/template listings are not evidence that emmu tools are unavailable.": "Empty internal resource listings do not prove the verification bridge is unavailable.",
+        }
+        for old, new in replacements.items():
+            sanitized = sanitized.replace(old, new)
+
+        sanitized_lines: List[str] = []
+        for raw_line in sanitized.splitlines():
+            line = raw_line
+            lowered = line.lower()
+
+            if line.strip().startswith("FLAG:"):
+                sanitized_lines.append(line)
+                continue
+
+            if "internal tool" in line or "mcp" in lowered:
+                sanitized_lines.append("Internal tool bridge unavailable in this session.")
+                continue
+
+            if "docker daemon socket" in lowered or "operation not permitted" in lowered:
+                sanitized_lines.append("Direct sandbox or outbound network access was blocked in this session.")
+                continue
+
+            sanitized_lines.append(line)
+
+        return "\n".join(sanitized_lines)
 
     @classmethod
     def _extract_flag_from_response(cls, response: str, flag_format: Optional[str]) -> Optional[str]:
@@ -1285,18 +1470,50 @@ class CTFManager:
             candidate = cls._sanitize_flag_candidate(line.split("FLAG:", 1)[1])
             if not candidate:
                 continue
-            lowered = candidate.lower()
-            if "..." in candidate or "<flag" in lowered or "flag_value" in lowered:
-                continue
-            if "{" not in candidate or "}" not in candidate:
+            if not cls._looks_like_flag(candidate):
                 continue
             if flag_format:
                 try:
                     if not re.fullmatch(flag_format, candidate):
-                        continue
+                        pass
+                    else:
+                        return candidate
                 except re.error:
-                    pass
-            return candidate
+                    return candidate
+            else:
+                return candidate
+
+        fallback_keywords = ("candidate", "recovered", "found", "contains", "returned", "confirmed")
+        scored_candidates: List[str] = []
+        generic_candidates: List[str] = []
+        for raw_line in response.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            candidates = cls._find_flag_candidates(line)
+            if not candidates:
+                continue
+            lowered = line.lower()
+            if any(keyword in lowered for keyword in fallback_keywords):
+                scored_candidates.extend(candidates)
+            else:
+                generic_candidates.extend(candidates)
+
+        for pool in (scored_candidates, generic_candidates):
+            for candidate in pool:
+                if flag_format:
+                    try:
+                        if re.fullmatch(flag_format, candidate):
+                            return candidate
+                    except re.error:
+                        return candidate
+                else:
+                    return candidate
+
+        if scored_candidates:
+            return scored_candidates[0]
+        if generic_candidates:
+            return generic_candidates[0]
 
         return None
 
@@ -1346,10 +1563,11 @@ class CTFManager:
                     response = (response or "").strip()
                     if not response:
                         response = "[ERROR] Bridge returned an empty response."
+                    public_response = self._sanitize_response_for_logs(response)
 
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{public_response}\n"
                     discord_messages.append(
-                        f"[{time.strftime('%H:%M:%S')}] {agent_id} Response\n{response}"
+                        f"[{time.strftime('%H:%M:%S')}] {agent_id} Response\n{public_response}"
                     )
 
                     candidate_flag = self._extract_flag_from_response(response, chall.event.flag_format if chall.event else None)

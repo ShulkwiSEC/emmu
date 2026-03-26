@@ -247,7 +247,7 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIn("[Swarm ID: agent_1]", first)
         self.assertNotIn("base prompt", second)
         self.assertIn("Continue from your previous work", second)
-        self.assertIn("Do not claim MCP tools are unavailable", second)
+        self.assertIn("summarize that blocker generically", second)
 
     def test_build_swarm_round_prompt_assigns_first_round_role(self):
         manager = CTFManager()
@@ -259,6 +259,14 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         response = "I cannot honestly output `FLAG: ...` from this environment."
         self.assertIsNone(manager._extract_flag_from_response(response, r"LSE\{.*\}"))
 
+    def test_extract_flag_from_response_falls_back_to_candidate_in_prose(self):
+        manager = CTFManager()
+        response = "The locally recovered candidate is zerodays{file_friends}, but I could not verify it here."
+        self.assertEqual(
+            manager._extract_flag_from_response(response, r"ZeroDays\{.*\}"),
+            "zerodays{file_friends}",
+        )
+
     def test_extract_flag_from_response_strips_markdown_ticks(self):
         manager = CTFManager()
         response = "FLAG: `LSE{1a_JAVa_D_bomb_Atomik}`"
@@ -266,6 +274,23 @@ class TestCTFManagerSolverReset(unittest.TestCase):
             manager._extract_flag_from_response(response, r"LSE\{.*\}"),
             "LSE{1a_JAVa_D_bomb_Atomik}",
         )
+
+    def test_sanitize_response_for_logs_redacts_internal_details(self):
+        manager = CTFManager()
+        response = (
+            "list_mcp_resources(server=\"emmu\") -> unknown MCP server 'emmu'\n"
+            f"Workspace: {manager.workspace_root}/Event/Challenge\n"
+            "Use verify_flag(challenge_id='123e4567-e89b-12d3-a456-426614174000') next.\n"
+            "FLAG: ZeroDays{visible_flag}"
+        )
+        sanitized = manager._sanitize_response_for_logs(response)
+
+        self.assertNotIn("list_mcp_resources", sanitized)
+        self.assertNotIn("verify_flag", sanitized)
+        self.assertNotIn(manager.workspace_root.replace("\\", "/"), sanitized)
+        self.assertNotIn("123e4567-e89b-12d3-a456-426614174000", sanitized)
+        self.assertIn("Internal tool bridge unavailable in this session.", sanitized)
+        self.assertIn("FLAG: ZeroDays{visible_flag}", sanitized)
 
     def test_already_solved_status_is_detected(self):
         manager = CTFManager()
@@ -287,7 +312,10 @@ class TestCTFManagerSolverReset(unittest.TestCase):
             prompt = manager._build_prompt(chall, event, "/tmp/workspace")
 
         self.assertIn("First confirm the emmu MCP connection", prompt)
+        self.assertIn("get_ctf_challenge_snapshot", prompt)
         self.assertIn("verify_flag", prompt)
+        self.assertIn("CATEGORY PLAYBOOK", prompt)
+        self.assertIn("WORKSPACE SNAPSHOT", prompt)
 
     def test_build_prompt_includes_prior_context_when_provided(self):
         manager = CTFManager()
