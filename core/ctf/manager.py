@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import logging
 import os
 import uuid
@@ -39,6 +40,8 @@ class CTFManager:
         self._event_campaign_lock = threading.Lock()
         # Per-challenge async locks to prevent duplicate Discord thread creation
         self._discord_thread_locks: dict[str, asyncio.Lock] = {}
+        self._discord_message_lock = threading.Lock()
+        self._discord_message_cache: dict[str, dict[str, float]] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._scheduler_running = True
         self._submission_state_lock = threading.Lock()
@@ -61,6 +64,10 @@ class CTFManager:
     DEFAULT_SWARM_ROUNDS = 3
     DEFAULT_SOLVER_WORKFLOW = "collaborative_swarm"
     VALID_SOLVER_WORKFLOWS = {"collaborative_swarm", "single_bridge"}
+    DISCORD_DEDUPE_TTL_S = 900
+    MAX_FLAG_CANDIDATES_PER_RUN = 2
+    MAX_DISCORD_SUMMARY_LEN = 220
+    MAX_SWARM_FINDING_LEN = 320
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -330,8 +337,6 @@ class CTFManager:
 
     async def post_operator_message(self, challenge_id: str, message: str, author: str = "operator") -> tuple[bool, str]:
         """Post an operator message into the live challenge context."""
-        from core.core.message_bus import MESSAGE_BUS
-
         normalized = (message or "").strip()
         if not normalized:
             return False, "Message is empty."
@@ -345,7 +350,7 @@ class CTFManager:
             chall.solver_logs += f"\n[{timestamp}] [OPERATOR] {normalized}\n"
             session.commit()
 
-        MESSAGE_BUS.post_finding(challenge_id, author, normalized)
+        self.record_swarm_finding(challenge_id, author, normalized)
         await self._send_discord_challenge_message(
             challenge_id,
             f"[{timestamp}] [OPERATOR] {normalized}",
@@ -377,8 +382,228 @@ class CTFManager:
             self._last_submit_time.pop(challenge_id, None)
             self._confirmed_flags.pop(challenge_id, None)
 
+        with self._discord_message_lock:
+            self._discord_message_cache.pop(challenge_id, None)
+
         if not preserve_bus:
             MESSAGE_BUS.cleanup_task(challenge_id)
+
+    @classmethod
+    def _get_max_flag_candidates_per_run(cls) -> int:
+        try:
+            configured = int(os.getenv("EMMU_MAX_FLAG_CANDIDATES_PER_RUN", str(cls.MAX_FLAG_CANDIDATES_PER_RUN)))
+        except (TypeError, ValueError):
+            configured = cls.MAX_FLAG_CANDIDATES_PER_RUN
+        return max(1, min(5, configured))
+
+    @staticmethod
+    def _normalize_response_fingerprint(response: str) -> str:
+        normalized = re.sub(r"\s+", " ", (response or "").strip().lower())
+        if len(normalized) > 1500:
+            normalized = normalized[:1500]
+        return hashlib.sha1(normalized.encode("utf-8", errors="ignore")).hexdigest()
+
+    @classmethod
+    def _summarize_agent_response(cls, response: str) -> str:
+        lines: List[str] = []
+        for raw_line in (response or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            lowered = line.lower()
+            if line.startswith("[") and "]" in line:
+                continue
+            if lowered.startswith("analysis report"):
+                continue
+            if lowered.startswith("flag:"):
+                continue
+            lines.append(line)
+            if len(lines) >= 2:
+                break
+
+        summary = " ".join(lines) if lines else "No useful result reported."
+        summary = re.sub(r"\s+", " ", summary).strip()
+        if len(summary) > cls.MAX_DISCORD_SUMMARY_LEN:
+            summary = summary[: cls.MAX_DISCORD_SUMMARY_LEN - 3].rstrip() + "..."
+        return summary
+
+    @staticmethod
+    def _extract_report_section(response: str, *section_names: str) -> str:
+        if not response:
+            return ""
+        for section_name in section_names:
+            pattern = rf"(?ims)^\[{re.escape(section_name)}\]\s*(.*?)(?=^\[[A-Z_]+\]|\Z)"
+            match = re.search(pattern, response)
+            if match:
+                return match.group(1).strip()
+        return ""
+
+    @classmethod
+    def _normalize_swarm_finding(cls, finding: str) -> str:
+        cleaned_lines: List[str] = []
+        for raw_line in (finding or "").splitlines():
+            line = re.sub(r"^[\s\-*•\d\.\)\(]+", "", raw_line).strip()
+            if not line:
+                continue
+            lowered = line.lower()
+            if lowered.startswith(("flag:", "candidate:", "analysis report")):
+                continue
+            if any(marker in lowered for marker in (
+                "no useful result",
+                "nothing found",
+                "still investigating",
+                "need more analysis",
+            )):
+                continue
+            cleaned_lines.append(re.sub(r"\s+", " ", line))
+            if len(cleaned_lines) >= 3:
+                break
+
+        if not cleaned_lines:
+            return ""
+
+        normalized = " | ".join(cleaned_lines)
+        if len(normalized) > cls.MAX_SWARM_FINDING_LEN:
+            normalized = normalized[: cls.MAX_SWARM_FINDING_LEN - 3].rstrip() + "..."
+        return normalized
+
+    @classmethod
+    def _extract_swarm_finding_from_response(cls, response: str) -> str:
+        finding_block = cls._extract_report_section(response, "FINDINGS", "KEY_FINDINGS")
+        hypothesis_block = cls._extract_report_section(response, "HYPOTHESIS", "CURRENT_HYPOTHESIS")
+        next_block = cls._extract_report_section(response, "NEXT", "NEXT_STEP")
+
+        finding_parts: List[str] = []
+        normalized_findings = cls._normalize_swarm_finding(finding_block)
+        normalized_hypothesis = cls._normalize_swarm_finding(hypothesis_block)
+        normalized_next = cls._normalize_swarm_finding(next_block)
+
+        if normalized_findings:
+            finding_parts.append(f"Findings: {normalized_findings}")
+        if normalized_hypothesis:
+            finding_parts.append(f"Hypothesis: {normalized_hypothesis}")
+        if normalized_next:
+            finding_parts.append(f"Next: {normalized_next}")
+
+        return " ".join(finding_parts).strip()
+
+    def record_swarm_finding(self, challenge_id: str, agent_id: str, finding: str) -> bool:
+        from core.core.message_bus import MESSAGE_BUS
+
+        normalized = self._normalize_swarm_finding(finding)
+        if not normalized:
+            return False
+        return MESSAGE_BUS.post_finding(challenge_id, agent_id, normalized)
+
+    @staticmethod
+    def _bundled_ctf_sandbox_dockerfile() -> str:
+        return os.path.join(Config.BASE_DIR, "sandbox", "Dockerfile.sandbox")
+
+    @staticmethod
+    def _bundled_ctf_sandbox_context() -> str:
+        return Config.BASE_DIR
+
+    @staticmethod
+    def _docker_image_exists(image_name: str) -> bool:
+        result = subprocess.run(
+            ["docker", "image", "inspect", image_name],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result.returncode == 0
+
+    def _ensure_ctf_sandbox_image(self) -> str:
+        preferred_image = Config.CTF_SANDBOX_IMAGE
+        fallback_image = Config.CTF_SANDBOX_FALLBACK_IMAGE
+
+        if self._docker_image_exists(preferred_image):
+            return preferred_image
+
+        dockerfile_path = self._bundled_ctf_sandbox_dockerfile()
+        if not Config.CTF_SANDBOX_AUTOBUILD or not os.path.isfile(dockerfile_path):
+            logger.warning(
+                "Bundled CTF sandbox image unavailable; falling back to %s",
+                fallback_image,
+            )
+            return fallback_image
+
+        logger.info("Building bundled CTF sandbox image: %s", preferred_image)
+        result = subprocess.run(
+            [
+                "docker",
+                "build",
+                "-f",
+                dockerfile_path,
+                "-t",
+                preferred_image,
+                self._bundled_ctf_sandbox_context(),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0:
+            return preferred_image
+
+        logger.warning(
+            "Failed to build bundled CTF sandbox image %s: %s",
+            preferred_image,
+            (result.stderr or result.stdout or "").strip()[:500],
+        )
+        return fallback_image
+
+    @staticmethod
+    def _start_ctf_sandbox_container(
+        sandbox_id: str,
+        distfiles_dir: str,
+        workspace_dir: str,
+        sandbox_image: str,
+    ) -> None:
+        run_variants = [
+            [
+                "docker", "run", "-d", "--rm", "--name", sandbox_id,
+                "--add-host", "host.docker.internal:host-gateway",
+                "-v", f"{distfiles_dir}:/challenge/distfiles:ro",
+                "-v", f"{workspace_dir}:/challenge/workspace",
+                sandbox_image, "sleep", "infinity",
+            ],
+            [
+                "docker", "run", "-d", "--rm", "--name", sandbox_id,
+                "-v", f"{distfiles_dir}:/challenge/distfiles:ro",
+                "-v", f"{workspace_dir}:/challenge/workspace",
+                sandbox_image, "sleep", "infinity",
+            ],
+        ]
+        last_error = ""
+        for cmd in run_variants:
+            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if result.returncode == 0:
+                return
+            last_error = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(last_error or f"Failed to start sandbox container {sandbox_id}")
+
+    def _should_send_discord_message(self, challenge_id: str, message: str) -> bool:
+        normalized = (message or "").strip()
+        if not normalized:
+            return False
+
+        now = time.monotonic()
+        digest = hashlib.sha1(normalized.encode("utf-8", errors="ignore")).hexdigest()
+        with self._discord_message_lock:
+            recent = self._discord_message_cache.setdefault(challenge_id, {})
+            expired = [
+                key for key, sent_at in recent.items()
+                if now - sent_at > self.DISCORD_DEDUPE_TTL_S
+            ]
+            for key in expired:
+                recent.pop(key, None)
+
+            if digest in recent:
+                return False
+
+            recent[digest] = now
+            return True
 
     async def _send_discord_event_message(self, event_id: str, message: str) -> bool:
         with SessionLocal() as session:
@@ -470,6 +695,8 @@ class CTFManager:
 
     async def _send_discord_challenge_message(self, challenge_id: str, message: str) -> bool:
         if not NOTIFICATION_MANAGER.discord_enabled:
+            return False
+        if not self._should_send_discord_message(challenge_id, message):
             return False
 
         with SessionLocal() as session:
@@ -709,6 +936,7 @@ class CTFManager:
                         description=details.get("description", ""),
                         points=details.get("points", rc["points"]),
                         files=details.get("files", []),
+                        challenge_meta=details.get("metadata", {}),
                         status="Solved" if rc.get("status") == "Solved" else "Unsolved"
                     )
                     session.add(new_chall)
@@ -1228,6 +1456,7 @@ class CTFManager:
         return "\n".join(history_lines)
 
     def _build_prompt(self, chall, event, workspace_path, sandbox_id=None, prior_context=""):
+        challenge_meta = dict(getattr(chall, "challenge_meta", None) or {})
         return build_challenge_prompt(
             challenge_id=chall.id,
             challenge_name=chall.name,
@@ -1239,6 +1468,10 @@ class CTFManager:
             workspace_path=workspace_path,
             files_meta=chall.files or [],
             sandbox_id=sandbox_id,
+            connection_info=challenge_meta.get("connection_info", ""),
+            hints=challenge_meta.get("hints", []),
+            tags=challenge_meta.get("tags", []),
+            solves=challenge_meta.get("solves"),
             prior_context=prior_context,
             similar_solves=self._summarize_similar_solves(chall),
         )
@@ -1389,64 +1622,41 @@ class CTFManager:
         return "\n".join(sanitized_lines)
 
     @classmethod
-    def _extract_flag_from_response(cls, response: str, flag_format: Optional[str]) -> Optional[str]:
-        if not response:
-            return None
-
-        for raw_line in response.splitlines():
-            line = raw_line.strip()
-            if not line.startswith("FLAG:"):
-                continue
-
-            candidate = cls._sanitize_flag_candidate(line.split("FLAG:", 1)[1])
-            if not candidate:
-                continue
-            if not cls._looks_like_flag(candidate):
-                continue
-            if flag_format:
-                try:
-                    if not re.fullmatch(flag_format, candidate):
-                        pass
-                    else:
-                        return candidate
-                except re.error:
-                    return candidate
-            else:
-                return candidate
-
-        fallback_keywords = ("candidate", "recovered", "found", "contains", "returned", "confirmed")
-        scored_candidates: List[str] = []
-        generic_candidates: List[str] = []
-        for raw_line in response.splitlines():
+    def _extract_explicit_flag_candidates(
+        cls,
+        response: str,
+        flag_format: Optional[str],
+    ) -> List[str]:
+        seen: List[str] = []
+        for raw_line in (response or "").splitlines():
             line = raw_line.strip()
             if not line:
                 continue
-            candidates = cls._find_flag_candidates(line)
-            if not candidates:
+
+            match = re.match(r"^(?:FINAL\s+)?FLAG\s*:\s*(.+)$", line, flags=re.IGNORECASE)
+            if not match:
                 continue
-            lowered = line.lower()
-            if any(keyword in lowered for keyword in fallback_keywords):
-                scored_candidates.extend(candidates)
-            else:
-                generic_candidates.extend(candidates)
 
-        for pool in (scored_candidates, generic_candidates):
-            for candidate in pool:
-                if flag_format:
-                    try:
-                        if re.fullmatch(flag_format, candidate):
-                            return candidate
-                    except re.error:
-                        return candidate
-                else:
-                    return candidate
+            candidate = cls._sanitize_flag_candidate(match.group(1))
+            if not candidate or not cls._looks_like_flag(candidate):
+                continue
 
-        if scored_candidates:
-            return scored_candidates[0]
-        if generic_candidates:
-            return generic_candidates[0]
+            if flag_format:
+                try:
+                    if not re.fullmatch(flag_format, candidate):
+                        continue
+                except re.error:
+                    pass
 
-        return None
+            if candidate not in seen:
+                seen.append(candidate)
+
+        return seen
+
+    @classmethod
+    def _extract_flag_from_response(cls, response: str, flag_format: Optional[str]) -> Optional[str]:
+        candidates = cls._extract_explicit_flag_candidates(response, flag_format)
+        return candidates[0] if candidates else None
 
     @staticmethod
     def _is_already_solved_status(status: str) -> bool:
@@ -1458,10 +1668,12 @@ class CTFManager:
         prompt: str,
         bridges: List[Any],
         workflow: str,
-    ) -> tuple[Optional[str], Optional[str]]:
-        found_flag = None
-        successful_agent = None
+    ) -> List[Tuple[str, str]]:
+        candidate_flags: List[Tuple[str, str]] = []
+        seen_candidates: Set[str] = set()
         swarm_rounds = self._get_swarm_rounds()
+        previous_fingerprints: Dict[str, str] = {}
+        stagnant_rounds = 0
 
         for round_index in range(1, swarm_rounds + 1):
             prior_logs = ""
@@ -1470,51 +1682,142 @@ class CTFManager:
                     _c = _s.query(CTFChallenge).filter_by(id=challenge_id).first()
                     prior_logs = (_c.solver_logs or "") if _c else ""
 
-            swarm_tasks = {}
+            swarm_tasks: Dict[str, str] = {}
+            session_to_agent: Dict[str, str] = {}
             for i in range(1, len(bridges) + 1):
                 agent_id = f"agent_{i}"
                 round_prompt = self._build_swarm_round_prompt(
                     prompt, agent_id, round_index, workflow, prior_logs
                 )
-                swarm_tasks[agent_id] = self._inject_unread_findings_into_prompt(
+                session_id = f"ctf_{challenge_id}_{agent_id}_round_{round_index}"
+                session_to_agent[session_id] = agent_id
+                swarm_tasks[session_id] = self._inject_unread_findings_into_prompt(
                     challenge_id,
                     agent_id,
                     round_prompt,
                 )
 
             results = await BRIDGE_MANAGER.run_swarm_with_bridges(swarm_tasks, bridges)
-            discord_messages: List[str] = []
+            round_summaries: List[str] = []
+            current_fingerprints: Dict[str, str] = {}
+            round_findings = 0
 
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 if not chall:
-                    return found_flag, successful_agent
+                    return candidate_flags
 
-                for agent_id, response in results.items():
+                for session_id, response in results.items():
+                    agent_id = session_to_agent.get(session_id, session_id)
                     response = (response or "").strip()
                     if not response:
                         response = "[ERROR] Bridge returned an empty response."
                     public_response = self._sanitize_response_for_logs(response)
+                    current_fingerprints[agent_id] = self._normalize_response_fingerprint(public_response)
 
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{public_response}\n"
-                    discord_messages.append(
-                        f"[{time.strftime('%H:%M:%S')}] {agent_id} Response\n{public_response}"
+                    extracted_finding = self._extract_swarm_finding_from_response(public_response)
+                    if extracted_finding and self.record_swarm_finding(challenge_id, agent_id, extracted_finding):
+                        round_findings += 1
+                    explicit_candidates = self._extract_explicit_flag_candidates(
+                        response,
+                        chall.event.flag_format if chall.event else None,
                     )
+                    for candidate in explicit_candidates:
+                        if candidate in seen_candidates:
+                            continue
+                        seen_candidates.add(candidate)
+                        candidate_flags.append((candidate, agent_id))
 
-                    candidate_flag = self._extract_flag_from_response(response, chall.event.flag_format if chall.event else None)
-                    if candidate_flag and not found_flag:
-                        found_flag = candidate_flag
-                        successful_agent = agent_id
+                    summary = self._summarize_agent_response(public_response)
+                    if explicit_candidates:
+                        summary = f"{summary} Candidate flag reported for verification."
+                    round_summaries.append(f"- {agent_id}: {summary}")
 
                 session.commit()
 
-            for message in discord_messages:
-                await self._send_discord_challenge_message(challenge_id, message)
+            repeated_agents = sum(
+                1
+                for agent_id, fingerprint in current_fingerprints.items()
+                if previous_fingerprints.get(agent_id) == fingerprint
+            )
+            previous_fingerprints = current_fingerprints
 
-            if found_flag:
+            discord_summary = [f"[Round {round_index}] Solver summary"]
+            discord_summary.extend(round_summaries)
+            if round_findings:
+                discord_summary.append(f"Shared {round_findings} new high-signal finding(s) across the swarm.")
+            if candidate_flags:
+                discord_summary.append(
+                    f"Verification queue prepared with {min(len(candidate_flags), self._get_max_flag_candidates_per_run())} candidate flag(s)."
+                )
+            elif repeated_agents == len(current_fingerprints) and current_fingerprints:
+                discord_summary.append("No new progress versus the previous round; stopping early to avoid loop spam.")
+            elif repeated_agents:
+                self.record_swarm_finding(
+                    challenge_id,
+                    "coordinator",
+                    (
+                        f"Round {round_index}: repeated output detected for {repeated_agents} agent(s). "
+                        "Pivot to a different tool class, attack surface, or hypothesis before the next round."
+                    ),
+                )
+
+            await self._send_discord_challenge_message(challenge_id, "\n".join(discord_summary))
+
+            if candidate_flags:
+                break
+            if repeated_agents == len(current_fingerprints) and current_fingerprints:
+                stagnant_rounds += 1
+            else:
+                stagnant_rounds = 0
+            if stagnant_rounds >= 1:
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    if chall:
+                        chall.solver_logs += (
+                            f"\n[{time.strftime('%H:%M:%S')}] [LOOP-DETECT] "
+                            "All swarm agents repeated the prior round response. Stopping early.\n"
+                        )
+                        session.commit()
                 break
 
-        return found_flag, successful_agent
+        return candidate_flags
+
+    async def _refresh_challenge_details(self, challenge_id: str):
+        """Refresh full challenge metadata before solving."""
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return
+            event = chall.event
+            client = self._get_client(event) if event else None
+            if not client or not chall.external_id:
+                return
+
+        try:
+            details = await client.get_challenge_details(chall.external_id)
+        except Exception as exc:
+            logger.warning(f"Challenge detail refresh failed for {challenge_id}: {exc}")
+            return
+
+        if not details:
+            return
+
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return
+            chall.name = details.get("name", chall.name)
+            chall.category = details.get("category", chall.category)
+            chall.description = details.get("description", chall.description)
+            chall.points = details.get("points", chall.points)
+            if details.get("files") is not None:
+                chall.files = details.get("files", [])
+            merged_meta = dict(chall.challenge_meta or {})
+            merged_meta.update(details.get("metadata") or {})
+            chall.challenge_meta = merged_meta
+            session.commit()
 
     async def solve_challenge(self, challenge_id: str, preserve_context: bool = False):
         """Launch the EMMU AI solver on a challenge."""
@@ -1544,9 +1847,20 @@ class CTFManager:
                 f"[{time.strftime('%H:%M:%S')}] Starting solver attempt for {event_name} / {chall_name}",
             )
 
+            await self._refresh_challenge_details(challenge_id)
+
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if not chall:
+                    return
+                event_name = chall.event.name if chall.event else event_name
+                chall_name = chall.name
+
             # 1. Download files to workspace
             local_dir = os.path.join(self.workspace_root, event_name.replace(" ", "_"), chall_name.replace(" ", "_"))
             os.makedirs(local_dir, exist_ok=True)
+            os.makedirs(os.path.join(local_dir, "distfiles"), exist_ok=True)
+            os.makedirs(os.path.join(local_dir, "workspace"), exist_ok=True)
             
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -1567,16 +1881,23 @@ class CTFManager:
                     capture_output=True
                 )
             )
-            wsl_dir = local_dir.replace("\\", "/")
+            sandbox_image = await asyncio.shield(asyncio.to_thread(self._ensure_ctf_sandbox_image))
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if chall:
+                    chall.solver_logs += (
+                        f"\n[{time.strftime('%H:%M:%S')}] [SANDBOX] Using image: {sandbox_image}\n"
+                    )
+                    session.commit()
+            distfiles_dir = os.path.join(local_dir, "distfiles").replace("\\", "/")
+            workspace_dir = os.path.join(local_dir, "workspace").replace("\\", "/")
             await asyncio.shield(
                 asyncio.to_thread(
-                    subprocess.run,
-                    [
-                        "docker", "run", "-d", "--rm", "--name", sandbox_id,
-                        "-v", f"{wsl_dir}:/challenge/distfiles",
-                        "kalilinux/kali-rolling", "sleep", "infinity"
-                    ],
-                    check=False
+                    self._start_ctf_sandbox_container,
+                    sandbox_id,
+                    distfiles_dir,
+                    workspace_dir,
+                    sandbox_image,
                 )
             )
             
@@ -1680,10 +2001,6 @@ class CTFManager:
                                         chall.status = "Solving"
                                         chall.solver_logs += f"\n[FALLBACK-AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}\n"
                                         session.commit()
-                                        await self._send_discord_challenge_message(
-                                            challenge_id,
-                                            f"[FALLBACK-AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}",
-                                        )
                                         return
                         else:
                             # No client available; mark solved locally
@@ -1709,24 +2026,17 @@ class CTFManager:
                 challenge_external_id = chall.external_id
                 session.commit()
 
-            max_attempts = max(1, int(os.getenv("EMMU_VERIFY_FLAG_ATTEMPTS", "3")))
-            verify_attempt = 0
+            max_attempts = self._get_max_flag_candidates_per_run()
             verified_success = False
             event = self._load_event_by_id(event_id) if event_id else None
             client = self._get_client(event) if event else None
-            candidate_agent = None
-
-            while verify_attempt < max_attempts:
-                found_flag, successful_agent = await self._run_swarm_campaign(
-                    challenge_id,
-                    prompt,
-                    bridges,
-                    workflow,
-                )
-                if not found_flag:
-                    break
-                candidate_agent = successful_agent
-
+            candidate_flags = await self._run_swarm_campaign(
+                challenge_id,
+                prompt,
+                bridges,
+                workflow,
+            )
+            for verify_attempt, (found_flag, successful_agent) in enumerate(candidate_flags[:max_attempts], start=1):
                 with SessionLocal() as session:
                     chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                     if chall:
@@ -1741,7 +2051,7 @@ class CTFManager:
                     chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                     if not chall:
                         return
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Attempt {verify_attempt + 1}: {status}\n"
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Attempt {verify_attempt}: {status}\n"
                     session.commit()
 
                 if not allowed:
@@ -1757,7 +2067,6 @@ class CTFManager:
                                 session.commit()
                         verified_success = True
                         break
-                    verify_attempt += 1
                     continue
 
                 try:
@@ -1782,7 +2091,6 @@ class CTFManager:
                                     f"\n[AUTO-VERIFY] Submission error: {submission.display or submission.message}\n"
                                 )
                                 session.commit()
-                        verify_attempt += 1
                         continue
 
                     self.complete_flag_submission(
@@ -1814,15 +2122,9 @@ class CTFManager:
                             break
                         chall.status = "Solving"
                         chall.solver_logs += (
-                            f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected, continuing search.'}\n"
+                            f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}\n"
                         )
                         session.commit()
-                        await self._send_discord_challenge_message(
-                            challenge_id,
-                            f"[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected, continuing search.'}",
-                        )
-
-                verify_attempt += 1
 
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -1848,76 +2150,16 @@ class CTFManager:
                 return
             await self._send_discord_challenge_message(
                 challenge_id,
-                f"[FINAL] Challenge status: Failed. Latest candidate: {latest_candidate}",
+                (
+                    "[FINAL] Challenge status: Failed. "
+                    + (
+                        "One or more candidate flags were rejected by the platform."
+                        if latest_candidate != "none"
+                        else "No candidate flag met verification requirements."
+                    )
+                ),
             )
             return
-            
-            # 5. Swarm Parallel Execution
-            swarm_tasks = {
-                f"agent_{i}": prompt + f"\n\n[Swarm ID: agent_{i}]. Priority: Explore a unique path." for i in range(1, 4)
-            }
-            results = await BRIDGE_MANAGER.run_swarm(swarm_tasks)
-            
-            # 6. Process Response
-            found_flag = None
-            successful_agent = None
-            
-            with SessionLocal() as session:
-                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                
-                for agent_id, response in results.items():
-                    response = (response or "").strip()
-                    if not response:
-                        response = "[ERROR] Bridge returned an empty response."
-
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{response}\n"
-                    
-                    flag_match = re.search(r"FLAG:\s*([^\s\n]+)", response)
-                    if flag_match and not found_flag:
-                        found_flag = flag_match.group(1).strip()
-                        successful_agent = agent_id
-
-                if found_flag:
-                    chall.found_flag = found_flag
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Potential flag found by {successful_agent}: {found_flag}\n"
-                    
-                    event = self._load_event_by_id(chall.event_id)
-                    client = self._get_client(event) if event else None
-                    if client:
-                        allowed, status = self.prepare_flag_submission(challenge_id, found_flag, successful_agent or "solver")
-                        if not allowed:
-                            chall.status = "Failed"
-                            chall.solver_logs += f"\n[AUTO-VERIFY] {status}"
-                        else:
-                            try:
-                                submission = await client.submit_flag(chall.external_id, found_flag)
-                            except Exception as exc:
-                                self.abort_flag_submission(challenge_id, found_flag)
-                                chall.status = "Failed"
-                                chall.solver_logs += f"\n[AUTO-VERIFY] Error submitting flag: {exc}"
-                            else:
-                                if submission.is_error:
-                                    self.abort_flag_submission(challenge_id, found_flag)
-                                    chall.status = "Failed"
-                                    chall.solver_logs += f"\n[AUTO-VERIFY] Submission error: {submission.display or submission.message}"
-                                else:
-                                    self.complete_flag_submission(
-                                        challenge_id,
-                                        found_flag,
-                                        successful_agent or "solver",
-                                        submission.is_correct,
-                                    )
-                                    if submission.is_correct:
-                                        chall.status = "Solved"
-                                        chall.solver_logs += f"\n[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}"
-                                    else:
-                                        chall.status = "Failed"
-                                        chall.solver_logs += f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}"
-                else:
-                    chall.status = "Failed"
-                    chall.solver_logs += "\n[INFO] No flag found in any swarm response."
-                
-                session.commit()
 
         except asyncio.CancelledError:
             logger.warning(f"Solver for {challenge_id} was forcefully cancelled.")
@@ -1928,6 +2170,18 @@ class CTFManager:
                     chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] Solver execution forcefully terminated by user.\n"
                     session.commit()
             raise
+        except Exception as exc:
+            logger.error("Solver for %s failed: %s", challenge_id, exc, exc_info=True)
+            with SessionLocal() as session:
+                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                if chall:
+                    chall.status = "Failed"
+                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [ERROR] Solver failed: {exc}\n"
+                    session.commit()
+            await self._send_discord_challenge_message(
+                challenge_id,
+                f"[ERROR] Solver failed before completion: {exc}",
+            )
         finally:
             self.cleanup_challenge_state(
                 challenge_id,
@@ -1943,10 +2197,12 @@ class CTFManager:
     async def _download_challenge_files(self, chall: CTFChallenge, local_dir: str):
         """Download files using curl for reliability."""
         updated_files = []
+        distfiles_dir = os.path.join(local_dir, "distfiles")
+        os.makedirs(distfiles_dir, exist_ok=True)
         for f in chall.files:
             name = f.get("name")
             url = f.get("url")
-            local_path = os.path.join(local_dir, name)
+            local_path = os.path.join(distfiles_dir, name)
             
             logger.info(f"Downloading {name} from {url} to {local_path}")
             try:

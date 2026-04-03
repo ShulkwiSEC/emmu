@@ -76,7 +76,13 @@ class RCTFClient(BaseCTFClient):
                     "description": chall.get("description"),
                     "category": chall.get("category"),
                     "points": chall.get("points", 0),
-                    "files": files
+                    "files": files,
+                    "metadata": {
+                        "connection_info": chall.get("connection_info") or "",
+                        "tags": chall.get("tags") or [],
+                        "hints": chall.get("hints") or [],
+                        "solves": chall.get("solves"),
+                    },
                 }
 
     async def submit_flag(self, challenge_id: str, flag: str) -> FlagSubmissionResult:

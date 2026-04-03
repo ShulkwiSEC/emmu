@@ -8,7 +8,7 @@ import traceback
 from typing import Any, Optional, Tuple
 
 from core.core.bridges.base import BaseBridge
-from core.core.bridges.cli_utils import build_cli_env, resolve_cli_binary
+from core.core.bridges.cli_utils import build_cli_env, install_npm_package, resolve_cli_binary
 from core.core.config import Config
 
 logger = logging.getLogger("claude-bridge")
@@ -57,6 +57,7 @@ class ClaudeCodeBridge(BaseBridge):
         self.output_format = os.getenv("CLAUDE_OUTPUT_FORMAT", "text")
         self.workspace_dir = Config.WORKSPACE_DIR
         self.mcp_config_path = os.path.join(Config.LOGS_DIR, "claude_mcp_config.json")
+        self._bootstrap_attempted = False
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -81,6 +82,18 @@ class ClaudeCodeBridge(BaseBridge):
 
     def _resolve_binary(self) -> Optional[str]:
         return resolve_cli_binary(["claude"], env_var="CLAUDE_CLI_BIN")
+
+    async def _ensure_binary(self) -> Optional[str]:
+        binary = self._resolve_binary()
+        if binary or self._bootstrap_attempted:
+            return binary
+        if os.getenv("EMMU_AUTO_BOOTSTRAP_BRIDGES", "true").lower() != "true":
+            return binary
+
+        self._bootstrap_attempted = True
+        ok, detail = await asyncio.to_thread(install_npm_package, "@anthropic-ai/claude-code", self._build_env())
+        self._log(f"BOOTSTRAP: success={ok} detail={detail[:300]}")
+        return self._resolve_binary()
 
     def _ensure_mcp_config(self) -> str:
         os.makedirs(Config.LOGS_DIR, exist_ok=True)
@@ -203,11 +216,11 @@ class ClaudeCodeBridge(BaseBridge):
 
             history_str = self._get_history(session_id)
             full_prompt = f"{persona}{history_str}\n\nTask: {prompt}"
-            binary = self._resolve_binary()
+            binary = await self._ensure_binary()
             if not binary:
                 msg = (
-                    "claude binary not found in Kali Linux. Install Claude Code CLI inside Kali "
-                    "or set CLAUDE_CLI_BIN to the native Linux binary path."
+                    "claude binary not found. Emmu attempted npm bootstrap for @anthropic-ai/claude-code "
+                    "but could not resolve the CLI. Install it or set CLAUDE_CLI_BIN."
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
@@ -246,8 +259,8 @@ class ClaudeCodeBridge(BaseBridge):
 
             except FileNotFoundError:
                 msg = (
-                    "claude binary not found in Kali Linux. Install Claude Code CLI inside Kali "
-                    "or set CLAUDE_CLI_BIN to the native Linux binary path."
+                    "claude binary not found. Emmu attempted npm bootstrap for @anthropic-ai/claude-code "
+                    "but could not resolve the CLI. Install it or set CLAUDE_CLI_BIN."
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg

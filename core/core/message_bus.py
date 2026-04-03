@@ -14,7 +14,17 @@ class MessageBus:
         self._findings: Dict[str, List[Dict[str, Any]]] = {}
         # task_id -> {agent_id -> cursor index}
         self._cursors: Dict[str, Dict[str, int]] = {}
+        # task_id -> {normalized_finding -> timestamp}
+        self._recent_fingerprints: Dict[str, Dict[str, float]] = {}
         self.max_history = 200
+        self.dedupe_ttl_s = 1800
+
+    @staticmethod
+    def _normalize_content(content: str) -> str:
+        normalized = " ".join((content or "").strip().split()).lower()
+        if len(normalized) > 500:
+            normalized = normalized[:500]
+        return normalized
 
     def get_unread_for(self, task_id: str, agent_id: str) -> List[Dict[str, Any]]:
         """Fetch all findings the agent hasn't read yet, and advance its cursor."""
@@ -38,17 +48,32 @@ class MessageBus:
             self._cursors[task_id][agent_id] = len(all_task_findings)
             return unread
 
-    def post_finding(self, task_id: str, agent_id: str, content: str):
+    def post_finding(self, task_id: str, agent_id: str, content: str) -> bool:
         """Append a new breakthrough or finding to the ledger."""
         with self._lock:
+            normalized = self._normalize_content(content)
+            if not normalized:
+                return False
+
             if task_id not in self._findings:
                 self._findings[task_id] = []
                 self._cursors[task_id] = {}
-                
+                self._recent_fingerprints[task_id] = {}
+
+            now = time.time()
+            recent = self._recent_fingerprints[task_id]
+            for fingerprint, timestamp in list(recent.items()):
+                if now - timestamp > self.dedupe_ttl_s:
+                    recent.pop(fingerprint, None)
+
+            if normalized in recent:
+                return False
+
+            recent[normalized] = now
             self._findings[task_id].append({
                 "source_agent": agent_id,
-                "content": content,
-                "timestamp": time.time()
+                "content": (content or "").strip(),
+                "timestamp": now
             })
             
             # Trim if needed to prevent memory leaks in massive swarms
@@ -58,6 +83,7 @@ class MessageBus:
                 # Adjust cursors backwards
                 for a_id in self._cursors[task_id]:
                     self._cursors[task_id][a_id] = max(0, self._cursors[task_id][a_id] - trim)
+            return True
 
     def cleanup_task(self, task_id: str):
         """Removes a task from the bus once completed."""
@@ -66,6 +92,8 @@ class MessageBus:
                 del self._findings[task_id]
             if task_id in self._cursors:
                 del self._cursors[task_id]
+            if task_id in self._recent_fingerprints:
+                del self._recent_fingerprints[task_id]
 
 # Singleton instance for the whole application
 MESSAGE_BUS = MessageBus()

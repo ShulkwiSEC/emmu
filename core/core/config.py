@@ -174,6 +174,9 @@ class Config:
     # Workspace Centralization
     WORKSPACE_DIR = os.getenv("EMMU_MAIN_WORKSPACE") or os.path.join(BASE_DIR, "workspace")
     ATTACHMENTS_DIR = os.path.join(WORKSPACE_DIR, "attachments")
+    CTF_SANDBOX_IMAGE = os.getenv("EMMU_CTF_SANDBOX_IMAGE", "emmu-ctf-sandbox")
+    CTF_SANDBOX_FALLBACK_IMAGE = os.getenv("EMMU_CTF_SANDBOX_FALLBACK_IMAGE", "kalilinux/kali-rolling")
+    CTF_SANDBOX_AUTOBUILD = os.getenv("EMMU_CTF_SANDBOX_AUTOBUILD", "true").lower() == "true"
     
     # Core Directories
     DATA_DIR = os.path.join(BASE_DIR, "data")

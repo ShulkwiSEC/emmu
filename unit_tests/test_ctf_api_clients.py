@@ -1,8 +1,13 @@
 import os
 import sys
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+aiohttp_mock = types.ModuleType("aiohttp")
+aiohttp_mock.ClientSession = object  # type: ignore
+sys.modules.setdefault("aiohttp", aiohttp_mock)
 
 from core.ctf.api_clients.ctfd import CTFdClient
 from core.ctf.api_clients.rctf import RCTFClient
@@ -41,6 +46,60 @@ class TestCTFdClient(unittest.TestCase):
         result = CTFdClient._normalize_submit_result({"data": {"message": "unexpected"}})
         self.assertEqual(result.status, "error")
         self.assertTrue(result.is_error)
+
+
+class TestCTFdClientAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_get_challenge_details_includes_metadata(self):
+        class FakeResponse:
+            status = 200
+
+            async def json(self):
+                return {
+                    "data": {
+                        "id": 7,
+                        "name": "Web 1",
+                        "description": "desc",
+                        "category": "web",
+                        "value": 100,
+                        "connection_info": "http://svc.local",
+                        "tags": [{"value": "web"}],
+                        "hints": [{"content": "look at robots.txt"}],
+                        "solves": 9,
+                        "files": ["/files/chal.zip"],
+                    }
+                }
+
+            async def text(self):
+                return ""
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        class FakeSession:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def get(self, *args, **kwargs):
+                return FakeResponse()
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+        from unittest.mock import patch
+
+        client = CTFdClient("https://ctfd.local", "abc123")
+        with patch("core.ctf.api_clients.ctfd.aiohttp.ClientSession", FakeSession):
+            details = await client.get_challenge_details("7")
+
+        self.assertEqual(details["metadata"]["connection_info"], "http://svc.local")
+        self.assertEqual(details["metadata"]["solves"], 9)
+        self.assertEqual(details["metadata"]["hints"][0]["content"], "look at robots.txt")
 
 
 class TestRCTFClient(unittest.IsolatedAsyncioTestCase):

@@ -9,7 +9,7 @@ import traceback
 from typing import Any, Optional, Tuple
 
 from core.core.bridges.base import BaseBridge
-from core.core.bridges.cli_utils import build_cli_env, resolve_cli_binary
+from core.core.bridges.cli_utils import build_cli_env, install_npm_package, resolve_cli_binary
 from core.core.config import Config
 
 logger = logging.getLogger("codex-bridge")
@@ -61,6 +61,7 @@ class CodexBridge(BaseBridge):
             or getattr(Config, "CODEX_SKIP_GIT_REPO_CHECK", "true")
         ).lower() == "true"
         self._configured = False
+        self._bootstrap_attempted = False
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -75,20 +76,23 @@ class CodexBridge(BaseBridge):
             env["OPENAI_API_BASE"] = self.lms_base_url
             env["OPENAI_BASE_URL"] = self.lms_base_url
             env["OPENAI_API_KEY"] = "lm-studio"
-        else:
-            for key in (
-                "OPENAI_API_KEY",
-                "OPENAI_BASE_URL",
-                "OPENAI_API_BASE",
-                "OPENAI_MODEL",
-                "OPENAI_ORGANIZATION",
-                "OPENAI_PROJECT",
-            ):
-                env.pop(key, None)
         return env
 
     def _resolve_binary(self) -> Optional[str]:
         return resolve_cli_binary(["codex"], env_var="CODEX_CLI_BIN")
+
+    async def _ensure_binary(self) -> Optional[str]:
+        binary = self._resolve_binary()
+        if binary or self._bootstrap_attempted:
+            return binary
+
+        if os.getenv("EMMU_AUTO_BOOTSTRAP_BRIDGES", "true").lower() != "true":
+            return binary
+
+        self._bootstrap_attempted = True
+        ok, detail = await asyncio.to_thread(install_npm_package, "@openai/codex", self._build_env())
+        self._log(f"BOOTSTRAP: success={ok} detail={detail[:300]}")
+        return self._resolve_binary()
 
     async def _ensure_configured(self, binary: str):
         if self._configured:
@@ -239,11 +243,11 @@ class CodexBridge(BaseBridge):
 
             history_str = self._get_history(session_id)
             full_prompt = f"{persona}{history_str}\n\nTask: {prompt}"
-            binary = self._resolve_binary()
+            binary = await self._ensure_binary()
             if not binary:
                 msg = (
-                    "codex binary not found in Kali Linux. Install Codex CLI inside Kali "
-                    "or set CODEX_CLI_BIN to the native Linux binary path."
+                    "codex binary not found. Emmu attempted npm bootstrap for @openai/codex "
+                    "but could not resolve the CLI. Install it or set CODEX_CLI_BIN."
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
@@ -280,8 +284,8 @@ class CodexBridge(BaseBridge):
 
             except FileNotFoundError:
                 msg = (
-                    "codex binary not found in Kali Linux. Install Codex CLI inside Kali "
-                    "or set CODEX_CLI_BIN to the native Linux binary path."
+                    "codex binary not found. Emmu attempted npm bootstrap for @openai/codex "
+                    "but could not resolve the CLI. Install it or set CODEX_CLI_BIN."
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg

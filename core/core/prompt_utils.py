@@ -81,29 +81,37 @@ def compress_task_prompt(prompt: str, max_chars: int = MAX_PROMPT_CHARS) -> str:
     if len(prompt) <= max_chars:
         return prompt
 
-    # Try to preserve obvious structured sections
-    # Split into paragraphs
     parts = re.split(r"\n\n+", prompt)
+    important_markers = (
+        "CHALLENGE BRIEF",
+        "WORKSPACE SNAPSHOT",
+        "EMMU MCP TOOLS",
+        "EXECUTION RULES",
+        "MANDATORY RESPONSE CONTRACT",
+        "[FILES]",
+        "[FINDINGS]",
+        "[NEXT]",
+    )
     if len(parts) <= 3:
-        # Few sections, fallback to middle truncation
         return _truncate_middle(prompt, keep_head=1000, keep_tail=max_chars - 1200)
 
-    head = parts[0]
-    tail = parts[-1]
-
-    # Compress long parts by truncating their middle and removing repeated long lines
-    compressed_mid = []
-    for p in parts[1:-1]:
-        if len(p) > 800:
-            compressed_mid.append(p[:600] + f"\n...[section truncated, {len(p)} chars]...")
+    preserved = []
+    compressed_other = []
+    for index, part in enumerate(parts):
+        upper = part.upper()
+        if index == 0 or any(marker in upper for marker in important_markers):
+            preserved.append(part)
+            continue
+        if len(part) > 500:
+            compressed_other.append(part[:350] + f"\n...[section truncated, {len(part)} chars]...")
         else:
-            compressed_mid.append(p)
+            compressed_other.append(part)
 
-    candidate = head + "\n\n" + "\n\n".join(compressed_mid) + "\n\n" + tail
+    candidate_parts = preserved + compressed_other
+    candidate = "\n\n".join(candidate_parts)
     if len(candidate) <= max_chars:
         return candidate
 
-    # if still too long, aggressively compress middle and keep head+tail
     head_keep = 1200
     tail_keep = max_chars - head_keep - 200
     return _truncate_middle(prompt, keep_head=head_keep, keep_tail=tail_keep)

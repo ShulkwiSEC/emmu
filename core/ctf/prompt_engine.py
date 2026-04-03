@@ -12,6 +12,15 @@ import re
 import time
 from typing import Optional
 
+
+def _rewrite_connection_info(conn: str) -> str:
+    """Rewrite host-local endpoints for containerized challenge solvers."""
+    if not conn:
+        return conn
+    rewritten = re.sub(r"\blocalhost\b", "host.docker.internal", conn, flags=re.IGNORECASE)
+    rewritten = re.sub(r"\b127\.0\.0\.1\b", "host.docker.internal", rewritten)
+    return rewritten
+
 # ──────────────────────────────────────────────────────────────────────────────
 # 1.  DEEP CATEGORY PLAYBOOKS
 #     Each entry is a structured reasoning guide, not a checklist.
@@ -233,6 +242,10 @@ def build_challenge_prompt(
     workspace_path: str,
     files_meta: list,
     sandbox_id: Optional[str],
+    connection_info: str = "",
+    hints: Optional[list] = None,
+    tags: Optional[list] = None,
+    solves: Optional[int] = None,
     prior_context: str = "",
     similar_solves: str = "",
 ) -> str:
@@ -275,6 +288,18 @@ def build_challenge_prompt(
     workspace_snapshot = _build_workspace_snapshot(files_meta, workspace_path)
     similar_solves_block = _format_similar_solves(similar_solves)
     difficulty_block = _difficulty_modifier(points)
+    normalized_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
+    visible_hints = []
+    for hint in (hints or []):
+        if isinstance(hint, dict):
+            content = str(hint.get("content") or "").strip()
+            if content:
+                visible_hints.append(content)
+        elif str(hint).strip():
+            visible_hints.append(str(hint).strip())
+
+    raw_conn_info = (connection_info or "").strip()
+    conn_info = _rewrite_connection_info(raw_conn_info)
 
     # ── SYSTEM PERSONA ────────────────────────────────────────────────────────
     prompt = (
@@ -294,6 +319,10 @@ def build_challenge_prompt(
     prompt += f"Name:        {challenge_name}\n"
     prompt += f"Category:    {category}\n"
     prompt += f"Points:      {points if points is not None else 'unknown'}\n"
+    if solves is not None:
+        prompt += f"Solves:      {solves}\n"
+    if normalized_tags:
+        prompt += f"Tags:        {', '.join(normalized_tags[:6])}\n"
     prompt += f"Flag format: {flag_format if flag_format else 'unknown (likely CTF{{...}} or flag{{...}})'}\n"
     prompt += f"Workspace:   {workspace_path}\n"
     prompt += "─" * 60 + "\n"
@@ -301,9 +330,39 @@ def build_challenge_prompt(
     prompt += (description.strip() if description else "No description provided.") + "\n"
     prompt += "─" * 60 + "\n\n"
 
+    if conn_info:
+        prompt += "SERVICE CONNECTION:\n"
+        prompt += conn_info + "\n"
+        if conn_info != raw_conn_info:
+            prompt += (
+                "NOTE: host-local endpoints were rewritten for Docker access. "
+                "Use host.docker.internal from inside the sandbox.\n"
+            )
+        if re.match(r"^https?://", conn_info):
+            prompt += (
+                "FIRST ACTION: connect to this web service immediately. "
+                "Treat the service as the primary attack surface before digging into side paths.\n"
+            )
+        elif conn_info.startswith("nc "):
+            prompt += (
+                "FIRST ACTION: connect to this TCP service immediately. "
+                "Use a single script or heredoc so the session stays stateful.\n"
+            )
+        else:
+            prompt += (
+                "FIRST ACTION: use the connection details above before spending time on speculative local analysis.\n"
+            )
+        prompt += "\n"
+
     # ── WORKSPACE ─────────────────────────────────────────────────────────────
     prompt += "WORKSPACE SNAPSHOT:\n"
     prompt += workspace_snapshot + "\n\n"
+
+    if visible_hints:
+        prompt += "VISIBLE HINTS:\n"
+        for hint in visible_hints[:5]:
+            prompt += f"- {hint}\n"
+        prompt += "\n"
 
     # ── CATEGORY PLAYBOOK ─────────────────────────────────────────────────────
     prompt += playbook + "\n"
@@ -360,13 +419,23 @@ def build_challenge_prompt(
         "to check if other agents already have findings.\n"
         "3. Follow your category playbook in order — do not skip reconnaissance.\n"
         "4. Every hypothesis must be tested with a concrete tool call or command.\n"
-        "5. When you find the flag, output it as: FLAG: <flag_value>\n"
-        "   Then call verify_flag immediately after.\n"
-        "6. If verify_flag is unavailable, still output FLAG: <flag_value> — "
-        "emmu will handle platform submission.\n"
-        "7. NEVER expose: internal function names, MCP server names, UUIDs, "
+        "5. Use FLAG: <flag_value> only for a real, high-confidence candidate that you are ready to verify.\n"
+        "6. If you only have a theory, write CANDIDATE: <flag_value> instead and keep investigating.\n"
+        "7. Never echo placeholder examples such as CTF{flag}, flag{test}, or <flag_value> in a FLAG line.\n"
+        "8. Call verify_flag immediately after you output a real FLAG line.\n"
+        "9. If verify_flag is unavailable, still output FLAG: <flag_value> only when you are confident "
+        "the value was derived from actual evidence.\n"
+        "10. Broadcast only material breakthroughs. Do not spam routine progress or repeated dead ends.\n"
+        "11. NEVER expose: internal function names, MCP server names, UUIDs, "
         "absolute file paths, or emmu internals in your response.\n"
-        "8. Broadcast every meaningful finding immediately so parallel agents benefit.\n\n"
+        "12. If the same command or technique failed already, pivot instead of repeating it.\n\n"
+    )
+
+    prompt += (
+        "MANDATORY RESPONSE CONTRACT:\n"
+        "- Do not produce any FLAG line unless the value is intended for verification.\n"
+        "- If a candidate was already rejected, do not resubmit cosmetic variants.\n"
+        "- Keep the final answer concise and execution-focused.\n\n"
     )
 
     # ── HINT INJECTION ────────────────────────────────────────────────────────
@@ -554,9 +623,11 @@ def build_round_prompt(
         "• Do NOT repeat work listed in [DEAD_ENDS] from the prior reports.\n"
         "• Do NOT re-examine files already fully covered unless you have a new technique.\n"
         "• Check get_swarm_findings before starting to avoid duplicating parallel work.\n"
-        "• Broadcast every finding immediately.\n"
+        "• Broadcast only high-signal findings that change another agent's plan.\n"
         "• Never expose internal details (UUIDs, function names, server names, paths).\n"
         "• If internal tools are unavailable, summarize generically and continue locally.\n"
+        "• Do not emit FLAG unless you are ready for verification.\n"
+        "• If your previous round repeated the same result, pivot attack surface or tool class now.\n"
     )
     parts.append(_ANALYSIS_REPORT_SCHEMA)
 

@@ -1,0 +1,14 @@
+CTF SANDBOX TOOLS
+=================
+This image is auto-built by Emmu on first use when Docker is available.
+
+Networking: nc, curl, wget, nmap
+Binary analysis: file, strings, xxd, binwalk, objdump, readelf, gdb, ltrace, strace
+Stego and media: exiftool, steghide, zsteg, pngcheck, ImageMagick, ffmpeg, sox, tesseract
+Build and scripting: gcc, g++, make, cmake, python3, pip3, uv, ruby, git, jq
+Python libraries: pwntools, pycryptodome, sympy, gmpy2, z3-solver, angr, capstone, unicorn, ropgadget, requests, Pillow, PyJWT, pyghidra
+
+Notes:
+- Distfiles mount at /challenge/distfiles (read-only)
+- Writable workspace is /challenge/workspace
+- Host-local services should be reached as host.docker.internal from inside the container

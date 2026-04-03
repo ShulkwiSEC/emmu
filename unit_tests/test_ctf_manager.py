@@ -4,7 +4,7 @@ import types
 import unittest
 import time
 from types import SimpleNamespace
-from unittest.mock import patch, MagicMock
+from unittest.mock import AsyncMock, patch, MagicMock
 
 # --- Mocking environment before imports ---
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -12,11 +12,32 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 dotenv_mock = types.ModuleType("dotenv")
 dotenv_mock.load_dotenv = lambda *args, **kwargs: None  # type: ignore
 sys.modules.setdefault("dotenv", dotenv_mock)
+aiohttp_mock = types.ModuleType("aiohttp")
+aiohttp_mock.ClientSession = MagicMock()  # type: ignore
+sys.modules.setdefault("aiohttp", aiohttp_mock)
 
 mcp_mock = types.ModuleType("cai.sdk.agents.mcp")
 mcp_mock.MCPServerStdio = MagicMock()  # type: ignore
 mcp_mock.MCPServerSse = MagicMock()  # type: ignore
 sys.modules.setdefault("cai.sdk.agents.mcp", mcp_mock)
+
+agents_mock = types.ModuleType("cai.sdk.agents")
+agents_mock.Runner = MagicMock()  # type: ignore
+sys.modules.setdefault("cai.sdk.agents", agents_mock)
+
+items_mock = types.ModuleType("cai.sdk.agents.items")
+items_mock.ItemHelpers = MagicMock()  # type: ignore
+sys.modules.setdefault("cai.sdk.agents.items", items_mock)
+
+orchestrator_mock = types.ModuleType("core.core.orchestrator")
+async def _fake_run_prompt_with_fallback(*args, **kwargs):
+    return True, "FLAG: flag{stub}", "stub-provider"
+orchestrator_mock.run_prompt_with_fallback = _fake_run_prompt_with_fallback  # type: ignore
+sys.modules.setdefault("core.core.orchestrator", orchestrator_mock)
+
+manager_mock = types.ModuleType("core.core.manager")
+manager_mock.EMMU_MANAGER = SimpleNamespace(agents=[], mcp_servers=[])  # type: ignore
+sys.modules.setdefault("core.core.manager", manager_mock)
 
 # Improved Database Mocks to prevent AttributeError in joins
 class MockDBModel:
@@ -29,14 +50,6 @@ db_mock.CTFEvent = MockDBModel  # type: ignore
 db_mock.CTFChallenge = MockDBModel  # type: ignore
 db_mock.CTFPromptTemplate = object  # type: ignore
 sys.modules.setdefault("core.core.database", db_mock)
-
-ctfd_mock = types.ModuleType("core.ctf.api_clients.ctfd")
-ctfd_mock.CTFdClient = object  # type: ignore
-sys.modules.setdefault("core.ctf.api_clients.ctfd", ctfd_mock)
-
-rctf_mock = types.ModuleType("core.ctf.api_clients.rctf")
-rctf_mock.RCTFClient = object  # type: ignore
-sys.modules.setdefault("core.ctf.api_clients.rctf", rctf_mock)
 
 from core.core.message_bus import MESSAGE_BUS
 from core.ctf.manager import CTFManager
@@ -79,6 +92,12 @@ class TestCTFManagerSwarmFindings(unittest.TestCase):
         second_read = self.manager.get_swarm_findings(self.challenge_id, "agent_1")
         self.assertEqual(second_read, "No new findings from other swarm agents.")
 
+    def test_record_swarm_finding_dedupes_duplicate_content(self):
+        first = self.manager.record_swarm_finding(self.challenge_id, "agent_1", "admin cookie is base64 jwt")
+        second = self.manager.record_swarm_finding(self.challenge_id, "agent_2", "admin cookie is base64 jwt")
+        self.assertTrue(first)
+        self.assertFalse(second)
+
 class TestCTFManagerSolverReset(unittest.TestCase):
     def test_reset_solver_attempt_state_clears_logs_and_flag(self):
         manager = CTFManager()
@@ -107,7 +126,7 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         manager = CTFManager()
         chall = SimpleNamespace(
             id="challenge-1", name="Challenge One", category="crypto", 
-            description="desc", points=100, files=[]
+            description="desc", points=100, files=[], challenge_meta={}
         )
         event = SimpleNamespace(name="Event", flag_format=r"LSE\{.*\}")
         
@@ -120,13 +139,14 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIn("get_ctf_challenge_snapshot", prompt)
         self.assertIn("verify_flag", prompt)
         self.assertIn("PLAYBOOK", prompt.upper())
-        self.assertIn("MANDATORY ANALYSIS REPORT", prompt)
+        self.assertIn("MANDATORY RESPONSE CONTRACT", prompt)
+        self.assertIn("[FINDINGS]", prompt)
 
     def test_build_prompt_includes_prior_context_when_provided(self):
         manager = CTFManager()
         chall = SimpleNamespace(
             id="challenge-1", name="Challenge One", category="crypto", 
-            description="desc", points=100, files=[]
+            description="desc", points=100, files=[], challenge_meta={}
         )
         event = SimpleNamespace(name="Event", flag_format=r"LSE\{.*\}")
 
@@ -143,6 +163,117 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         sanitized = manager._sanitize_response_for_logs(response)
         self.assertNotIn(manager.workspace_root.replace("\\", "/"), sanitized)
         self.assertIn("FLAG: ZeroDays{visible_flag}", sanitized)
+
+    def test_extract_flag_from_response_requires_explicit_flag_line(self):
+        manager = CTFManager()
+        implicit = "I think the recovered value is flag{not-submitted-yet}"
+        explicit = "Analysis done.\nFLAG: flag{real_submission}"
+        self.assertIsNone(manager._extract_flag_from_response(implicit, None))
+        self.assertEqual(manager._extract_flag_from_response(explicit, None), "flag{real_submission}")
+
+    def test_build_prompt_includes_connection_info_and_hints(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            id="challenge-1",
+            name="Challenge One",
+            category="web",
+            description="desc",
+            points=250,
+            files=[],
+            challenge_meta={
+                "connection_info": "http://challenge.local",
+                "tags": ["web", "auth"],
+                "hints": [{"content": "Check the admin path"}],
+                "solves": 12,
+            },
+        )
+        event = SimpleNamespace(name="Event", flag_format=r"flag\{.*\}")
+        with patch.object(manager, "_summarize_similar_solves", return_value=""):
+            prompt = manager._build_prompt(chall, event, "/tmp/workspace")
+        self.assertIn("SERVICE CONNECTION", prompt)
+        self.assertIn("http://challenge.local", prompt)
+        self.assertIn("VISIBLE HINTS", prompt)
+        self.assertIn("Check the admin path", prompt)
+        self.assertIn("Tags:", prompt)
+        self.assertIn("Solves:", prompt)
+
+    def test_build_prompt_rewrites_localhost_connection_info(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            id="challenge-1",
+            name="Challenge One",
+            category="web",
+            description="desc",
+            points=250,
+            files=[],
+            challenge_meta={"connection_info": "http://localhost:8080"},
+        )
+        event = SimpleNamespace(name="Event", flag_format=r"flag\{.*\}")
+        with patch.object(manager, "_summarize_similar_solves", return_value=""):
+            prompt = manager._build_prompt(chall, event, "/tmp/workspace")
+        self.assertIn("host.docker.internal:8080", prompt)
+
+    def test_extract_swarm_finding_from_structured_response(self):
+        manager = CTFManager()
+        response = (
+            "[FINDINGS]\n"
+            "- admin cookie decodes to JWT with alg none accepted\n"
+            "[HYPOTHESIS]\n"
+            "- forge a token with role=admin\n"
+            "[NEXT]\n"
+            "- send forged JWT to /admin/export\n"
+        )
+        finding = manager._extract_swarm_finding_from_response(response)
+        self.assertIn("Findings:", finding)
+        self.assertIn("Hypothesis:", finding)
+        self.assertIn("Next:", finding)
+
+    def test_ensure_ctf_sandbox_image_prefers_bundled_build(self):
+        manager = CTFManager()
+        success = SimpleNamespace(returncode=0, stdout="", stderr="")
+        with patch.object(manager, "_docker_image_exists", return_value=False), \
+             patch("core.ctf.manager.os.path.isfile", return_value=True), \
+             patch("core.ctf.manager.subprocess.run", return_value=success) as run_mock:
+            image = manager._ensure_ctf_sandbox_image()
+        self.assertEqual(image, "emmu-ctf-sandbox")
+        self.assertIn("docker", run_mock.call_args.args[0][0])
+
+
+class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_run_swarm_campaign_uses_challenge_scoped_sessions(self):
+        manager = CTFManager()
+        calls = {}
+
+        async def fake_run_swarm(tasks, bridges):
+            calls["task_ids"] = list(tasks.keys())
+            return {
+                task_id: "[bridge:test]\nAgent summary only."
+                for task_id in tasks
+            }
+
+        chall = SimpleNamespace(
+            id="challenge-123",
+            event=SimpleNamespace(flag_format=r"flag\{.*\}"),
+            solver_logs="",
+        )
+        session = MagicMock()
+        query = session.query.return_value
+        query.filter_by.return_value.first.return_value = chall
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+
+        with patch("core.ctf.manager.SessionLocal", return_value=session), \
+             patch("core.ctf.manager.BRIDGE_MANAGER.run_swarm_with_bridges", side_effect=fake_run_swarm), \
+             patch.object(manager, "_send_discord_challenge_message", new=AsyncMock(return_value=True)):
+            candidates = await manager._run_swarm_campaign(
+                "challenge-123",
+                "base prompt",
+                [_DummyBridge("bridge-a"), _DummyBridge("bridge-b")],
+                "collaborative_swarm",
+            )
+
+        self.assertEqual(candidates, [])
+        self.assertTrue(all(task_id.startswith("ctf_challenge-123_agent_") for task_id in calls["task_ids"]))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

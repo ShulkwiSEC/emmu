@@ -152,6 +152,12 @@ class CTFdClient(BaseCTFClient):
                     "category": chall.get("category"),
                     "points": chall.get("value", 0),
                     "files": files,
+                    "metadata": {
+                        "connection_info": chall.get("connection_info") or "",
+                        "tags": chall.get("tags") or [],
+                        "hints": chall.get("hints") or [],
+                        "solves": chall.get("solves"),
+                    },
                 }
 
     async def submit_flag(self, challenge_id: str, flag: str) -> FlagSubmissionResult:

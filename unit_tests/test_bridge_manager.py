@@ -37,8 +37,13 @@ class TestCodexBridgeEnv(unittest.TestCase):
         bridge = CodexBridge()
         env = bridge._build_env()
         self.assertNotEqual(env.get("OPENAI_API_KEY"), "lm-studio")
-        self.assertNotIn("OPENAI_API_KEY", env)
         self.assertIn(".local", env["PATH"])
+
+    @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false", "OPENAI_API_KEY": "test-key"}, clear=False)
+    def test_codex_bridge_preserves_openai_api_key(self):
+        bridge = CodexBridge()
+        env = bridge._build_env()
+        self.assertEqual(env.get("OPENAI_API_KEY"), "test-key")
 
     @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false", "CODEX_MODEL": ""}, clear=False)
     def test_codex_command_uses_stable_cli_flags(self):
@@ -115,31 +120,37 @@ class TestGeminiBridgeCommand(unittest.TestCase):
 
 
 class TestCliUtils(unittest.TestCase):
-    @patch("core.core.bridges.cli_utils.glob.glob", return_value=["/home/kali/.nvm/versions/node/v24.14.1/bin"])
-    @patch("core.core.bridges.cli_utils.os.path.expanduser", return_value="/home/kali")
+    @patch("core.core.bridges.cli_utils._native_search_dirs", return_value=["/home/kali/.nvm/versions/node/v24.14.1/bin", "/mnt/c/Users/shulkwi/AppData/Local/npm"])
+    @patch("core.core.bridges.cli_utils._path_entries", return_value=["/usr/bin"])
     @patch("core.core.bridges.cli_utils.os.access")
     @patch("core.core.bridges.cli_utils.os.path.isfile")
-    @patch.dict(os.environ, {"PATH": "/mnt/c/Users/shulkwi/AppData/Local/npm:/usr/bin"}, clear=False)
     def test_resolve_cli_binary_prefers_native_linux_path(self, mock_isfile, mock_access, *_):
         valid = {
             "/home/kali/.nvm/versions/node/v24.14.1/bin/codex",
             "/mnt/c/Users/shulkwi/AppData/Local/npm/codex",
         }
-        mock_isfile.side_effect = lambda path: path in valid
-        mock_access.side_effect = lambda path, mode: path in valid
+        mock_isfile.side_effect = lambda path: path.replace("\\", "/") in valid
+        mock_access.side_effect = lambda path, mode: path.replace("\\", "/") in valid
 
-        resolved = resolve_cli_binary(["codex"], env=os.environ.copy())
+        resolved = resolve_cli_binary(["codex"], env={"PATH": "/usr/bin"})
 
-        self.assertEqual(resolved, "/home/kali/.nvm/versions/node/v24.14.1/bin/codex")
+        self.assertEqual(resolved.replace("\\", "/"), "/home/kali/.nvm/versions/node/v24.14.1/bin/codex")
 
-    @patch("core.core.bridges.cli_utils.glob.glob", return_value=["/home/kali/.nvm/versions/node/v24.14.1/bin"])
-    @patch("core.core.bridges.cli_utils.os.path.expanduser", return_value="/home/kali")
+    @patch("core.core.bridges.cli_utils._native_search_dirs", return_value=["/home/kali/.local/bin", "/home/kali/.nvm/versions/node/v24.14.1/bin"])
     @patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}, clear=False)
     def test_build_cli_env_prepends_native_search_dirs(self, *_):
         env = build_cli_env()
-        entries = env["PATH"].split(os.pathsep)
+        entries = [entry.replace("\\", "/") for entry in env["PATH"].split(os.pathsep)]
         self.assertEqual(entries[0], "/home/kali/.local/bin")
         self.assertIn("/home/kali/.nvm/versions/node/v24.14.1/bin", entries)
+
+    @patch("core.core.bridges.cli_utils.os.name", "nt")
+    def test_resolve_cli_binary_handles_windows_cmd_wrappers(self):
+        with patch("core.core.bridges.cli_utils._native_search_dirs", return_value=["C:\\Users\\test\\AppData\\Roaming\\npm"]), \
+             patch("core.core.bridges.cli_utils._path_entries", return_value=[]), \
+             patch("core.core.bridges.cli_utils._is_executable", side_effect=lambda path: path.endswith("codex.cmd")):
+            resolved = resolve_cli_binary(["codex"], env={"PATH": ""})
+        self.assertTrue(resolved.endswith("codex.cmd"))
 
 
 if __name__ == "__main__":

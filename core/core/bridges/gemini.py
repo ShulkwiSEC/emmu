@@ -7,7 +7,7 @@ import time
 from typing import Any, Optional, Tuple
 
 from core.core.bridges.base import BaseBridge
-from core.core.bridges.cli_utils import build_cli_env, resolve_cli_binary
+from core.core.bridges.cli_utils import build_cli_env, install_npm_package, resolve_cli_binary
 from core.core.config import Config
 
 logger = logging.getLogger("gemini-bridge")
@@ -61,6 +61,7 @@ class GeminiCLIBridge(BaseBridge):
             os.getenv("GEMINI_ENABLE_INTERNAL_AGENTS")
             or getattr(Config, "GEMINI_ENABLE_INTERNAL_AGENTS", "false")
         ).lower() == "true"
+        self._bootstrap_attempted = False
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -232,11 +233,16 @@ class GeminiCLIBridge(BaseBridge):
                 return
 
             binary = self._resolve_binary()
+            if binary is None and not self._bootstrap_attempted and os.getenv("EMMU_AUTO_BOOTSTRAP_BRIDGES", "true").lower() == "true":
+                self._bootstrap_attempted = True
+                ok, detail = await asyncio.to_thread(install_npm_package, "@google/gemini-cli", self._build_env())
+                self._log(f"BOOTSTRAP: success={ok} detail={detail[:300]}")
+                binary = self._resolve_binary()
             if binary is None:
                 self._log("ERROR: gemini-cli not found in PATH.")
                 raise FileNotFoundError(
-                    "gemini-cli not found in Kali Linux. Install Gemini CLI inside Kali "
-                    "or set GEMINI_CLI_BIN to the native Linux binary path."
+                    "gemini-cli not found. Emmu attempted npm bootstrap for @google/gemini-cli "
+                    "but could not resolve the CLI. Install it or set GEMINI_CLI_BIN."
                 )
 
             # User is already configured/authenticated on the device,

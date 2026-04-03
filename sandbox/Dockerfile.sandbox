@@ -1,0 +1,48 @@
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TERM=xterm
+
+RUN apt-get update && apt-get install -y \
+    netcat-openbsd curl wget nmap \
+    binutils file xxd bsdmainutils binwalk \
+    gdb ltrace strace \
+    exiftool steghide pngcheck imagemagick \
+    ffmpeg sox \
+    openssl libssl-dev \
+    gcc g++ make cmake \
+    python3 python3-pip python3-dev \
+    ruby ruby-dev \
+    git jq zip unzip ca-certificates \
+    tesseract-ocr tesseract-ocr-eng \
+    libgmp-dev libmpfr-dev libfplll-dev libz3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+ENV PATH="/root/.cargo/bin:/root/.local/bin:${PATH}"
+
+RUN gem install zsteg
+
+RUN pip3 install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip3 install --no-cache-dir \
+    pwntools \
+    pycryptodome \
+    sympy \
+    gmpy2 \
+    requests \
+    Pillow \
+    z3-solver \
+    pytesseract \
+    scipy \
+    numpy \
+    angr \
+    capstone \
+    unicorn \
+    ropgadget \
+    tqdm \
+    PyJWT \
+    pyghidra
+
+COPY sandbox/sandbox-tools.txt /tools.txt
+
+WORKDIR /challenge

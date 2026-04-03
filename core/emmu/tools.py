@@ -704,8 +704,13 @@ def get_ctf_challenge_snapshot(challenge_id: str) -> str:
         )
         snapshot = CTF_MANAGER._build_workspace_snapshot(chall, workspace_path)
         history = CTF_MANAGER._summarize_similar_solves(chall)
+        challenge_meta = dict(getattr(chall, "challenge_meta", None) or {})
         return (
             f"Category: {chall.category or 'Unknown'}\n"
+            f"Connection Info: {challenge_meta.get('connection_info') or 'none'}\n"
+            f"Tags: {', '.join(challenge_meta.get('tags') or []) or 'none'}\n"
+            f"Visible Hints: {len([h for h in (challenge_meta.get('hints') or []) if isinstance(h, dict) and h.get('content')])}\n"
+            f"Platform Solves: {challenge_meta.get('solves', 'unknown')}\n"
             f"Playbook:\n{get_category_playbook(chall.category)}\n\n"
             f"Workspace Snapshot:\n{snapshot}\n\n"
             f"Recent Solved History:\n{history}"
@@ -808,10 +813,11 @@ def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:
         finding: A concise description of your discovery.
     """
     try:
-        from core.core.message_bus import MESSAGE_BUS
-        MESSAGE_BUS.post_finding(task_id, agent_id, finding)
+        posted = CTF_MANAGER.record_swarm_finding(task_id, agent_id, finding)
+        if not posted:
+            return "Finding was ignored because it was empty or already shared."
         logger.info(f"[{agent_id}] Broadcasted finding: {finding}")
-        return "Finding broadcasted successfully to the Swarm."
+        return "Finding broadcasted successfully to the swarm."
     except Exception as e:
         return f"Error broadcasting finding: {str(e)}"
 

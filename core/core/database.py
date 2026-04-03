@@ -186,6 +186,7 @@ class CTFChallenge(Base):
     description  = Column(Text, nullable=True)
     points       = Column(Integer, default=0)
     files        = Column(JSON, default=list) # List of {name, url, local_path}
+    challenge_meta = Column(JSON, default=dict) # connection_info, hints, tags, solves, etc.
     
     status       = Column(String(50), default="Unsolved") # 'Unsolved', 'Solving', 'Solved', 'Failed'
     solver_logs  = Column(Text, default="")
@@ -343,6 +344,7 @@ def init_db():
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN description TEXT")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN points INTEGER DEFAULT 0")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN files JSON DEFAULT '[]'")
+        _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN challenge_meta JSON DEFAULT '{}'")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN status VARCHAR(50) DEFAULT 'Unsolved'")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN solver_logs TEXT")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN found_flag VARCHAR(255)")
