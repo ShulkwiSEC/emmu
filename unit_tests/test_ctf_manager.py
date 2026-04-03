@@ -1,6 +1,7 @@
 import os
 import sys
 import types
+import tempfile
 import unittest
 import time
 from types import SimpleNamespace
@@ -186,6 +187,26 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIsNone(manager._extract_flag_from_response(implicit, None))
         self.assertEqual(manager._extract_flag_from_response(explicit, None), "flag{real_submission}")
 
+    def test_extract_flag_from_structured_cmd_evidence(self):
+        manager = CTFManager()
+        structured = (
+            "[KEY_FINDINGS]\n"
+            "[CMD] Raw bytes decode directly to `zerodays{file_friends}`.\n"
+            "[FINDINGS] The secret is embedded in the file body itself.\n"
+        )
+        self.assertEqual(
+            manager._extract_flag_from_response(structured, r"zerodays\{.*\}"),
+            "zerodays{file_friends}",
+        )
+
+    def test_parse_submission_cooldown_seconds(self):
+        manager = CTFManager()
+        self.assertEqual(
+            manager._parse_submission_cooldown_seconds("COOLDOWN — wait 27s before submitting again."),
+            27,
+        )
+        self.assertEqual(manager._parse_submission_cooldown_seconds("INCORRECT — already tried this exact flag."), 0)
+
     def test_build_prompt_includes_connection_info_and_hints(self):
         manager = CTFManager()
         chall = SimpleNamespace(
@@ -288,7 +309,92 @@ class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(candidates, [])
-        self.assertTrue(all(task_id.startswith("ctf_challenge-123_agent_") for task_id in calls["task_ids"]))
+        self.assertTrue(all(task_id.startswith("ctf_challenge-123_campaign_1_agent_") for task_id in calls["task_ids"]))
+
+    async def test_solve_challenge_retries_with_followup_after_incorrect_flag(self):
+        manager = CTFManager()
+        challenge_id = "challenge-123"
+        manager.cleanup_challenge_state(challenge_id)
+        event = SimpleNamespace(
+            id="event-1",
+            name="Event",
+            flag_format=r"flag\{.*\}",
+            enabled_agents=[],
+            config={},
+        )
+        chall = SimpleNamespace(
+            id=challenge_id,
+            event=event,
+            event_id=event.id,
+            external_id="7",
+            name="Challenge",
+            category="forensics",
+            points=100,
+            files=[],
+            challenge_meta={},
+            status="Unsolved",
+            solver_logs="",
+            found_flag=None,
+        )
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+        session.query.return_value.filter_by.return_value.first.return_value = chall
+        client = SimpleNamespace(
+            submit_flag=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(
+                        is_error=False,
+                        is_correct=False,
+                        display="INCORRECT - Incorrect",
+                        message="Incorrect",
+                    ),
+                    SimpleNamespace(
+                        is_error=False,
+                        is_correct=True,
+                        display="CORRECT - Accepted",
+                        message="Accepted",
+                    ),
+                ]
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(CTFManager, "SUBMISSION_COOLDOWNS", [0, 0, 0, 0, 0]), \
+             patch.object(manager, "workspace_root", tmpdir), \
+             patch("core.ctf.manager.SessionLocal", return_value=session), \
+             patch("core.ctf.manager.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")), \
+             patch.object(manager, "_send_discord_challenge_message", new=AsyncMock(return_value=True)) as challenge_msg_mock, \
+             patch.object(manager, "_send_discord_event_message", new=AsyncMock(return_value=True)), \
+             patch.object(manager, "_refresh_challenge_details", new=AsyncMock(return_value=None)), \
+             patch.object(manager, "_download_challenge_files", new=AsyncMock(return_value=None)), \
+             patch.object(manager, "_ensure_ctf_sandbox_image", return_value="emmu-ctf-sandbox"), \
+             patch.object(manager, "_start_ctf_sandbox_container", return_value=None), \
+             patch.object(manager, "_select_solver_bridges", return_value=("collaborative_swarm", [_DummyBridge("bridge-a")])), \
+             patch.object(manager, "_build_prompt", side_effect=["prompt-1", "prompt-2"]), \
+             patch.object(manager, "_load_event_by_id", return_value=event), \
+             patch.object(manager, "_get_client", return_value=client), \
+             patch.object(
+                 manager,
+                 "_run_swarm_campaign",
+                 new=AsyncMock(
+                     side_effect=[
+                         [("flag{wrong}", "agent_1")],
+                         [("flag{right}", "agent_1")],
+                     ]
+                 ),
+             ) as run_swarm_mock:
+            await manager.solve_challenge(challenge_id)
+
+        self.assertEqual(chall.status, "Solved")
+        self.assertEqual(chall.found_flag, "flag{right}")
+        self.assertEqual(client.submit_flag.await_count, 2)
+        self.assertEqual(run_swarm_mock.await_count, 2)
+        self.assertEqual(run_swarm_mock.await_args_list[0].kwargs["campaign_index"], 1)
+        self.assertEqual(run_swarm_mock.await_args_list[1].kwargs["campaign_index"], 2)
+        followup_messages = [call.args[1] for call in challenge_msg_mock.await_args_list if len(call.args) > 1]
+        self.assertTrue(any("[FOLLOW-UP]" in message for message in followup_messages))
+        manager.cleanup_challenge_state(challenge_id)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

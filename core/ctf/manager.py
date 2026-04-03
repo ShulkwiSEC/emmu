@@ -71,6 +71,8 @@ class CTFManager:
     MAX_DISCORD_SUMMARY_LEN = 220
     MAX_SWARM_FINDING_LEN = 320
     LEADERBOARD_CACHE_TTL_S = 15
+    MAX_VERIFY_CYCLES_PER_SOLVE = 2
+    MAX_AUTOVERIFY_COOLDOWN_WAIT_S = 45
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -488,6 +490,24 @@ class CTFManager:
         except (TypeError, ValueError):
             configured = cls.MAX_FLAG_CANDIDATES_PER_RUN
         return max(1, min(5, configured))
+
+    @classmethod
+    def _get_max_verify_cycles_per_solve(cls) -> int:
+        try:
+            configured = int(os.getenv("EMMU_CTF_MAX_VERIFY_CYCLES", str(cls.MAX_VERIFY_CYCLES_PER_SOLVE)))
+        except (TypeError, ValueError):
+            configured = cls.MAX_VERIFY_CYCLES_PER_SOLVE
+        return max(1, min(3, configured))
+
+    @staticmethod
+    def _parse_submission_cooldown_seconds(status: str) -> int:
+        match = re.search(r"wait\s+(\d+)s", status or "", flags=re.IGNORECASE)
+        if not match:
+            return 0
+        try:
+            return max(0, int(match.group(1)))
+        except (TypeError, ValueError):
+            return 0
 
     @staticmethod
     def _normalize_response_fingerprint(response: str) -> str:
@@ -1762,8 +1782,64 @@ class CTFManager:
         return seen
 
     @classmethod
+    def _extract_structured_flag_candidates(
+        cls,
+        response: str,
+        flag_format: Optional[str],
+    ) -> List[str]:
+        current_section = ""
+        structured_sections = {"CMD", "FINDINGS", "KEY_FINDINGS", "HYPOTHESIS"}
+        blocked_markers = (
+            "placeholder",
+            "example",
+            "not emitting",
+            "not outputting",
+            "not submitting",
+            "withheld",
+            "redacted",
+        )
+        seen: List[str] = []
+
+        for raw_line in (response or "").splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            if re.fullmatch(r"\[[A-Z_]+\]", line):
+                current_section = line.strip("[]").upper()
+                continue
+            if current_section not in structured_sections:
+                continue
+
+            lowered = line.lower()
+            if any(marker in lowered for marker in blocked_markers):
+                continue
+
+            for candidate in cls._find_flag_candidates(line):
+                if flag_format:
+                    try:
+                        if not re.fullmatch(flag_format, candidate):
+                            continue
+                    except re.error:
+                        pass
+                if candidate not in seen:
+                    seen.append(candidate)
+
+        return seen if len(seen) == 1 else []
+
+    @classmethod
+    def _extract_verification_candidates(
+        cls,
+        response: str,
+        flag_format: Optional[str],
+    ) -> List[str]:
+        explicit = cls._extract_explicit_flag_candidates(response, flag_format)
+        if explicit:
+            return explicit
+        return cls._extract_structured_flag_candidates(response, flag_format)
+
+    @classmethod
     def _extract_flag_from_response(cls, response: str, flag_format: Optional[str]) -> Optional[str]:
-        candidates = cls._extract_explicit_flag_candidates(response, flag_format)
+        candidates = cls._extract_verification_candidates(response, flag_format)
         return candidates[0] if candidates else None
 
     @staticmethod
@@ -1776,6 +1852,7 @@ class CTFManager:
         prompt: str,
         bridges: List[Any],
         workflow: str,
+        campaign_index: int = 1,
     ) -> List[Tuple[str, str]]:
         candidate_flags: List[Tuple[str, str]] = []
         seen_candidates: Set[str] = set()
@@ -1797,7 +1874,7 @@ class CTFManager:
                 round_prompt = self._build_swarm_round_prompt(
                     prompt, agent_id, round_index, workflow, prior_logs
                 )
-                session_id = f"ctf_{challenge_id}_{agent_id}_round_{round_index}"
+                session_id = f"ctf_{challenge_id}_campaign_{campaign_index}_{agent_id}_round_{round_index}"
                 session_to_agent[session_id] = agent_id
                 swarm_tasks[session_id] = self._inject_unread_findings_into_prompt(
                     challenge_id,
@@ -1827,7 +1904,7 @@ class CTFManager:
                     extracted_finding = self._extract_swarm_finding_from_response(public_response)
                     if extracted_finding and self.record_swarm_finding(challenge_id, agent_id, extracted_finding):
                         round_findings += 1
-                    explicit_candidates = self._extract_explicit_flag_candidates(
+                    explicit_candidates = self._extract_verification_candidates(
                         response,
                         chall.event.flag_format if chall.event else None,
                     )
@@ -1926,6 +2003,25 @@ class CTFManager:
             merged_meta.update(details.get("metadata") or {})
             chall.challenge_meta = merged_meta
             session.commit()
+
+    def _build_followup_prompt(
+        self,
+        challenge_id: str,
+        local_dir: str,
+        sandbox_id: Optional[str],
+    ) -> str:
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall or not chall.event:
+                return ""
+            prior_context = self._build_attempt_context(chall.solver_logs)
+            return self._build_prompt(
+                chall,
+                chall.event,
+                local_dir,
+                sandbox_id,
+                prior_context=prior_context,
+            )
 
     async def solve_challenge(self, challenge_id: str, preserve_context: bool = False):
         """Launch the EMMU AI solver on a challenge."""
@@ -2135,104 +2231,193 @@ class CTFManager:
                 session.commit()
 
             max_attempts = self._get_max_flag_candidates_per_run()
+            max_verify_cycles = self._get_max_verify_cycles_per_solve()
             verified_success = False
+            had_rejected_candidate = False
+            latest_candidate = "none"
             event = self._load_event_by_id(event_id) if event_id else None
             client = self._get_client(event) if event else None
-            candidate_flags = await self._run_swarm_campaign(
-                challenge_id,
-                prompt,
-                bridges,
-                workflow,
-            )
-            for verify_attempt, (found_flag, successful_agent) in enumerate(candidate_flags[:max_attempts], start=1):
-                with SessionLocal() as session:
-                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                    if chall:
-                        chall.found_flag = chall.found_flag or found_flag
-                        session.commit()
+            current_prompt = prompt
+            campaign_index = 1
+            verify_attempt = 0
 
-                if not client:
+            while campaign_index <= max_verify_cycles and verify_attempt < max_attempts:
+                candidate_flags = await self._run_swarm_campaign(
+                    challenge_id,
+                    current_prompt,
+                    bridges,
+                    workflow,
+                    campaign_index=campaign_index,
+                )
+                if not candidate_flags:
                     break
 
-                allowed, status = self.prepare_flag_submission(challenge_id, found_flag, successful_agent or "solver")
-                with SessionLocal() as session:
-                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                    if not chall:
-                        return
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Attempt {verify_attempt}: {status}\n"
-                    session.commit()
+                incorrect_submission = False
+                latest_rejected_flag = None
 
-                if not allowed:
-                    if self._is_already_solved_status(status):
-                        with SessionLocal() as session:
-                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                            if chall:
-                                chall.status = "Solved"
-                                chall.found_flag = chall.found_flag or found_flag
-                                chall.solver_logs += (
-                                    f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
-                                )
-                                session.commit()
-                        verified_success = True
+                for found_flag, successful_agent in candidate_flags:
+                    if verify_attempt >= max_attempts:
                         break
-                    continue
 
-                try:
-                    submission = await client.submit_flag(challenge_external_id, found_flag)
-                except Exception as exc:
-                    self.abort_flag_submission(challenge_id, found_flag)
+                    latest_candidate = found_flag or latest_candidate
                     with SessionLocal() as session:
                         chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                         if chall:
-                            chall.status = "Failed"
-                            chall.solver_logs += f"\n[AUTO-VERIFY] Error submitting flag: {exc}\n"
+                            chall.found_flag = found_flag
                             session.commit()
-                    break
-                else:
-                    if submission.is_error:
-                        self.abort_flag_submission(challenge_id, found_flag)
-                        with SessionLocal() as session:
-                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                            if chall:
-                                chall.status = "Solving"
-                                chall.solver_logs += (
-                                    f"\n[AUTO-VERIFY] Submission error: {submission.display or submission.message}\n"
-                                )
-                                session.commit()
-                        continue
 
-                    self.complete_flag_submission(
+                    if not client:
+                        break
+
+                    allowed, status = self.prepare_flag_submission(
                         challenge_id,
                         found_flag,
                         successful_agent or "solver",
-                        submission.is_correct,
                     )
+                    while not allowed and not self._is_already_solved_status(status):
+                        cooldown_wait = self._parse_submission_cooldown_seconds(status)
+                        if cooldown_wait <= 0 or cooldown_wait > self.MAX_AUTOVERIFY_COOLDOWN_WAIT_S:
+                            break
+                        with SessionLocal() as session:
+                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                            if chall:
+                                chall.solver_logs += (
+                                    f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Waiting {cooldown_wait}s for submission cooldown before retrying {found_flag}.\n"
+                                )
+                                session.commit()
+                        await asyncio.sleep(cooldown_wait)
+                        allowed, status = self.prepare_flag_submission(
+                            challenge_id,
+                            found_flag,
+                            successful_agent or "solver",
+                        )
                     with SessionLocal() as session:
                         chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                         if not chall:
                             return
-                        chall.found_flag = chall.found_flag or found_flag
-                        if submission.is_correct:
-                            chall.status = "Solved"
+                        if allowed:
                             chall.solver_logs += (
-                                f"\n[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}\n"
+                                f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] Attempt {verify_attempt + 1}: {status}\n"
                             )
-                            session.commit()
-                            await self._send_discord_challenge_message(
-                                challenge_id,
-                                f"[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}",
+                        else:
+                            chall.solver_logs += (
+                                f"\n[{time.strftime('%H:%M:%S')}] [AUTO-VERIFY] {status}\n"
                             )
-                            await self._send_discord_event_message(
-                                event_id,
-                                f"✅ Solved: {chall.name} (Done) @{chall.category}",
-                            )
+                        session.commit()
+
+                    if not allowed:
+                        if self._is_already_solved_status(status):
+                            with SessionLocal() as session:
+                                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                                if chall:
+                                    chall.status = "Solved"
+                                    chall.found_flag = chall.found_flag or found_flag
+                                    chall.solver_logs += (
+                                        f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
+                                    )
+                                    session.commit()
                             verified_success = True
                             break
-                        chall.status = "Solving"
-                        chall.solver_logs += (
-                            f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}\n"
+                        continue
+
+                    verify_attempt += 1
+                    try:
+                        submission = await client.submit_flag(challenge_external_id, found_flag)
+                    except Exception as exc:
+                        self.abort_flag_submission(challenge_id, found_flag)
+                        with SessionLocal() as session:
+                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                            if chall:
+                                chall.status = "Failed"
+                                chall.solver_logs += f"\n[AUTO-VERIFY] Error submitting flag: {exc}\n"
+                                session.commit()
+                        break
+                    else:
+                        if submission.is_error:
+                            self.abort_flag_submission(challenge_id, found_flag)
+                            with SessionLocal() as session:
+                                chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                                if chall:
+                                    chall.status = "Solving"
+                                    chall.solver_logs += (
+                                        f"\n[AUTO-VERIFY] Submission error: {submission.display or submission.message}\n"
+                                    )
+                                    session.commit()
+                            continue
+
+                        self.complete_flag_submission(
+                            challenge_id,
+                            found_flag,
+                            successful_agent or "solver",
+                            submission.is_correct,
                         )
-                        session.commit()
+                        with SessionLocal() as session:
+                            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                            if not chall:
+                                return
+                            chall.found_flag = found_flag
+                            if submission.is_correct:
+                                chall.status = "Solved"
+                                chall.solver_logs += (
+                                    f"\n[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}\n"
+                                )
+                                session.commit()
+                                await self._send_discord_challenge_message(
+                                    challenge_id,
+                                    f"[AUTO-VERIFY] {submission.display or 'CORRECT - flag accepted.'}",
+                                )
+                                await self._send_discord_event_message(
+                                    event_id,
+                                    f"✅ Solved: {chall.name} (Done) @{chall.category} (||{chall.found_flag or found_flag}||)",
+                                )
+                                verified_success = True
+                                break
+                            chall.status = "Solving"
+                            chall.solver_logs += (
+                                f"\n[AUTO-VERIFY] {submission.display or 'INCORRECT - flag rejected.'}\n"
+                            )
+                            session.commit()
+                        had_rejected_candidate = True
+                        incorrect_submission = True
+                        latest_rejected_flag = found_flag
+
+                if verified_success or not client or verify_attempt >= max_attempts:
+                    break
+
+                if incorrect_submission and campaign_index < max_verify_cycles:
+                    rejected_flag = latest_rejected_flag or latest_candidate
+                    self.record_swarm_finding(
+                        challenge_id,
+                        "coordinator",
+                        (
+                            f"Platform rejected {rejected_flag}. "
+                            "Do not resubmit it or cosmetic variants. "
+                            "Pivot the solve path and re-check the extraction/transcription logic."
+                        ),
+                    )
+                    with SessionLocal() as session:
+                        chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                        if chall:
+                            chall.solver_logs += (
+                                f"\n[{time.strftime('%H:%M:%S')}] [FOLLOW-UP] "
+                                f"Platform rejected {rejected_flag}. "
+                                f"Launching bounded re-analysis cycle {campaign_index + 1}/{max_verify_cycles}.\n"
+                            )
+                            session.commit()
+                    await self._send_discord_challenge_message(
+                        challenge_id,
+                        (
+                            f"[FOLLOW-UP] Platform rejected {rejected_flag}. "
+                            f"Launching bounded re-analysis cycle {campaign_index + 1}/{max_verify_cycles}."
+                        ),
+                    )
+                    followup_prompt = self._build_followup_prompt(challenge_id, local_dir, sandbox_id)
+                    if not followup_prompt:
+                        break
+                    current_prompt = followup_prompt
+                    campaign_index += 1
+                    continue
+                break
 
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -2240,10 +2425,15 @@ class CTFManager:
                     return
                 if verified_success:
                     return
-                latest_candidate = chall.found_flag or "none"
+                latest_candidate = chall.found_flag or latest_candidate
                 if chall.status == "Solved" and chall.found_flag:
                     chall.solver_logs += (
                         f"\n[{time.strftime('%H:%M:%S')}] Challenge already solved via verify_flag: {chall.found_flag}\n"
+                    )
+                elif had_rejected_candidate:
+                    chall.status = "Failed"
+                    chall.solver_logs += (
+                        "\n[INFO] Verified candidate(s) were rejected and bounded follow-up analysis did not produce a new valid flag.\n"
                     )
                 elif chall.found_flag:
                     chall.status = "Failed"
@@ -2261,9 +2451,13 @@ class CTFManager:
                 (
                     "[FINAL] Challenge status: Failed. "
                     + (
-                        "One or more candidate flags were rejected by the platform."
-                        if latest_candidate != "none"
-                        else "No candidate flag met verification requirements."
+                        "Verified candidate flags were rejected and bounded follow-up analysis did not produce a new valid flag."
+                        if had_rejected_candidate
+                        else (
+                            "One or more candidate flags were rejected by the platform."
+                            if latest_candidate != "none"
+                            else "No candidate flag met verification requirements."
+                        )
                     )
                 ),
             )
