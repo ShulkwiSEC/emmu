@@ -197,6 +197,22 @@ class NotificationManager:
                 )
             return last_payload
 
+    async def get_discord_thread_by_name(self, channel_id: str, thread_name: str) -> Optional[str]:
+        if not self.discord_enabled or not channel_id:
+            return None
+        async with httpx.AsyncClient() as client:
+            try:
+                threads_url = f"https://discord.com/api/v10/channels/{channel_id}/threads/active"
+                resp = await client.get(threads_url, headers=self._discord_headers(), timeout=10.0)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    for t in data.get("threads", []):
+                        if t.get("name") == thread_name[:100]:
+                            return t.get("id")
+            except Exception:
+                pass
+        return None
+
     async def create_discord_thread(self, channel_id: str, message_id: str, thread_name: str) -> Optional[Dict]:
         if not self.discord_enabled or not channel_id or not message_id:
             self._log_discord(

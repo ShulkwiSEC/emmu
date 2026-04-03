@@ -1,9 +1,9 @@
 import re
 
 # Conservative defaults
-MAX_PROMPT_CHARS = 7000
+MAX_PROMPT_CHARS = 2000
 HISTORY_ENTRY_LIMIT = 10
-LONG_MSG_TRUNC = 400
+LONG_MSG_TRUNC = 300
 
 
 def _truncate_middle(s: str, keep_head: int = 200, keep_tail: int = 200) -> str:

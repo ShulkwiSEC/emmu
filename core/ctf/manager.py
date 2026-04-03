@@ -424,24 +424,30 @@ class CTFManager:
                 return None
 
             try:
-                root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(
-                    channel_id,
-                    f"CTF challenge opened: {event_name} / {challenge_name}",
-                )
-                if not root_message:
-                    return None
+                thread_name = f"{event_name} / {challenge_name}"
+                existing_thread_id = await NOTIFICATION_MANAGER.get_discord_thread_by_name(channel_id, thread_name)
+                
+                if existing_thread_id:
+                    thread_id = existing_thread_id
+                else:
+                    root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(
+                        channel_id,
+                        f"CTF challenge opened: {thread_name}",
+                    )
+                    if not root_message:
+                        return None
 
-                thread = await NOTIFICATION_MANAGER.create_discord_thread(
-                    channel_id,
-                    root_message.get("id"),
-                    f"{event_name} / {challenge_name}",
-                )
-                if not thread:
-                    return None
+                    thread = await NOTIFICATION_MANAGER.create_discord_thread(
+                        channel_id,
+                        root_message.get("id"),
+                        thread_name,
+                    )
+                    if not thread:
+                        return None
 
-                thread_id = thread.get("id")
-                if not thread_id:
-                    return None
+                    thread_id = thread.get("id")
+                    if not thread_id:
+                        return None
             except Exception as e:
                 logger.warning(
                     f"Discord thread ensure failed for event {event_id} challenge {challenge_id}: {e}"
@@ -1667,7 +1673,7 @@ class CTFManager:
                                         )
                                         await self._send_discord_event_message(
                                             event_obj.id,
-                                            f"✅ Solved challenge: {chall.name} ({chall.found_flag or flag})",
+                                            f"✅ Solved: {chall.name} (Done) @{chall.category}",
                                         )
                                         return
                                     else:
@@ -1802,7 +1808,7 @@ class CTFManager:
                             )
                             await self._send_discord_event_message(
                                 event_id,
-                                f"✅ Solved challenge: {chall.name} ({chall.found_flag or found_flag})",
+                                f"✅ Solved: {chall.name} (Done) @{chall.category}",
                             )
                             verified_success = True
                             break

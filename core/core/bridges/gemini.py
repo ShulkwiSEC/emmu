@@ -239,6 +239,9 @@ class GeminiCLIBridge(BaseBridge):
                     "or set GEMINI_CLI_BIN to the native Linux binary path."
                 )
 
+            # User is already configured/authenticated on the device,
+            # so we'll skip forcefully overriding their local ~/.gemini/settings.json
+            '''
             home = os.path.expanduser("~")
             gemini_dir = os.path.join(home, ".gemini")
             os.makedirs(gemini_dir, exist_ok=True)
@@ -256,6 +259,7 @@ class GeminiCLIBridge(BaseBridge):
 
             with open(settings_path, "w", encoding="utf-8") as f:
                 json.dump(settings_data, f, indent=2)
+            '''
 
             self._installed = True
 
@@ -314,7 +318,7 @@ class GeminiCLIBridge(BaseBridge):
                 return False, msg
             cmd = self._build_command(full_prompt, binary=binary)
 
-            max_retries = 3
+            max_retries = 6
             backoff = 2
 
             for attempt in range(max_retries):
@@ -331,15 +335,20 @@ class GeminiCLIBridge(BaseBridge):
                     out_str = stdout_bytes.decode(errors="ignore")
                     err_str = stderr_bytes.decode(errors="ignore")
 
+                    is_api_error = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "429" in out_str or "RESOURCE_EXHAUSTED" in out_str
+
                     if proc.returncode != 0:
-                        if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        if is_api_error:
                             self._log(f"RETRY: Attempt {attempt + 1} hit 429. Backing off {backoff}s...")
-                            await asyncio.sleep(backoff)
-                            backoff *= 2
-                            continue
+                            if attempt < max_retries - 1:
+                                await asyncio.sleep(backoff)
+                                backoff *= 2
+                                continue
+                            else:
+                                return False, f"Maximum retries exceeded (429).\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
                         self._log(f"ERROR: gemini-cli failed ({proc.returncode}): {err_str[:300]}")
-                        return False, f"gemini-cli failed (rc={proc.returncode})\n{err_str}"
+                        return False, f"gemini-cli failed (rc={proc.returncode})\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
                     payloads = self._parse_json_payloads(out_str)
                     api_error_summary = self._extract_api_error_summary(payloads)
@@ -349,20 +358,27 @@ class GeminiCLIBridge(BaseBridge):
                         and not payload.get("response", "").strip()
                         for payload in payloads
                     )
-                    if api_error_summary and top_level_empty_response:
-                        self._log(
-                            "ERROR: gemini-cli returned API errors with an empty response. "
-                            f"{api_error_summary}"
-                        )
-                        return False, f"gemini-cli API errors: {api_error_summary}"
+                    # Also trigger loop explicitly for empty responses or API errors from the payload
+                    if is_api_error or api_error_summary or top_level_empty_response:
+                        self._log(f"RETRY: API Error or Empty output matching criteria. Attempt {attempt + 1}. Backing off {backoff}s... Summary: {api_error_summary}")
+                        if attempt < max_retries - 1:
+                            await asyncio.sleep(backoff)
+                            backoff *= 2
+                            continue
+                        else:
+                            if api_error_summary:
+                                return False, f"Maximum retries exceeded. API errors: {api_error_summary}\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
+                            return False, f"Maximum retries exceeded on empty response payload.\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
                     response_text = self._extract_response_text(out_str)
                     if not response_text:
-                        self._log(
-                            "ERROR: gemini-cli returned an empty response body. "
-                            f"stderr={err_str[:300]!r}"
-                        )
-                        return False, "gemini-cli returned an empty response"
+                        self._log(f"RETRY: gemini-cli returned an empty response body. Attempt {attempt + 1}. Backing off {backoff}s...")
+                        if attempt < max_retries - 1:
+                            await asyncio.sleep(backoff)
+                            backoff *= 2
+                            continue
+                        else:
+                            return False, f"Maximum retries exceeded on empty text extraction.\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
                     self._save_history(session_id, prompt, response_text)
                     duration = round(time.time() - start_time, 2)
@@ -372,8 +388,8 @@ class GeminiCLIBridge(BaseBridge):
                 except Exception as exc:
                     self._log(f"EXCEPTION: {exc}")
                     if attempt == max_retries - 1:
-                        return False, str(exc)
+                        return False, f"Maximum retries exceeded with exception: {exc}\n--- STDOUT ---\n{out_str[:2000] if 'out_str' in locals() else ''}\n--- STDERR ---\n{err_str[:2000] if 'err_str' in locals() else ''}"
                     await asyncio.sleep(backoff)
                     backoff *= 2
 
-            return False, "Maximum retries exceeded"
+            return False, "Maximum retries exhausted."

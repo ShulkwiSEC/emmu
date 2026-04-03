@@ -97,7 +97,7 @@ class AgentFactory:
         },
         {
             "id": "gemini-agent",
-            "name": "Gemini API Agent",
+            "name": "Gemini LLM Agent",
             "env_key": "GEMINI_API_KEY",
             "description": "Direct access to Google's Gemini Pro/Flash models."
         },

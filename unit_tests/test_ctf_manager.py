@@ -8,24 +8,35 @@ from unittest.mock import patch, MagicMock
 
 # --- Mocking environment before imports ---
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.modules.setdefault("dotenv", types.SimpleNamespace(load_dotenv=lambda *args, **kwargs: None))
+
+dotenv_mock = types.ModuleType("dotenv")
+dotenv_mock.load_dotenv = lambda *args, **kwargs: None  # type: ignore
+sys.modules.setdefault("dotenv", dotenv_mock)
+
+mcp_mock = types.ModuleType("cai.sdk.agents.mcp")
+mcp_mock.MCPServerStdio = MagicMock()  # type: ignore
+mcp_mock.MCPServerSse = MagicMock()  # type: ignore
+sys.modules.setdefault("cai.sdk.agents.mcp", mcp_mock)
 
 # Improved Database Mocks to prevent AttributeError in joins
 class MockDBModel:
     id = MagicMock()
     event_id = MagicMock()
 
-sys.modules.setdefault(
-    "core.core.database",
-    types.SimpleNamespace(
-        SessionLocal=MagicMock(),
-        CTFEvent=MockDBModel,
-        CTFChallenge=MockDBModel,
-        CTFPromptTemplate=object,
-    ),
-)
-sys.modules.setdefault("core.ctf.api_clients.ctfd", types.SimpleNamespace(CTFdClient=object))
-sys.modules.setdefault("core.ctf.api_clients.rctf", types.SimpleNamespace(RCTFClient=object))
+db_mock = types.ModuleType("core.core.database")
+db_mock.SessionLocal = MagicMock()  # type: ignore
+db_mock.CTFEvent = MockDBModel  # type: ignore
+db_mock.CTFChallenge = MockDBModel  # type: ignore
+db_mock.CTFPromptTemplate = object  # type: ignore
+sys.modules.setdefault("core.core.database", db_mock)
+
+ctfd_mock = types.ModuleType("core.ctf.api_clients.ctfd")
+ctfd_mock.CTFdClient = object  # type: ignore
+sys.modules.setdefault("core.ctf.api_clients.ctfd", ctfd_mock)
+
+rctf_mock = types.ModuleType("core.ctf.api_clients.rctf")
+rctf_mock.RCTFClient = object  # type: ignore
+sys.modules.setdefault("core.ctf.api_clients.rctf", rctf_mock)
 
 from core.core.message_bus import MESSAGE_BUS
 from core.ctf.manager import CTFManager
