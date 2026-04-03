@@ -23,7 +23,11 @@ def _get_semaphore():
     loop = asyncio.get_running_loop()
     with _REGISTRY_LOCK:
         if loop not in _LOOP_SEMAPHORES:
-            _LOOP_SEMAPHORES[loop] = asyncio.Semaphore(20)
+            try:
+                limit = int(os.getenv("CODEX_MAX_CONCURRENT", "4"))
+            except (TypeError, ValueError):
+                limit = 4
+            _LOOP_SEMAPHORES[loop] = asyncio.Semaphore(max(1, min(limit, 20)))
         return _LOOP_SEMAPHORES[loop]
 
 
@@ -63,6 +67,21 @@ class CodexBridge(BaseBridge):
         self._configured = False
         self._bootstrap_attempted = False
 
+    @staticmethod
+    def _native_auth_path() -> str:
+        return os.path.join(os.path.expanduser("~"), ".codex", "auth.json")
+
+    def _has_native_auth(self) -> bool:
+        return os.path.isfile(self._native_auth_path())
+
+    def _should_prefer_native_auth(self) -> bool:
+        if self.use_lm_studio:
+            return False
+        forced = os.getenv("CODEX_FORCE_OPENAI_API_ENV", "").strip().lower()
+        if forced in {"1", "true", "yes"}:
+            return False
+        return self._has_native_auth()
+
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         os.makedirs(Config.LOGS_DIR, exist_ok=True)
@@ -76,6 +95,11 @@ class CodexBridge(BaseBridge):
             env["OPENAI_API_BASE"] = self.lms_base_url
             env["OPENAI_BASE_URL"] = self.lms_base_url
             env["OPENAI_API_KEY"] = "lm-studio"
+        elif self._should_prefer_native_auth():
+            # Prefer the user's existing Codex CLI login over generic OpenAI API env vars.
+            env.pop("OPENAI_API_KEY", None)
+            env.pop("OPENAI_BASE_URL", None)
+            env.pop("OPENAI_API_BASE", None)
         return env
 
     def _resolve_binary(self) -> Optional[str]:
@@ -226,7 +250,9 @@ class CodexBridge(BaseBridge):
             backend = "lm-studio" if self.use_lm_studio else "native-codex-auth"
             self._log(
                 f"RUN: Session={session_id}, PromptLen={len(prompt)}, "
-                f"Backend={backend}, Model={self.model or '<codex-default>'}"
+                f"Backend={backend}, Model={self.model or '<codex-default>'}, "
+                f"NativeAuth={'yes' if self._has_native_auth() else 'no'}, "
+                f"PreferNative={'yes' if self._should_prefer_native_auth() else 'no'}"
             )
             start_time = time.time()
 

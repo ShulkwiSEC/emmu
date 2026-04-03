@@ -571,14 +571,18 @@ async def get_ctf_event_details(event_id: str) -> str:
             "points": c.points
         } for c in event.challenges]
         
-        leaderboard = await CTF_MANAGER.get_event_leaderboard(event_id)
+        leaderboard_snapshot = await CTF_MANAGER.get_event_leaderboard_snapshot(event_id)
+        leaderboard = leaderboard_snapshot.get("entries", [])
         notifications = await CTF_MANAGER.get_event_notifications(event_id)
+        config = CTF_MANAGER.normalize_event_config(event.config)
         
         details = {
             "id": event.id,
             "name": event.name,
             "platform": event.platform,
             "api_endpoint": event.api_endpoint,
+            "team_name": config.get("team_name") or "",
+            "current_rank": leaderboard_snapshot.get("current_rank"),
             "challenges": challenges,
             "leaderboard": leaderboard,
             "notifications": notifications

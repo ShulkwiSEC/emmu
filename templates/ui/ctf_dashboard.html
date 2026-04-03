@@ -121,6 +121,9 @@
             <h3 class="cm-event-row__name">{{ event.name }}</h3>
             <div class="cm-event-row__meta">
               <span class="cm-event-row__platform">{{ event.platform }}</span>
+              {% if event.team_name %}
+              <span class="cm-campaign-pill">team: {{ event.team_name }}</span>
+              {% endif %}
               {% if event.status == 'Scheduled' %}
               <span class="cm-event-row__status cm-event-row__status--sched">
                 <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.5" stroke="currentColor" stroke-width="1.1"/><path d="M4.5 2.5v2.1l1.3 1.3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
@@ -161,6 +164,12 @@
             <div class="cm-qstat">
               <span class="cm-qstat__label">OK</span>
               <span class="cm-qstat__val cm-qstat__val--green" id="stat-solved-{{ event.id }}">{{ event.stats.solved }}</span>
+            </div>
+            <div class="cm-qstat">
+              <span class="cm-qstat__label">RK</span>
+              <span class="cm-qstat__val cm-qstat__val--amber" id="stat-rank-{{ event.id }}">
+                {% if event.current_rank %}#{{ event.current_rank }}{% elif event.team_name %}--{% else %}Unset{% endif %}
+              </span>
             </div>
           </div>
 
@@ -269,6 +278,11 @@
           <div class="cm-fg cm-fg--full">
             <label class="cm-label">Authentication Payload</label>
             <input class="cm-input cm-input--mono" type="text" name="token" placeholder="Bearer eyJ… or session=…">
+          </div>
+
+          <div class="cm-fg">
+            <label class="cm-label">Registered Team Name</label>
+            <input class="cm-input" type="text" name="team_name" placeholder="Exact leaderboard team name">
           </div>
 
           <div class="cm-fg cm-fg--full">
@@ -736,6 +750,7 @@
 }
 .cm-qstat__val--blue  { color: var(--_blue); }
 .cm-qstat__val--green { color: var(--_green); }
+.cm-qstat__val--amber { color: var(--_amber); }
 
 /* Actions col */
 .cm-event-row__actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
@@ -1146,12 +1161,14 @@ async function updateEventStats() {
       const dl   = document.getElementById(`stat-downloaded-${e.id}`);
       const ai   = document.getElementById(`stat-active-${e.id}`);
       const ok   = document.getElementById(`stat-solved-${e.id}`);
+      const rk   = document.getElementById(`stat-rank-${e.id}`);
       const pill = document.getElementById(`autosolve-pill-${e.id}`);
       if (text) text.textContent = `${e.solved_count}/${e.challenge_count}`;
       if (bar)  bar.style.width  = `${(e.challenge_count ? e.solved_count / e.challenge_count * 100 : 0).toFixed(1)}%`;
       if (dl)   dl.textContent   = e.stats.downloaded;
       if (ai)   ai.textContent   = e.stats.active;
       if (ok)   ok.textContent   = e.stats.solved;
+      if (rk)   rk.textContent   = e.current_rank ? `#${e.current_rank}` : (e.team_name ? '--' : 'Unset');
       if (pill) {
         pill.className = 'cm-campaign-pill';
         if (e.stats.autosolve?.running) {

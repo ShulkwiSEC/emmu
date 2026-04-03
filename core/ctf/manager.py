@@ -42,6 +42,8 @@ class CTFManager:
         self._discord_thread_locks: dict[str, asyncio.Lock] = {}
         self._discord_message_lock = threading.Lock()
         self._discord_message_cache: dict[str, dict[str, float]] = {}
+        self._leaderboard_cache_lock = threading.Lock()
+        self._leaderboard_cache: dict[str, dict[str, Any]] = {}
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._scheduler_running = True
         self._submission_state_lock = threading.Lock()
@@ -68,6 +70,7 @@ class CTFManager:
     MAX_FLAG_CANDIDATES_PER_RUN = 2
     MAX_DISCORD_SUMMARY_LEN = 220
     MAX_SWARM_FINDING_LEN = 320
+    LEADERBOARD_CACHE_TTL_S = 15
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -131,12 +134,102 @@ class CTFManager:
         normalized["autosolve"] = cls.normalize_autosolve_config(normalized.get("autosolve"))
         normalized["solver_workflow"] = cls.normalize_solver_workflow(normalized.get("solver_workflow"))
         normalized["discord_channel_id"] = str(normalized.get("discord_channel_id") or "").strip()
+        normalized["team_name"] = str(normalized.get("team_name") or "").strip()
         normalized["discord_threads"] = (
             dict(normalized.get("discord_threads"))
             if isinstance(normalized.get("discord_threads"), dict)
             else {}
         )
         return normalized
+
+    @staticmethod
+    def _normalize_team_name(team_name: Optional[str]) -> str:
+        return re.sub(r"\s+", " ", str(team_name or "").strip()).casefold()
+
+    def _resolve_team_name(self, event: Optional[CTFEvent]) -> str:
+        if not event:
+            return ""
+        return str(self._get_event_config(event).get("team_name") or "").strip()
+
+    @classmethod
+    def _find_team_rank(
+        cls,
+        leaderboard: List[Dict[str, Any]],
+        team_name: str,
+    ) -> Dict[str, Any]:
+        normalized_target = cls._normalize_team_name(team_name)
+        if not normalized_target:
+            return {"current_rank": None, "current_score": None, "matched_name": ""}
+
+        for index, entry in enumerate(leaderboard, start=1):
+            candidate_name = str(entry.get("name") or "").strip()
+            if cls._normalize_team_name(candidate_name) != normalized_target:
+                continue
+            pos = entry.get("pos")
+            return {
+                "current_rank": pos if pos is not None else index,
+                "current_score": entry.get("score"),
+                "matched_name": candidate_name,
+            }
+
+        return {"current_rank": None, "current_score": None, "matched_name": ""}
+
+    async def get_event_leaderboard_snapshot(self, event_id: str, force_refresh: bool = False) -> Dict[str, Any]:
+        now = time.time()
+        with self._leaderboard_cache_lock:
+            cached = self._leaderboard_cache.get(event_id)
+            if cached and not force_refresh and now - cached.get("fetched_at", 0) < self.LEADERBOARD_CACHE_TTL_S:
+                return dict(cached)
+
+        with SessionLocal() as session:
+            event = session.query(CTFEvent).filter_by(id=event_id).first()
+            if not event:
+                snapshot = {
+                    "entries": [],
+                    "team_name": "",
+                    "current_rank": None,
+                    "current_score": None,
+                    "matched_name": "",
+                    "fetched_at": now,
+                }
+                with self._leaderboard_cache_lock:
+                    self._leaderboard_cache[event_id] = snapshot
+                return dict(snapshot)
+            client = self._get_client(event)
+            team_name = self._resolve_team_name(event)
+
+        entries = await client.get_leaderboard() if client else []
+        rank_info = self._find_team_rank(entries, team_name)
+        snapshot = {
+            "entries": entries,
+            "team_name": team_name,
+            "current_rank": rank_info["current_rank"],
+            "current_score": rank_info["current_score"],
+            "matched_name": rank_info["matched_name"],
+            "fetched_at": now,
+        }
+        with self._leaderboard_cache_lock:
+            self._leaderboard_cache[event_id] = snapshot
+        return dict(snapshot)
+
+    def get_event_leaderboard_snapshot_sync(self, event_id: str, force_refresh: bool = False) -> Dict[str, Any]:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.get_event_leaderboard_snapshot(event_id, force_refresh=force_refresh))
+
+        with self._leaderboard_cache_lock:
+            cached = self._leaderboard_cache.get(event_id)
+            if cached:
+                return dict(cached)
+        return {
+            "entries": [],
+            "team_name": "",
+            "current_rank": None,
+            "current_score": None,
+            "matched_name": "",
+            "fetched_at": 0,
+        }
 
     def _get_event_config(self, event: CTFEvent) -> Dict[str, Any]:
         return self.normalize_event_config(event.config or {})
@@ -766,6 +859,8 @@ class CTFManager:
             events = session.query(CTFEvent).all()
             result = []
             for e in events:
+                config = self._get_event_config(e)
+                leaderboard_snapshot = self.get_event_leaderboard_snapshot_sync(e.id)
                 domain = ""
                 try:
                     domain = urlparse(e.api_endpoint).netloc or e.api_endpoint
@@ -781,6 +876,9 @@ class CTFManager:
                     "scheduled_at": e.scheduled_at,
                     "api_endpoint": e.api_endpoint,
                     "domain": domain,
+                    "team_name": config.get("team_name") or "",
+                    "current_rank": leaderboard_snapshot.get("current_rank"),
+                    "current_score": leaderboard_snapshot.get("current_score"),
                     "stats": self.get_event_stats(e.id)
                 })
             return result
@@ -798,13 +896,18 @@ class CTFManager:
             
             active_solvers = sum(1 for c in challs if c.id in self._active_tasks or c.id in self._launching)
             runtime = self._event_runtime_snapshot(event_id)
-            autosolve = self._get_event_config(event).get("autosolve", self.DEFAULT_AUTOSOLVE_CONFIG) if event else self.DEFAULT_AUTOSOLVE_CONFIG
+            config = self._get_event_config(event) if event else self.normalize_event_config()
+            autosolve = config.get("autosolve", self.DEFAULT_AUTOSOLVE_CONFIG)
+            leaderboard_snapshot = self.get_event_leaderboard_snapshot_sync(event_id)
 
             return {
                 "downloaded": downloaded,
                 "active": active_solvers,
                 "total": len(challs),
                 "solved": len([c for c in challs if c.status == "Solved"]),
+                "team_name": config.get("team_name") or "",
+                "current_rank": leaderboard_snapshot.get("current_rank"),
+                "current_score": leaderboard_snapshot.get("current_score"),
                 "autosolve": {
                     "enabled": autosolve.get("enabled", False),
                     "running": runtime["running"],
@@ -1249,6 +1352,7 @@ class CTFManager:
 
             config = self._get_event_config(event)
             challenges = session.query(CTFChallenge).filter_by(event_id=event_id).all()
+            team_name = config.get("team_name") or ""
 
         event_challenge_ids = {chall.id for chall in challenges}
         active_challenges = [
@@ -1262,6 +1366,7 @@ class CTFManager:
             if chall.id in self._active_tasks or chall.id in self._launching
         ]
         snapshot = self._event_runtime_snapshot(event_id)
+        leaderboard_snapshot = self.get_event_leaderboard_snapshot_sync(event_id)
         eligible = self._select_event_candidates(
             challenges,
             {chall_id for chall_id in self._active_tasks if chall_id in event_challenge_ids},
@@ -1284,6 +1389,9 @@ class CTFManager:
             "stopped_at": snapshot["stopped_at"],
             "active_count": len(active_challenges),
             "eligible_count": len(eligible),
+            "team_name": team_name,
+            "current_rank": leaderboard_snapshot.get("current_rank"),
+            "current_score": leaderboard_snapshot.get("current_score"),
             "challenge_counts": {
                 "total": len(challenges),
                 "solved": len([chall for chall in challenges if chall.status == "Solved"]),
@@ -2234,14 +2342,8 @@ class CTFManager:
             logger.info(f"Event {event_id} and all data deleted.")
 
     async def get_event_leaderboard(self, event_id: str) -> List[Dict[str, Any]]:
-        with SessionLocal() as session:
-            event = session.query(CTFEvent).filter_by(id=event_id).first()
-            if not event:
-                return []
-            client = self._get_client(event)
-            if not client:
-                return []
-            return await client.get_leaderboard()
+        snapshot = await self.get_event_leaderboard_snapshot(event_id)
+        return list(snapshot.get("entries") or [])
 
     async def get_event_notifications(self, event_id: str) -> List[Dict[str, Any]]:
         with SessionLocal() as session:

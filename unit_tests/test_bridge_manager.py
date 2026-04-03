@@ -40,7 +40,23 @@ class TestCodexBridgeEnv(unittest.TestCase):
         self.assertIn(".local", env["PATH"])
 
     @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false", "OPENAI_API_KEY": "test-key"}, clear=False)
-    def test_codex_bridge_preserves_openai_api_key(self):
+    @patch("core.core.bridges.codex.os.path.isfile", return_value=True)
+    def test_codex_bridge_prefers_native_auth_over_openai_api_key(self, _mock_isfile):
+        bridge = CodexBridge()
+        env = bridge._build_env()
+        self.assertNotIn("OPENAI_API_KEY", env)
+
+    @patch.dict(
+        os.environ,
+        {
+            "CODEX_USE_LM_STUDIO": "false",
+            "OPENAI_API_KEY": "test-key",
+            "CODEX_FORCE_OPENAI_API_ENV": "true",
+        },
+        clear=False,
+    )
+    @patch("core.core.bridges.codex.os.path.isfile", return_value=True)
+    def test_codex_bridge_preserves_openai_api_key_when_forced(self, _mock_isfile):
         bridge = CodexBridge()
         env = bridge._build_env()
         self.assertEqual(env.get("OPENAI_API_KEY"), "test-key")

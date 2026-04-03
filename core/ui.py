@@ -1919,6 +1919,7 @@ def ctf_event_add():
     retry_failed_after_s = request.form.get("retry_failed_after_s")
     solver_workflow = request.form.get("solver_workflow")
     discord_channel_id = request.form.get("discord_channel_id")
+    team_name = request.form.get("team_name")
     scheduled_at_str = request.form.get("scheduled_at") # YYYY-MM-DDTHH:MM
     
     scheduled_at = None
@@ -1936,6 +1937,7 @@ def ctf_event_add():
         event_config = {
             "solver_workflow": solver_workflow,
             "discord_channel_id": discord_channel_id,
+            "team_name": team_name,
             "autosolve": {
                 "enabled": autosolve_enabled,
                 "max_concurrent_challenges": max_concurrent_challenges,
@@ -2050,6 +2052,24 @@ async def ctf_challenges_solve_bulk():
         
     return jsonify({"ok": True, "started": started})
 
+@app.route("/ctf/challenges/stop-bulk", methods=["POST"])
+async def ctf_challenges_stop_bulk():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.json or {}
+    challenge_ids = data.get("challenge_ids", [])
+
+    stopped = 0
+    for cid in challenge_ids:
+        try:
+            if await CTF_MANAGER.stop_solver(cid):
+                stopped += 1
+        except Exception:
+            pass
+
+    return jsonify({"ok": True, "stopped": stopped})
+
 @app.route("/ctf/event/<event_id>")
 def ctf_event_detail(event_id):
     if not session.get("authed"):
@@ -2074,6 +2094,11 @@ def ctf_event_detail(event_id):
             "enabled_agents": event.enabled_agents,
             "config": CTF_MANAGER.normalize_event_config(event.config),
         }
+        leaderboard_snapshot = CTF_MANAGER.get_event_leaderboard_snapshot_sync(event_id)
+        event_data["team_name"] = event_data["config"].get("team_name") or ""
+        event_data["current_rank"] = leaderboard_snapshot.get("current_rank")
+        event_data["current_score"] = leaderboard_snapshot.get("current_score")
+        event_data["matched_name"] = leaderboard_snapshot.get("matched_name") or event_data["team_name"]
         
         challenges = [{
             "id": c.id,
@@ -2119,6 +2144,7 @@ def ctf_event_update(event_id):
     retry_failed_after_s = request.form.get("retry_failed_after_s")
     solver_workflow = request.form.get("solver_workflow")
     discord_channel_id = request.form.get("discord_channel_id")
+    team_name = request.form.get("team_name")
     
     if not name or not endpoint:
         flash("Name and API Endpoint are required.", "error")
@@ -2136,6 +2162,7 @@ def ctf_event_update(event_id):
             event_config={
                 "solver_workflow": solver_workflow,
                 "discord_channel_id": discord_channel_id,
+                "team_name": team_name,
                 "autosolve": {
                     "enabled": autosolve_enabled,
                     "max_concurrent_challenges": max_concurrent_challenges,

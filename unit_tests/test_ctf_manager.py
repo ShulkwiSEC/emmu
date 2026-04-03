@@ -99,6 +99,21 @@ class TestCTFManagerSwarmFindings(unittest.TestCase):
         self.assertFalse(second)
 
 class TestCTFManagerSolverReset(unittest.TestCase):
+    def test_normalize_event_config_preserves_team_name(self):
+        config = CTFManager.normalize_event_config({"team_name": "  My Team  "})
+        self.assertEqual(config["team_name"], "My Team")
+
+    def test_find_team_rank_matches_case_insensitively(self):
+        rank = CTFManager._find_team_rank(
+            [
+                {"pos": 1, "name": "Alpha", "score": 1000},
+                {"pos": 2, "name": "My Team", "score": 900},
+            ],
+            "my team",
+        )
+        self.assertEqual(rank["current_rank"], 2)
+        self.assertEqual(rank["current_score"], 900)
+
     def test_reset_solver_attempt_state_clears_logs_and_flag(self):
         manager = CTFManager()
         chall = SimpleNamespace(status="Failed", last_attempt=None, solver_logs="old logs", found_flag="flag{old}")
