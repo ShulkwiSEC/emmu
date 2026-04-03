@@ -1994,7 +1994,7 @@ class CTFManager:
                                         )
                                         await self._send_discord_event_message(
                                             event_obj.id,
-                                            f"✅ Solved: {chall.name} (Done) @{chall.category}",
+                                            f"✅ Solved: {chall.name} (Done) @{chall.category} (||{chall.found_flag or found_flag}||)",
                                         )
                                         return
                                     else:
