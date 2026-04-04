@@ -1919,6 +1919,7 @@ def ctf_event_add():
     retry_failed_after_s = request.form.get("retry_failed_after_s")
     solver_workflow = request.form.get("solver_workflow")
     discord_channel_id = request.form.get("discord_channel_id")
+    discord_verbose_threads = bool(request.form.get("discord_verbose_threads"))
     team_name = request.form.get("team_name")
     scheduled_at_str = request.form.get("scheduled_at") # YYYY-MM-DDTHH:MM
     
@@ -1937,6 +1938,7 @@ def ctf_event_add():
         event_config = {
             "solver_workflow": solver_workflow,
             "discord_channel_id": discord_channel_id,
+            "discord_verbose_threads": discord_verbose_threads,
             "team_name": team_name,
             "autosolve": {
                 "enabled": autosolve_enabled,
@@ -2144,6 +2146,7 @@ def ctf_event_update(event_id):
     retry_failed_after_s = request.form.get("retry_failed_after_s")
     solver_workflow = request.form.get("solver_workflow")
     discord_channel_id = request.form.get("discord_channel_id")
+    discord_verbose_threads = bool(request.form.get("discord_verbose_threads"))
     team_name = request.form.get("team_name")
     
     if not name or not endpoint:
@@ -2162,6 +2165,7 @@ def ctf_event_update(event_id):
             event_config={
                 "solver_workflow": solver_workflow,
                 "discord_channel_id": discord_channel_id,
+                "discord_verbose_threads": discord_verbose_threads,
                 "team_name": team_name,
                 "autosolve": {
                     "enabled": autosolve_enabled,

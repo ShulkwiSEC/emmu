@@ -137,6 +137,7 @@ class CTFManager:
         normalized["solver_workflow"] = cls.normalize_solver_workflow(normalized.get("solver_workflow"))
         normalized["discord_channel_id"] = str(normalized.get("discord_channel_id") or "").strip()
         normalized["team_name"] = str(normalized.get("team_name") or "").strip()
+        normalized["discord_verbose_threads"] = bool(normalized.get("discord_verbose_threads", True))
         normalized["discord_threads"] = (
             dict(normalized.get("discord_threads"))
             if isinstance(normalized.get("discord_threads"), dict)
@@ -809,8 +810,6 @@ class CTFManager:
     async def _send_discord_challenge_message(self, challenge_id: str, message: str) -> bool:
         if not NOTIFICATION_MANAGER.discord_enabled:
             return False
-        if not self._should_send_discord_message(challenge_id, message):
-            return False
 
         with SessionLocal() as session:
             chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
@@ -819,9 +818,15 @@ class CTFManager:
             event = chall.event
             if not event:
                 return False
+            event_config = self._get_event_config(event)
+            if not event_config.get("discord_verbose_threads", True):
+                return False
             event_name = event.name
             challenge_name = chall.name
             event_id = event.id
+
+        if not self._should_send_discord_message(challenge_id, message):
+            return False
 
         try:
             thread_id = await self._ensure_discord_challenge_thread(

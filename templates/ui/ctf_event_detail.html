@@ -195,6 +195,15 @@
                 <path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
+            <div class="ced-sel-wrap">
+              <select class="ced-sel" id="sortPoints" onchange="filterChallenges()">
+                <option value="high">Highest Points</option>
+                <option value="low">Lowest Points</option>
+              </select>
+              <svg class="ced-sel-arr" width="10" height="10" viewBox="0 0 10 10" fill="none">
+                <path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
           </div>
         </div>
 
@@ -237,7 +246,7 @@
           {% for chall in challenges %}
           <div class="ced-card ced-card--{{ chall.status|lower }}" id="chall-{{ chall.id }}"
             data-name="{{ chall.name|lower }}" data-category="{{ chall.category|lower }}"
-            data-status="{{ chall.status|lower }}">
+            data-status="{{ chall.status|lower }}" data-points="{{ chall.points or 0 }}">
 
             <div class="ced-card__glow"></div>
             <div class="ced-card__stripe"></div>
@@ -440,7 +449,15 @@
                 <div class="ced-form-group">
                   <label class="ced-label">Discord Channel ID</label>
                   <input class="ced-input" type="text" name="discord_channel_id" id="discordChannelInput" value="{{ event.config.discord_channel_id or '' }}" placeholder="Optional: Discord text channel ID">
-                  <p class="ced-inline-help" style="margin-top:.4rem">Requires `DISCORD_BOT_TOKEN` in the environment. emmu will create one thread per challenge and post solver logs, AI outputs, solve/fail states, and new challenge-wave notices there.</p>
+                  <p class="ced-inline-help" style="margin-top:.4rem">Requires `DISCORD_BOT_TOKEN` in the environment. Event-level solve and status messages still go to this channel. Challenge threads are controlled by the toggle below.</p>
+                </div>
+                <div class="ced-form-group">
+                  <label class="ced-toggle" style="margin-top:1.9rem">
+                    <input type="checkbox" name="discord_verbose_threads" {% if event.config.discord_verbose_threads %}checked{% endif %}>
+                    <span class="ced-toggle__track"></span>
+                    <span class="ced-toggle__label">Verbose Discord challenge threads</span>
+                  </label>
+                  <p class="ced-inline-help" style="margin-top:.4rem">If enabled, emmu creates one Discord thread per challenge and posts solver logs and detailed AI updates there. If disabled, only the normal event channel messages remain.</p>
                 </div>
               </div>
               <p class="ced-inline-help" style="margin-top:.5rem">Failed challenges can be retried after this cooldown if the campaign is still running.</p>
@@ -2081,6 +2098,22 @@
         && (st === '' || card.dataset.status === st);
       card.style.display = ok ? '' : 'none';
     });
+    sortChallenges();
+    updateBulkBar();
+  }
+  function sortChallenges() {
+    const grid = document.getElementById('challGrid');
+    if (!grid) return;
+    const mode = document.getElementById('sortPoints')?.value || 'high';
+    const cards = Array.from(grid.querySelectorAll('.ced-card'));
+    cards.sort((a, b) => {
+      const pointsA = Number(a.dataset.points || 0);
+      const pointsB = Number(b.dataset.points || 0);
+      const pointDelta = mode === 'low' ? (pointsA - pointsB) : (pointsB - pointsA);
+      if (pointDelta !== 0) return pointDelta;
+      return String(a.dataset.name || '').localeCompare(String(b.dataset.name || ''));
+    });
+    cards.forEach(card => grid.appendChild(card));
   }
 
   /* ── Select all / bulk ───────────────────────── */
@@ -2350,6 +2383,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     syncTabChrome('challenges');
+    filterChallenges();
     loadRuntime();
     runtimeInterval = setInterval(loadRuntime, 5000);
   });

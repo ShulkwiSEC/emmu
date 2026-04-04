@@ -104,6 +104,10 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         config = CTFManager.normalize_event_config({"team_name": "  My Team  "})
         self.assertEqual(config["team_name"], "My Team")
 
+    def test_normalize_event_config_defaults_verbose_discord_threads_enabled(self):
+        config = CTFManager.normalize_event_config({})
+        self.assertTrue(config["discord_verbose_threads"])
+
     def test_find_team_rank_matches_case_insensitively(self):
         rank = CTFManager._find_team_rank(
             [
@@ -276,6 +280,38 @@ class TestCTFManagerSolverReset(unittest.TestCase):
 
 
 class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_send_discord_challenge_message_respects_verbose_toggle(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            id="challenge-123",
+            name="Challenge",
+            event=SimpleNamespace(
+                id="event-1",
+                name="Event",
+                config={"discord_channel_id": "123", "discord_verbose_threads": False},
+            ),
+        )
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+        session.query.return_value.filter_by.return_value.first.return_value = chall
+
+        with patch("core.ctf.manager.SessionLocal", return_value=session), \
+             patch.object(manager, "_ensure_discord_challenge_thread", new=AsyncMock(return_value="thread-1")) as ensure_mock, \
+             patch.object(manager, "_should_send_discord_message", return_value=True), \
+             patch.object(manager, "_get_event_config", return_value={"discord_verbose_threads": False}), \
+             patch("core.ctf.manager.Config.DISCORD_BOT_TOKEN", "token"), \
+             patch.object(
+                 __import__("core.ctf.manager", fromlist=["NOTIFICATION_MANAGER"]).NOTIFICATION_MANAGER,
+                 "send_discord_thread_message",
+                 new=AsyncMock(return_value=True),
+             ) as send_mock:
+            sent = await manager._send_discord_challenge_message("challenge-123", "hello")
+
+        self.assertFalse(sent)
+        ensure_mock.assert_not_awaited()
+        send_mock.assert_not_awaited()
+
     async def test_run_swarm_campaign_uses_challenge_scoped_sessions(self):
         manager = CTFManager()
         calls = {}
