@@ -1,4 +1,6 @@
+import json
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -186,12 +188,12 @@ class Config:
     LOGS_DIR = os.path.join(BASE_DIR, "emmu_logs")
     UNIT_TESTS_DIR = os.path.join(BASE_DIR, "unit_tests")
     DB_PATH = os.getenv("EMMU_DB_PATH") or os.path.join(DATA_DIR, "scans.db")
+    BRIDGE_BACKENDS_PATH = os.path.join(DATA_DIR, "bridge_backends.json")
+    LOCAL_AGENT_PROFILES_PATH = os.path.join(DATA_DIR, "local_agent_profiles.json")
 
     @classmethod
     def ensure_dirs(cls):
         """Ensures all required project directories and files exist with robust error handling for WSL/Windows mounts."""
-        print(f"🔍 DEBUG: Initializing directories for BASE_DIR: {cls.BASE_DIR}")
-        
         def _robust_mkdir(path):
             if not path: return
             if os.path.isdir(path): return
@@ -231,7 +233,6 @@ class Config:
                 # Open in append mode to touch the file
                 with open(cls.DB_PATH, 'a'):
                     pass
-                print(f"✅ Database initialized at {cls.DB_PATH}")
             except Exception as e:
                 # If opening fails, try shell touch in WSL
                 if cls.DB_PATH.startswith("/mnt/"):
@@ -240,14 +241,263 @@ class Config:
                 
                 # Check again
                 if not os.path.exists(cls.DB_PATH):
-                    print(f"⚠️ Warning: Could not initialize database file: {e}")
+                    print(f"Warning: Could not initialize database file: {e}")
                 else:
-                    print(f"✅ Database initialized via shell touch at {cls.DB_PATH}")
+                    print(f"Database initialized via shell touch at {cls.DB_PATH}")
 
     @classmethod
     def get(cls, key, default=None):
         """Robust attribute retriever for Config class."""
         return getattr(cls, key, default)
+
+    @classmethod
+    def reload_from_env(cls):
+        """Reload mutable runtime configuration fields from the current environment."""
+        load_dotenv(override=True)
+
+        cls.PUSHOVER_TOKEN = os.getenv("PUSHOVER_TOKEN")
+        cls.PUSHOVER_USER = os.getenv("PUSHOVER_USER")
+        cls.DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
+        cls.LISTEN_PORT = int(os.getenv("LISTEN_PORT", 8765))
+        cls.DEBUG_LLM = os.getenv("CAI_DEBUG_LLM", "true").lower() == "true"
+        cls.MCP_LOAD_CONCURRENCY = int(os.getenv("EMMU_MCP_CONCURRENCY", "4"))
+        cls.CAI_INSTRUCTIONS = os.getenv("CAI_INSTRUCTIONS") or cls.BASE_PERSONA
+
+        cls.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAROUTER_API_KEY")
+        cls.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or os.getenv(
+            "OPENAROUTER_MODEL",
+            "deepseek/deepseek-r1-0528:free",
+        )
+        cls.OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL") or os.getenv(
+            "OPENAROUTEER_BASE_URL",
+            "https://openrouter.ai/api/v1",
+        )
+
+        cls.GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+        cls.GROQ_MODEL = os.getenv("GROQ_MODEL", "moonshotai/kimi-k2-instruct-0905")
+        cls.GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+
+        cls.OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+        cls.OPENAI_MODEL = os.getenv("OPENAI_MODEL")
+        cls.OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL")
+
+        cls.APIFREE_API_KEY = os.getenv("APIFREE_API_KEY")
+        cls.APIFREE_MODEL = os.getenv("APIFREE_MODEL")
+        cls.APIFREE_BASE_URL = os.getenv("APIFREE_BASE_URL")
+
+        cls.DOCKER_MODEL_API_BASE = os.getenv("DOCKER_MODEL_API_BASE", "http://localhost:11434/v1")
+        cls.DOCKER_MODEL = os.getenv("DOCKER_MODEL", "phi3:mini")
+
+        cls.OLLAMA_API_BASE = os.getenv("OLLAMA_API_BASE")
+        cls.OLLAMA_MODEL = os.getenv("OLLAMA_MODEL")
+
+        cls.GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        cls.GEMINI_MODEL = os.getenv("GEMINI_MODEL")
+        cls.GEMINI_BASE_URL = os.getenv("GEMINI_BASE_URL")
+
+        cls.LMSTUDIO_API_BASE = os.getenv("LMSTUDIO_API_BASE")
+        cls.LMSTUDIO_MODEL = os.getenv("LMSTUDIO_MODEL")
+
+        cls.ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+        cls.ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL")
+        cls.ANTHROPIC_AUTH_TOKEN = os.getenv("ANTHROPIC_AUTH_TOKEN")
+
+        cls.GO_BIN_PATH = os.getenv(
+            "EMMU_GO_BIN_PATH",
+            "/usr/local/.go/bin:/root/.go/bin:/home/shulkwisec/.go/bin",
+        )
+        cls.UI_PASSWORD = os.getenv("EMMU_UI_PASSWORD", "shulkiwsec")
+        cls.HACKERONE_USERNAME = os.getenv("HACKERONE_USERNAME")
+        cls.HACKERONE_API_KEY = os.getenv("HACKERONE_API_KEY")
+        cls.INTIGRITI_API_TOKEN = os.getenv("INTIGRITI_API_TOKEN")
+        cls.SHODAN_API_KEY = os.getenv("SHODAN_API_KEY")
+        cls.MAIN_WORKSPACE = os.getenv("EMMU_MAIN_WORKSPACE", os.path.join(os.getcwd(), "workspace"))
+        cls.WORKSPACE_DIR = os.getenv("EMMU_MAIN_WORKSPACE") or os.path.join(cls.BASE_DIR, "workspace")
+        cls.ATTACHMENTS_DIR = os.path.join(cls.WORKSPACE_DIR, "attachments")
+        cls.CTF_SANDBOX_IMAGE = os.getenv("EMMU_CTF_SANDBOX_IMAGE", "emmu-ctf-sandbox")
+        cls.CTF_SANDBOX_FALLBACK_IMAGE = os.getenv("EMMU_CTF_SANDBOX_FALLBACK_IMAGE", "kalilinux/kali-rolling")
+        cls.CTF_SANDBOX_AUTOBUILD = os.getenv("EMMU_CTF_SANDBOX_AUTOBUILD", "true").lower() == "true"
+        cls.DB_PATH = os.getenv("EMMU_DB_PATH") or os.path.join(cls.DATA_DIR, "scans.db")
+
+    @classmethod
+    def _read_json_config(cls, path: str, default):
+        try:
+            if not os.path.exists(path):
+                return default
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            return default
+        return data if data is not None else default
+
+    @classmethod
+    def _write_json_config(cls, path: str, data) -> None:
+        cls.ensure_dirs()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+
+    @staticmethod
+    def _normalize_slug(value: str, fallback: str) -> str:
+        slug = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
+        return slug or fallback
+
+    @classmethod
+    def _normalize_openai_base_url(cls, base_url: str) -> str:
+        normalized = str(base_url or "").strip().rstrip("/")
+        if normalized and not normalized.endswith("/v1"):
+            normalized = f"{normalized}/v1"
+        return normalized
+
+    @classmethod
+    def normalize_local_agent_profile(cls, profile: dict | None, index: int = 0) -> dict:
+        raw = dict(profile or {})
+        service = str(raw.get("service") or "openai-compatible").strip().lower()
+        if service not in {"openai-compatible", "lm-studio", "ollama"}:
+            service = "openai-compatible"
+
+        name = str(raw.get("name") or "").strip() or f"Local Agent {index + 1}"
+        profile_id = str(raw.get("id") or "").strip()
+        if not profile_id:
+            profile_id = f"local-agent-{cls._normalize_slug(name, str(index + 1))}"
+
+        base_url = str(raw.get("base_url") or "").strip()
+        if service in {"openai-compatible", "lm-studio", "ollama"}:
+            base_url = cls._normalize_openai_base_url(base_url)
+
+        model = str(raw.get("model") or "").strip()
+        api_key = str(raw.get("api_key") or "").strip()
+        if not api_key and service in {"openai-compatible", "lm-studio", "ollama"} and base_url:
+            api_key = "local-llm"
+
+        return {
+            "id": profile_id,
+            "name": name,
+            "service": service,
+            "base_url": base_url,
+            "model": model,
+            "api_key": api_key,
+            "enabled": bool(raw.get("enabled", True)),
+            "use_think_stripping": bool(raw.get("use_think_stripping", service == "lm-studio")),
+            "description": str(raw.get("description") or "").strip(),
+        }
+
+    @classmethod
+    def get_local_agent_profiles(cls) -> list[dict]:
+        raw_profiles = cls._read_json_config(cls.LOCAL_AGENT_PROFILES_PATH, [])
+        if not isinstance(raw_profiles, list):
+            return []
+        return [
+            cls.normalize_local_agent_profile(profile, index=index)
+            for index, profile in enumerate(raw_profiles)
+        ]
+
+    @classmethod
+    def save_local_agent_profiles(cls, profiles: list[dict]) -> list[dict]:
+        normalized = []
+        seen_ids = set()
+        for index, profile in enumerate(profiles or []):
+            item = cls.normalize_local_agent_profile(profile, index=index)
+            if item["id"] in seen_ids:
+                item["id"] = f"{item['id']}-{index + 1}"
+            seen_ids.add(item["id"])
+            normalized.append(item)
+        cls._write_json_config(cls.LOCAL_AGENT_PROFILES_PATH, normalized)
+        return normalized
+
+    @classmethod
+    def normalize_bridge_backend_config(cls, bridge_id: str, config: dict | None = None) -> dict:
+        raw = dict(config or {})
+        if bridge_id == "codex-bridge":
+            default_mode = "default"
+            allowed_modes = {"default", "openai-compatible"}
+            default_label = "Default Codex Auth"
+        elif bridge_id == "claude-code":
+            default_mode = "default"
+            allowed_modes = {"default", "anthropic-compatible"}
+            default_label = "Default Claude Auth"
+        else:
+            default_mode = "default"
+            allowed_modes = {"default"}
+            default_label = "Default"
+
+        mode = str(raw.get("mode") or default_mode).strip().lower()
+        if mode not in allowed_modes:
+            mode = default_mode
+
+        base_url = str(raw.get("base_url") or "").strip()
+        if mode == "openai-compatible":
+            base_url = cls._normalize_openai_base_url(base_url)
+
+        return {
+            "mode": mode,
+            "label": str(raw.get("label") or default_label).strip() or default_label,
+            "base_url": base_url,
+            "model": str(raw.get("model") or "").strip(),
+            "api_key": str(raw.get("api_key") or "").strip(),
+            "auth_token": str(raw.get("auth_token") or "").strip(),
+        }
+
+    @classmethod
+    def get_bridge_backend_overrides(cls) -> dict:
+        raw = cls._read_json_config(cls.BRIDGE_BACKENDS_PATH, {})
+        if not isinstance(raw, dict):
+            raw = {}
+
+        overrides = {
+            "codex-bridge": cls.normalize_bridge_backend_config("codex-bridge", raw.get("codex-bridge")),
+            "claude-code": cls.normalize_bridge_backend_config("claude-code", raw.get("claude-code")),
+        }
+
+        if overrides["codex-bridge"]["mode"] == "default":
+            if os.getenv("CODEX_USE_LM_STUDIO", "").strip().lower() == "true":
+                overrides["codex-bridge"] = cls.normalize_bridge_backend_config(
+                    "codex-bridge",
+                    {
+                        "mode": "openai-compatible",
+                        "label": "Legacy LM Studio",
+                        "base_url": os.getenv("CODEX_LMS_BASE_URL", "http://localhost:1234/v1"),
+                        "model": os.getenv("CODEX_LMS_MODEL", ""),
+                        "api_key": "lm-studio",
+                    },
+                )
+
+        if overrides["claude-code"]["mode"] == "default":
+            if os.getenv("CLAUDE_USE_LM_STUDIO", "").strip().lower() == "true":
+                overrides["claude-code"] = cls.normalize_bridge_backend_config(
+                    "claude-code",
+                    {
+                        "mode": "anthropic-compatible",
+                        "label": "Legacy Claude Override",
+                        "base_url": os.getenv("CLAUDE_LMS_BASE_URL", "http://localhost:1234"),
+                        "model": os.getenv("CLAUDE_LMS_MODEL", ""),
+                        "auth_token": os.getenv("ANTHROPIC_AUTH_TOKEN", "lmstudio"),
+                    },
+                )
+
+        return overrides
+
+    @classmethod
+    def get_bridge_backend_config(cls, bridge_id: str) -> dict:
+        return cls.get_bridge_backend_overrides().get(
+            bridge_id,
+            cls.normalize_bridge_backend_config(bridge_id, None),
+        )
+
+    @classmethod
+    def save_bridge_backend_overrides(cls, configs: dict) -> dict:
+        normalized = {
+            "codex-bridge": cls.normalize_bridge_backend_config(
+                "codex-bridge",
+                (configs or {}).get("codex-bridge"),
+            ),
+            "claude-code": cls.normalize_bridge_backend_config(
+                "claude-code",
+                (configs or {}).get("claude-code"),
+            ),
+        }
+        cls._write_json_config(cls.BRIDGE_BACKENDS_PATH, normalized)
+        return normalized
 
     # DISABLED AGENTS LIST
     @classmethod
@@ -301,14 +551,42 @@ class Config:
     @classmethod
     def get_primary_config(cls):
         """Returns the primary (best available) LLM config as (model, api_key, base_url)."""
-        if cls.GROQ_API_KEY:
-            model = cls.GROQ_MODEL if cls.GROQ_MODEL.startswith("groq/") else f"groq/{cls.GROQ_MODEL}"
-            return model, cls.GROQ_API_KEY, cls.GROQ_BASE_URL
-        if cls.OPENROUTER_API_KEY:
-            model = cls.OPENROUTER_MODEL if cls.OPENROUTER_MODEL.startswith("openrouter/") else f"openrouter/{cls.OPENROUTER_MODEL}"
-            return model, cls.OPENROUTER_API_KEY, cls.OPENROUTER_BASE_URL
-        if cls.OPENAI_API_KEY:
-            return cls.OPENAI_MODEL or "gpt-4", cls.OPENAI_API_KEY, cls.OPENAI_BASE_URL or "https://api.openai.com/v1"
+        groq_key = os.getenv("GROQ_API_KEY") or cls.GROQ_API_KEY
+        openrouter_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAROUTER_API_KEY") or cls.OPENROUTER_API_KEY
+        openai_key = os.getenv("OPENAI_API_KEY") or cls.OPENAI_API_KEY
+        lmstudio_base = os.getenv("LMSTUDIO_API_BASE") or cls.LMSTUDIO_API_BASE
+        lmstudio_model = os.getenv("LMSTUDIO_MODEL") or cls.LMSTUDIO_MODEL
+        ollama_base = os.getenv("OLLAMA_API_BASE") or cls.OLLAMA_API_BASE
+        ollama_model = os.getenv("OLLAMA_MODEL") or cls.OLLAMA_MODEL
+
+        if groq_key:
+            groq_model = os.getenv("GROQ_MODEL") or cls.GROQ_MODEL
+            model = groq_model if groq_model.startswith("groq/") else f"groq/{groq_model}"
+            return model, groq_key, os.getenv("GROQ_BASE_URL") or cls.GROQ_BASE_URL
+        if openrouter_key:
+            openrouter_model = os.getenv("OPENROUTER_MODEL") or os.getenv("OPENAROUTER_MODEL") or cls.OPENROUTER_MODEL
+            model = openrouter_model if openrouter_model.startswith("openrouter/") else f"openrouter/{openrouter_model}"
+            return model, openrouter_key, os.getenv("OPENROUTER_BASE_URL") or os.getenv("OPENAROUTEER_BASE_URL") or cls.OPENROUTER_BASE_URL
+        if openai_key:
+            return (
+                os.getenv("OPENAI_MODEL") or cls.OPENAI_MODEL or "gpt-4",
+                openai_key,
+                os.getenv("OPENAI_BASE_URL") or cls.OPENAI_BASE_URL or "https://api.openai.com/v1",
+            )
+
+        for profile in cls.get_local_agent_profiles():
+            if not profile.get("enabled"):
+                continue
+            if not profile.get("base_url") or not profile.get("model"):
+                continue
+            service = profile.get("service") or "openai-compatible"
+            prefix = "ollama" if service == "ollama" else ("lmstudio" if service == "lm-studio" else "local")
+            return f"{prefix}/{profile['model']}", profile.get("api_key") or "local-llm", profile["base_url"]
+
+        if lmstudio_base:
+            return f"lmstudio/{lmstudio_model or 'local-model'}", "local-llm", cls._normalize_openai_base_url(lmstudio_base)
+        if ollama_base:
+            return f"ollama/{ollama_model or 'local-model'}", "local-llm", cls._normalize_openai_base_url(ollama_base)
         return "default", None, None
 
 

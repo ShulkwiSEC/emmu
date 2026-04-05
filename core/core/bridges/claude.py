@@ -42,22 +42,20 @@ class ClaudeCodeBridge(BaseBridge):
             description="Claude Code CLI using native auth by default, with optional LM Studio override.",
         )
         self.log_file = os.path.join(Config.LOGS_DIR, "claude.log")
-        self.use_lm_studio = (
-            os.getenv("CLAUDE_USE_LM_STUDIO")
-            or getattr(Config, "CLAUDE_USE_LM_STUDIO", "false")
-        ).lower() == "true"
-        self.lms_base_url = getattr(Config, "CLAUDE_LMS_BASE_URL", "http://localhost:1234")
-        self.lms_model = getattr(Config, "CLAUDE_LMS_MODEL", "deepseek/deepseek-r1-0528-qwen3-8b")
-        self.model = (
-            os.getenv("CLAUDE_CODE_MODEL")
-            or getattr(Config, "CLAUDE_CODE_MODEL", "")
-            or (self.lms_model if self.use_lm_studio else "")
-        )
         self.permission_mode = os.getenv("CLAUDE_PERMISSION_MODE", "bypassPermissions")
         self.output_format = os.getenv("CLAUDE_OUTPUT_FORMAT", "text")
         self.workspace_dir = Config.WORKSPACE_DIR
         self.mcp_config_path = os.path.join(Config.LOGS_DIR, "claude_mcp_config.json")
         self._bootstrap_attempted = False
+        self.backend_config = Config.get_bridge_backend_config(self.bridge_id)
+        self.backend_mode = self.backend_config.get("mode", "default")
+        self.custom_base_url = self.backend_config.get("base_url", "")
+        self.custom_auth_token = self.backend_config.get("auth_token", "")
+        self.model = (
+            self.backend_config.get("model")
+            or os.getenv("CLAUDE_CODE_MODEL")
+            or getattr(Config, "CLAUDE_CODE_MODEL", "")
+        )
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -67,18 +65,19 @@ class ClaudeCodeBridge(BaseBridge):
 
     def _build_env(self) -> dict:
         env = build_cli_env()
-        if self.use_lm_studio:
-            # Respect any user-provided environment overrides first (useful when launching
-            # emmu from an environment that already configured LM Studio). Only set defaults
-            # when the variables are not present.
-            env.setdefault("ANTHROPIC_BASE_URL", os.environ.get("ANTHROPIC_BASE_URL", self.lms_base_url))
-            env.setdefault("ANTHROPIC_AUTH_TOKEN", os.environ.get("ANTHROPIC_AUTH_TOKEN", "lmstudio"))
-            # Log which LM Studio endpoint we will attempt to use and whether a token was present.
-            logger.debug(
-                f"LM Studio mode active. Using ANTHROPIC_BASE_URL={env.get('ANTHROPIC_BASE_URL')} "
-                f"ANON_TOKEN_SET={'ANTHROPIC_AUTH_TOKEN' in env and bool(env.get('ANTHROPIC_AUTH_TOKEN'))}"
-            )
+        if self.backend_mode == "anthropic-compatible":
+            if self.custom_base_url:
+                env["ANTHROPIC_BASE_URL"] = self.custom_base_url
+            env["ANTHROPIC_AUTH_TOKEN"] = self.custom_auth_token or "local-llm"
         return env
+
+    def get_runtime_metadata(self) -> dict:
+        return {
+            "backend_mode": self.backend_mode,
+            "backend_label": self.backend_config.get("label", "Default Claude Auth"),
+            "backend_base_url": self.custom_base_url,
+            "backend_model": self.model,
+        }
 
     def _resolve_binary(self) -> Optional[str]:
         return resolve_cli_binary(["claude"], env_var="CLAUDE_CLI_BIN")
@@ -196,7 +195,9 @@ class ClaudeCodeBridge(BaseBridge):
         session_id: str = "default",
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
-            backend = "lm-studio" if self.use_lm_studio else "native-claude-auth"
+            backend = self.backend_config.get("label") or (
+                "native-claude-auth" if self.backend_mode == "default" else self.backend_mode
+            )
             self._log(
                 f"RUN: Session={session_id}, PromptLen={len(prompt)}, "
                 f"Backend={backend}, Model={self.model or '<claude-default>'}"

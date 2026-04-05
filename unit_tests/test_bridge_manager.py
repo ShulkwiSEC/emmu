@@ -33,7 +33,8 @@ class TestBridgeManager(unittest.TestCase):
 
 class TestCodexBridgeEnv(unittest.TestCase):
     @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false"}, clear=False)
-    def test_codex_bridge_keeps_native_env_by_default(self):
+    @patch("core.core.bridges.codex.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_codex_bridge_keeps_native_env_by_default(self, _config_mock):
         bridge = CodexBridge()
         env = bridge._build_env()
         self.assertNotEqual(env.get("OPENAI_API_KEY"), "lm-studio")
@@ -41,7 +42,8 @@ class TestCodexBridgeEnv(unittest.TestCase):
 
     @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false", "OPENAI_API_KEY": "test-key"}, clear=False)
     @patch("core.core.bridges.codex.os.path.isfile", return_value=True)
-    def test_codex_bridge_prefers_native_auth_over_openai_api_key(self, _mock_isfile):
+    @patch("core.core.bridges.codex.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_codex_bridge_prefers_native_auth_over_openai_api_key(self, _config_mock, _mock_isfile):
         bridge = CodexBridge()
         env = bridge._build_env()
         self.assertNotIn("OPENAI_API_KEY", env)
@@ -56,19 +58,37 @@ class TestCodexBridgeEnv(unittest.TestCase):
         clear=False,
     )
     @patch("core.core.bridges.codex.os.path.isfile", return_value=True)
-    def test_codex_bridge_preserves_openai_api_key_when_forced(self, _mock_isfile):
+    @patch("core.core.bridges.codex.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_codex_bridge_preserves_openai_api_key_when_forced(self, _config_mock, _mock_isfile):
         bridge = CodexBridge()
         env = bridge._build_env()
         self.assertEqual(env.get("OPENAI_API_KEY"), "test-key")
 
     @patch.dict(os.environ, {"CODEX_USE_LM_STUDIO": "false", "CODEX_MODEL": ""}, clear=False)
-    def test_codex_command_uses_stable_cli_flags(self):
+    @patch("core.core.bridges.codex.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_codex_command_uses_stable_cli_flags(self, _config_mock):
         bridge = CodexBridge()
         cmd = bridge._build_command("solve this")
         self.assertTrue(cmd[0].endswith("codex"))
         self.assertEqual(cmd[1:6], ["-s", "workspace-write", "-a", "never", "exec"])
         self.assertIn("--json", cmd)
         self.assertIn("--skip-git-repo-check", cmd)
+
+    @patch("core.core.bridges.codex.Config.get_bridge_backend_config")
+    def test_codex_bridge_uses_custom_openai_compatible_backend(self, config_mock):
+        config_mock.return_value = {
+            "mode": "openai-compatible",
+            "label": "LM Studio",
+            "base_url": "http://127.0.0.1:1234/v1",
+            "model": "qwen-coder",
+            "api_key": "local-key",
+            "auth_token": "",
+        }
+        bridge = CodexBridge()
+        env = bridge._build_env()
+        self.assertEqual(env.get("OPENAI_BASE_URL"), "http://127.0.0.1:1234/v1")
+        self.assertEqual(env.get("OPENAI_API_KEY"), "local-key")
+        self.assertEqual(bridge.model, "qwen-coder")
 
     def test_codex_parser_prefers_last_jsonl_message(self):
         raw = "\n".join(
@@ -82,15 +102,18 @@ class TestCodexBridgeEnv(unittest.TestCase):
 
 class TestClaudeBridgeEnv(unittest.TestCase):
     @patch.dict(os.environ, {"CLAUDE_USE_LM_STUDIO": "false", "CLAUDE_CODE_MODEL": ""}, clear=False)
-    def test_claude_bridge_keeps_native_env_by_default(self):
+    @patch("core.core.bridges.claude.build_cli_env", return_value={"PATH": "/tmp/bin"})
+    @patch("core.core.bridges.claude.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_claude_bridge_keeps_native_env_by_default(self, _config_mock, _build_env_mock):
         bridge = ClaudeCodeBridge()
         env = bridge._build_env()
         self.assertNotIn("ANTHROPIC_BASE_URL", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
-        self.assertIn(".local", env["PATH"])
+        self.assertEqual(env["PATH"], "/tmp/bin")
 
     @patch.dict(os.environ, {"CLAUDE_USE_LM_STUDIO": "false", "CLAUDE_CODE_MODEL": ""}, clear=False)
-    def test_claude_command_uses_json_and_permission_mode(self):
+    @patch("core.core.bridges.claude.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_claude_command_uses_json_and_permission_mode(self, _config_mock):
         bridge = ClaudeCodeBridge()
         cmd = bridge._build_command("solve this")
         self.assertIn("--print", cmd)
@@ -111,15 +134,33 @@ class TestClaudeBridgeEnv(unittest.TestCase):
         )
         self.assertEqual(ClaudeCodeBridge._extract_response(raw), "FLAG: flag{claude-final}")
 
-    def test_claude_command_includes_mcp_config(self):
+    @patch("core.core.bridges.claude.Config.get_bridge_backend_config", return_value={"mode": "default", "label": "Default", "base_url": "", "model": "", "api_key": "", "auth_token": ""})
+    def test_claude_command_includes_mcp_config(self, _config_mock):
         bridge = ClaudeCodeBridge()
         cmd = bridge._build_command("solve this")
         self.assertIn("--mcp-config", cmd)
         self.assertIn("--strict-mcp-config", cmd)
 
+    @patch("core.core.bridges.claude.Config.get_bridge_backend_config")
+    def test_claude_bridge_uses_custom_anthropic_backend(self, config_mock):
+        config_mock.return_value = {
+            "mode": "anthropic-compatible",
+            "label": "Gateway",
+            "base_url": "http://127.0.0.1:4000",
+            "model": "claude-local",
+            "api_key": "",
+            "auth_token": "secret-token",
+        }
+        bridge = ClaudeCodeBridge()
+        env = bridge._build_env()
+        self.assertEqual(env.get("ANTHROPIC_BASE_URL"), "http://127.0.0.1:4000")
+        self.assertEqual(env.get("ANTHROPIC_AUTH_TOKEN"), "secret-token")
+        self.assertEqual(bridge.model, "claude-local")
+
 
 class TestGeminiBridgeCommand(unittest.TestCase):
     @patch.dict(os.environ, {"GEMINI_BRIDGE_MODEL": ""}, clear=False)
+    @patch("core.core.bridges.gemini.Config.GEMINI_MODEL", "")
     def test_gemini_command_does_not_force_model_when_unset(self):
         bridge = GeminiCLIBridge()
         cmd = bridge._build_command("solve this")

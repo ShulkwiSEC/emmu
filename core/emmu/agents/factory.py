@@ -88,31 +88,25 @@ class AgentFactory:
             "name": "LM Studio (Local)",
             "env_key": "LMSTUDIO_API_BASE",
             "description": "Connects to your local DeepSeek R1 / Qwen instances."
-        },
-        {
-            "id": "openai-agent",
-            "name": "OpenAI Agent",
-            "env_key": "OPENAI_API_KEY",
-            "description": "Standard GPT-4o / o1-preview access."
-        },
-        {
-            "id": "gemini-agent",
-            "name": "Gemini LLM Agent",
-            "env_key": "GEMINI_API_KEY",
-            "description": "Direct access to Google's Gemini Pro/Flash models."
-        },
-        {
-            "id": "apifreellm-agent",
-            "name": "ApiFreeLLM Agent",
-            "env_key": "APIFREE_API_KEY",
-            "description": "A completely free model provider fallback."
         }
     ]
 
     @classmethod
     def get_available_agents_metadata(cls) -> List[dict]:
         """Returns metadata about all possible agents this factory can create"""
-        return cls.AGENT_METADATA
+        metadata = list(cls.AGENT_METADATA)
+        for profile in Config.get_local_agent_profiles():
+            metadata.append(
+                {
+                    "id": profile["id"],
+                    "name": profile["name"],
+                    "env_key": f"LOCAL PROFILE ({profile['service']})",
+                    "description": profile.get("description")
+                    or f"Custom local agent via {profile['service']} at {profile['base_url'] or 'custom endpoint'}.",
+                    "has_key": True,
+                }
+            )
+        return metadata
 
     @staticmethod
     def create_agent(
@@ -330,31 +324,24 @@ class AgentFactory:
                     use_think_stripping=True,
                 )
             )
-        # 5. OpenAI Agent (New)
-        if Config.OPENAI_API_KEY and not Config.is_agent_disabled("openai-agent"):
-            openai_model = Config.OPENAI_MODEL or "gpt-4"
-            agents.append(
-                cls.create_agent(
-                    "openai-agent",
-                    openai_model,
-                    Config.OPENAI_API_KEY,
-                    Config.OPENAI_BASE_URL or "https://api.openai.com/v1",
-                    instructions,
-                    mcp_servers,
-                )
-            )
-        # 6. ApiFreeLLM (Completely Free)
-        if Config.APIFREE_API_KEY and not Config.is_agent_disabled("apifreellm-agent"):
-            apifree_model = Config.APIFREE_MODEL or "default"
-            agents.append(
-                cls.create_agent(
-                    "apifreellm-agent",
-                    apifree_model,
-                    Config.APIFREE_API_KEY,
-                    Config.APIFREE_BASE_URL or "https://apifreellm.com/api/v1/",
-                    instructions,
-                    mcp_servers,
-                )
-            )
 
+        for profile in Config.get_local_agent_profiles():
+            if not profile.get("enabled"):
+                continue
+            if Config.is_agent_disabled(profile["id"]):
+                continue
+            if not profile.get("base_url") or not profile.get("model"):
+                continue
+
+            agents.append(
+                cls.create_agent(
+                    profile["id"],
+                    profile["model"],
+                    profile.get("api_key") or "local-llm",
+                    profile["base_url"],
+                    instructions,
+                    mcp_servers,
+                    use_think_stripping=bool(profile.get("use_think_stripping")),
+                )
+            )
         return agents

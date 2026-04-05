@@ -5,6 +5,7 @@ Tests for agent creation and the multi-provider fallback chain.
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -103,9 +104,12 @@ class TestAgentFactory(unittest.TestCase):
             os.environ,
             {
                 "OPENROUTER_API_KEY": "",
+                "OPENAROUTER_API_KEY": "",
                 "GROQ_API_KEY": "",
                 "GEMINI_API_KEY": "",
                 "GOOGLE_API_KEY": "",
+                "OPENAI_API_KEY": "",
+                "LMSTUDIO_API_BASE": "",
                 "OLLAMA_API_BASE": "http://localhost:11434",
             },
         ):
@@ -116,11 +120,48 @@ class TestAgentFactory(unittest.TestCase):
             reload(config_module)
             from core.core.config import Config as FreshConfig
 
-            model, key, url = FreshConfig.get_primary_config()
+            with patch.object(FreshConfig, "get_local_agent_profiles", return_value=[]):
+                model, key, url = FreshConfig.get_primary_config()
             self.assertTrue(
                 model.startswith("ollama/"),
                 f"With only Ollama configured, expected ollama/ prefix, got: {model}",
             )
+
+    def test_custom_local_profile_is_added_to_fallback_agents(self):
+        if not self.factory_available:
+            self.skipTest("AgentFactory not available")
+
+        profile = {
+            "id": "local-agent-qwen",
+            "name": "Local Qwen",
+            "service": "lm-studio",
+            "base_url": "http://localhost:1234/v1",
+            "model": "qwen2.5-coder",
+            "api_key": "local-llm",
+            "enabled": True,
+            "use_think_stripping": True,
+        }
+
+        with patch.object(Config, "GROQ_API_KEY", ""), \
+             patch.object(Config, "OPENROUTER_API_KEY", ""), \
+             patch.object(Config, "OPENAI_API_KEY", ""), \
+             patch.object(Config, "APIFREE_API_KEY", ""), \
+             patch.object(Config, "LMSTUDIO_API_BASE", ""), \
+             patch.object(Config, "get_local_agent_profiles", return_value=[profile]), \
+             patch.object(Config, "is_agent_disabled", return_value=False), \
+             patch.object(self.AgentFactory, "create_agent", return_value=SimpleNamespace(name="local-agent-qwen")) as create_agent_mock:
+            agents = self.AgentFactory.create_fallback_agents()
+
+        self.assertTrue(any(agent.name == "local-agent-qwen" for agent in agents))
+        create_agent_mock.assert_any_call(
+            "local-agent-qwen",
+            "qwen2.5-coder",
+            "local-llm",
+            "http://localhost:1234/v1",
+            Config.CAI_INSTRUCTIONS,
+            None,
+            use_think_stripping=True,
+        )
 
 
 class TestLogDirectoryStructure(unittest.TestCase):

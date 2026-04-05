@@ -1359,6 +1359,7 @@ class BridgeRegistry:
         results = []
         for bridge in BRIDGE_MANAGER._bridges.values():
             is_enabled = bridge.is_enabled
+            runtime = bridge.get_runtime_metadata() if hasattr(bridge, "get_runtime_metadata") else {}
             results.append({
                 "id": bridge.bridge_id,
                 "name": bridge.name,
@@ -1366,7 +1367,11 @@ class BridgeRegistry:
                 "description": bridge.description,
                 "enabled": is_enabled,
                 "active": is_enabled,
-                "has_key": True
+                "has_key": True,
+                "backend_mode": runtime.get("backend_mode", "default"),
+                "backend_label": runtime.get("backend_label", ""),
+                "backend_base_url": runtime.get("backend_base_url", ""),
+                "backend_model": runtime.get("backend_model", ""),
             })
         return results
 
@@ -1471,6 +1476,8 @@ async def settings():
         # Reload .env in backend
         from dotenv import load_dotenv
         load_dotenv(env_path, override=True)
+        Config.reload_from_env()
+        BRIDGE_MANAGER.reload_bridges()
         
         # Trigger real-time agent refresh
         try:
@@ -1504,7 +1511,7 @@ async def settings():
         is_active = pa["id"] in active_agent_names
         
         # An agent is 'enabled' if its key is present AND it's not in the disabled list
-        has_key = bool(env_data.get(pa["env_key"]))
+        has_key = pa.get("has_key", bool(env_data.get(pa["env_key"])))
         is_disabled = Config.is_agent_disabled(pa["id"])
         
         agents_status.append({
@@ -1525,8 +1532,61 @@ async def settings():
         env=env_data,
         integrations=integration_status,
         agents=agents_status + bridges, # Merge both lists
+        bridge_backends=Config.get_bridge_backend_overrides(),
+        local_agent_profiles=Config.get_local_agent_profiles(),
         active_page="settings",
     )
+
+
+@app.route("/settings/bridge-backends", methods=["POST"])
+async def settings_bridge_backends():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    try:
+        bridge_configs = {
+            "codex-bridge": {
+                "mode": request.form.get("codex_mode"),
+                "label": request.form.get("codex_label"),
+                "base_url": request.form.get("codex_base_url"),
+                "model": request.form.get("codex_model"),
+                "api_key": request.form.get("codex_api_key"),
+            },
+            "claude-code": {
+                "mode": request.form.get("claude_mode"),
+                "label": request.form.get("claude_label"),
+                "base_url": request.form.get("claude_base_url"),
+                "model": request.form.get("claude_model"),
+                "auth_token": request.form.get("claude_auth_token"),
+            },
+        }
+        Config.save_bridge_backend_overrides(bridge_configs)
+        BRIDGE_MANAGER.reload_bridges()
+        await EMMU_MANAGER.refresh_agents()
+        flash("Bridge backends updated and reloaded.", "success")
+    except Exception as e:
+        flash(f"Failed to update bridge backends: {e}", "error")
+
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/local-agents", methods=["POST"])
+async def settings_local_agents():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    profiles_raw = request.form.get("profiles_json", "[]")
+    try:
+        profiles = json.loads(profiles_raw)
+        if not isinstance(profiles, list):
+            raise ValueError("profiles_json must be a list.")
+        Config.save_local_agent_profiles(profiles)
+        await EMMU_MANAGER.refresh_agents()
+        flash("Local agent profiles updated.", "success")
+    except Exception as e:
+        flash(f"Failed to update local agent profiles: {e}", "error")
+
+    return redirect(url_for("settings"))
 
 
 

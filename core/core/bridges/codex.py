@@ -47,17 +47,6 @@ class CodexBridge(BaseBridge):
             description="OpenAI Codex CLI using native auth by default, with optional LM Studio override.",
         )
         self.log_file = os.path.join(Config.LOGS_DIR, "codex.log")
-        self.use_lm_studio = (
-            os.getenv("CODEX_USE_LM_STUDIO")
-            or getattr(Config, "CODEX_USE_LM_STUDIO", "false")
-        ).lower() == "true"
-        self.lms_base_url = getattr(Config, "CODEX_LMS_BASE_URL", "http://localhost:1234/v1")
-        self.lms_model = getattr(Config, "CODEX_LMS_MODEL", "deepseek/deepseek-r1-0528-qwen3-8b")
-        self.model = (
-            os.getenv("CODEX_MODEL")
-            or getattr(Config, "CODEX_MODEL", "")
-            or (self.lms_model if self.use_lm_studio else "")
-        )
         self.sandbox_mode = os.getenv("CODEX_SANDBOX_MODE", "workspace-write")
         self.approval_policy = os.getenv("CODEX_APPROVAL_POLICY", "never")
         self.skip_git_repo_check = (
@@ -66,6 +55,15 @@ class CodexBridge(BaseBridge):
         ).lower() == "true"
         self._configured = False
         self._bootstrap_attempted = False
+        self.backend_config = Config.get_bridge_backend_config(self.bridge_id)
+        self.backend_mode = self.backend_config.get("mode", "default")
+        self.custom_base_url = self.backend_config.get("base_url", "")
+        self.custom_api_key = self.backend_config.get("api_key", "")
+        self.model = (
+            self.backend_config.get("model")
+            or os.getenv("CODEX_MODEL")
+            or getattr(Config, "CODEX_MODEL", "")
+        )
 
     @staticmethod
     def _native_auth_path() -> str:
@@ -75,7 +73,7 @@ class CodexBridge(BaseBridge):
         return os.path.isfile(self._native_auth_path())
 
     def _should_prefer_native_auth(self) -> bool:
-        if self.use_lm_studio:
+        if self.backend_mode != "default":
             return False
         forced = os.getenv("CODEX_FORCE_OPENAI_API_ENV", "").strip().lower()
         if forced in {"1", "true", "yes"}:
@@ -91,16 +89,25 @@ class CodexBridge(BaseBridge):
     def _build_env(self) -> dict:
         """Build the subprocess environment for Codex CLI."""
         env = build_cli_env()
-        if self.use_lm_studio:
-            env["OPENAI_API_BASE"] = self.lms_base_url
-            env["OPENAI_BASE_URL"] = self.lms_base_url
-            env["OPENAI_API_KEY"] = "lm-studio"
+        if self.backend_mode == "openai-compatible":
+            if self.custom_base_url:
+                env["OPENAI_API_BASE"] = self.custom_base_url
+                env["OPENAI_BASE_URL"] = self.custom_base_url
+            env["OPENAI_API_KEY"] = self.custom_api_key or "local-llm"
         elif self._should_prefer_native_auth():
             # Prefer the user's existing Codex CLI login over generic OpenAI API env vars.
             env.pop("OPENAI_API_KEY", None)
             env.pop("OPENAI_BASE_URL", None)
             env.pop("OPENAI_API_BASE", None)
         return env
+
+    def get_runtime_metadata(self) -> dict:
+        return {
+            "backend_mode": self.backend_mode,
+            "backend_label": self.backend_config.get("label", "Default Codex Auth"),
+            "backend_base_url": self.custom_base_url,
+            "backend_model": self.model,
+        }
 
     def _resolve_binary(self) -> Optional[str]:
         return resolve_cli_binary(["codex"], env_var="CODEX_CLI_BIN")
@@ -247,7 +254,9 @@ class CodexBridge(BaseBridge):
         session_id: str = "default",
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
-            backend = "lm-studio" if self.use_lm_studio else "native-codex-auth"
+            backend = self.backend_config.get("label") or (
+                "native-codex-auth" if self.backend_mode == "default" else self.backend_mode
+            )
             self._log(
                 f"RUN: Session={session_id}, PromptLen={len(prompt)}, "
                 f"Backend={backend}, Model={self.model or '<codex-default>'}, "

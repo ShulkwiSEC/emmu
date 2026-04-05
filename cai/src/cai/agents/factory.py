@@ -35,28 +35,53 @@ def create_generic_agent_factory(
 
         # Get model configuration - check multiple sources
         model_name = model_override  # First priority: explicit override
-        
+        api_key = os.getenv("OPENAI_API_KEY", "sk-placeholder-key-for-local-models")
+        base_url = None
+
         if not model_name:
             # Second priority: agent-specific environment variable
             agent_key = agent_var_name.upper()
             model_name = os.getenv(f"CAI_{agent_key}_MODEL")
-        
+
         if not model_name:
-            # Third priority: global CAI_MODEL or common local models
+            # Third priority: Emmu global provider selection, including custom local profiles.
+            try:
+                from core.core.config import Config as EmmuConfig
+
+                resolved_model, resolved_key, resolved_base = EmmuConfig.get_primary_config()
+                if resolved_model and resolved_model != "default":
+                    model_name = resolved_model
+                    api_key = resolved_key or api_key
+                    base_url = resolved_base
+            except Exception:
+                pass
+
+        if not model_name:
+            # Final fallback: global CAI_MODEL or common local models
             model_name = os.getenv("CAI_MODEL") or os.getenv("LMSTUDIO_MODEL") or os.getenv("GROQ_MODEL") or "alias1"
-            
-        api_key = os.getenv("OPENAI_API_KEY", "sk-placeholder-key-for-local-models")
-        
-        # Determine base URL for local models
-        base_url = None
-        if "lm_studio" in str(model_name).lower() or os.getenv("LMSTUDIO_API_BASE"):
-            base_url = os.getenv("LMSTUDIO_API_BASE") or "http://localhost:1234/v1"
-            # Ensure LM Studio base URL has /v1 for LiteLLM compatibility
-            if base_url and not base_url.endswith("/v1"):
-                base_url = f"{base_url.rstrip('/')}/v1"
-        elif "groq" in str(model_name).lower():
-            base_url = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
-            api_key = os.getenv("GROQ_API_KEY") or api_key
+
+        # Determine base URL for provider/env-specific models when not already resolved
+        if base_url is None:
+            lower_model = str(model_name).lower()
+            if (
+                "lm_studio" in lower_model
+                or lower_model.startswith("lmstudio/")
+                or os.getenv("LMSTUDIO_API_BASE")
+            ):
+                base_url = os.getenv("LMSTUDIO_API_BASE") or "http://localhost:1234/v1"
+                if base_url and not base_url.endswith("/v1"):
+                    base_url = f"{base_url.rstrip('/')}/v1"
+            elif lower_model.startswith("ollama/") or os.getenv("OLLAMA_API_BASE"):
+                base_url = os.getenv("OLLAMA_API_BASE") or "http://localhost:11434/v1"
+                if base_url and not base_url.endswith("/v1"):
+                    base_url = f"{base_url.rstrip('/')}/v1"
+                api_key = os.getenv("OLLAMA_API_KEY") or api_key
+            elif "groq" in lower_model:
+                base_url = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
+                api_key = os.getenv("GROQ_API_KEY") or api_key
+            elif "openrouter" in lower_model:
+                base_url = os.getenv("OPENROUTER_BASE_URL") or "https://openrouter.ai/api/v1"
+                api_key = os.getenv("OPENROUTER_API_KEY") or api_key
 
         # Create a new model instance with the original agent name
         new_model = OpenAIChatCompletionsModel(

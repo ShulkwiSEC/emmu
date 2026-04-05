@@ -78,6 +78,158 @@
     </div>
 </div>
 
+<!-- BRIDGE BACKENDS -->
+<div class="card" style="margin-top: 2rem;">
+    <h2>Bridge Backend Overrides</h2>
+    <p class="section-desc">Switch Codex or Claude from native cloud auth to a custom local or self-hosted endpoint, then restore default mode any time.</p>
+
+    <form method="POST" action="{{ url_for('settings_bridge_backends') }}">
+        <div class="bridge-grid">
+            <div class="bridge-config-card">
+                <div class="bridge-config-card__head">
+                    <h3>Codex Bridge</h3>
+                    <span class="badge {{ 'badge-success' if bridge_backends['codex-bridge']['mode'] != 'default' else 'badge-secondary' }}">
+                        {{ bridge_backends['codex-bridge']['mode'] }}
+                    </span>
+                </div>
+                <p class="bridge-help">Supports OpenAI-compatible endpoints such as LM Studio, Ollama `/v1`, LiteLLM, or other local gateways.</p>
+                <div class="bridge-field-grid">
+                    <label class="bridge-field">
+                        <span>Mode</span>
+                        <select name="codex_mode" class="env-input">
+                            <option value="default" {% if bridge_backends['codex-bridge']['mode'] == 'default' %}selected{% endif %}>Default Auth</option>
+                            <option value="openai-compatible" {% if bridge_backends['codex-bridge']['mode'] == 'openai-compatible' %}selected{% endif %}>OpenAI-Compatible</option>
+                        </select>
+                    </label>
+                    <label class="bridge-field">
+                        <span>Label</span>
+                        <input type="text" name="codex_label" value="{{ bridge_backends['codex-bridge']['label'] }}" class="env-input" placeholder="LM Studio / Ollama / LiteLLM">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Base URL</span>
+                        <input type="text" name="codex_base_url" value="{{ bridge_backends['codex-bridge']['base_url'] }}" class="env-input" placeholder="http://localhost:1234/v1">
+                    </label>
+                    <label class="bridge-field">
+                        <span>Model</span>
+                        <input type="text" name="codex_model" value="{{ bridge_backends['codex-bridge']['model'] }}" class="env-input" placeholder="qwen2.5-coder">
+                    </label>
+                    <label class="bridge-field">
+                        <span>API Key</span>
+                        <input type="text" name="codex_api_key" value="{{ bridge_backends['codex-bridge']['api_key'] }}" class="env-input" placeholder="Optional for local providers">
+                    </label>
+                </div>
+                <div class="bridge-card-actions">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="resetBridgeCard('codex')">Restore Default</button>
+                </div>
+            </div>
+
+            <div class="bridge-config-card">
+                <div class="bridge-config-card__head">
+                    <h3>Claude Bridge</h3>
+                    <span class="badge {{ 'badge-success' if bridge_backends['claude-code']['mode'] != 'default' else 'badge-secondary' }}">
+                        {{ bridge_backends['claude-code']['mode'] }}
+                    </span>
+                </div>
+                <p class="bridge-help">Uses native Claude auth by default. Custom mode expects an Anthropic-compatible endpoint and token.</p>
+                <div class="bridge-field-grid">
+                    <label class="bridge-field">
+                        <span>Mode</span>
+                        <select name="claude_mode" class="env-input">
+                            <option value="default" {% if bridge_backends['claude-code']['mode'] == 'default' %}selected{% endif %}>Default Auth</option>
+                            <option value="anthropic-compatible" {% if bridge_backends['claude-code']['mode'] == 'anthropic-compatible' %}selected{% endif %}>Anthropic-Compatible</option>
+                        </select>
+                    </label>
+                    <label class="bridge-field">
+                        <span>Label</span>
+                        <input type="text" name="claude_label" value="{{ bridge_backends['claude-code']['label'] }}" class="env-input" placeholder="Custom Claude Backend">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Base URL</span>
+                        <input type="text" name="claude_base_url" value="{{ bridge_backends['claude-code']['base_url'] }}" class="env-input" placeholder="https://your-anthropic-gateway.example">
+                    </label>
+                    <label class="bridge-field">
+                        <span>Model</span>
+                        <input type="text" name="claude_model" value="{{ bridge_backends['claude-code']['model'] }}" class="env-input" placeholder="claude-custom-model">
+                    </label>
+                    <label class="bridge-field">
+                        <span>Auth Token</span>
+                        <input type="text" name="claude_auth_token" value="{{ bridge_backends['claude-code']['auth_token'] }}" class="env-input" placeholder="Optional if your gateway ignores auth">
+                    </label>
+                </div>
+                <div class="bridge-card-actions">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="resetBridgeCard('claude')">Restore Default</button>
+                </div>
+            </div>
+        </div>
+        <div class="env-actions">
+            <span class="section-desc" style="margin: 0;">Saving here reloads bridge instances immediately.</span>
+            <button type="submit" class="btn">SAVE BRIDGE BACKENDS</button>
+        </div>
+    </form>
+</div>
+
+<!-- LOCAL AGENT PROFILES -->
+<div class="card" style="margin-top: 2rem;">
+    <h2>Custom Local LLM Agents</h2>
+    <p class="section-desc">Create multiple in-process Emmu agents backed by LM Studio, Ollama, or any OpenAI-compatible local endpoint. These appear in the engine like normal agents and survive bridge quota exhaustion.</p>
+
+    <form method="POST" action="{{ url_for('settings_local_agents') }}" onsubmit="return submitLocalAgentProfiles()">
+        <input type="hidden" name="profiles_json" id="localProfilesJson" value="[]">
+        <div id="local-agent-profiles">
+            {% for profile in local_agent_profiles %}
+            <div class="local-agent-row" data-index="{{ loop.index0 }}">
+                <div class="local-agent-row__head">
+                    <strong>Profile {{ loop.index }}</strong>
+                    <button type="button" class="env-delete" onclick="removeLocalAgentRow(this)">×</button>
+                </div>
+                <div class="bridge-field-grid">
+                    <label class="bridge-field">
+                        <span>Name</span>
+                        <input type="text" class="env-input local-agent-name" value="{{ profile.name }}" placeholder="Local Reasoner">
+                    </label>
+                    <label class="bridge-field">
+                        <span>ID</span>
+                        <input type="text" class="env-input local-agent-id" value="{{ profile.id }}" placeholder="local-agent-reasoner">
+                    </label>
+                    <label class="bridge-field">
+                        <span>Service</span>
+                        <select class="env-input local-agent-service">
+                            <option value="lm-studio" {% if profile.service == 'lm-studio' %}selected{% endif %}>LM Studio</option>
+                            <option value="ollama" {% if profile.service == 'ollama' %}selected{% endif %}>Ollama</option>
+                            <option value="openai-compatible" {% if profile.service == 'openai-compatible' %}selected{% endif %}>OpenAI-Compatible</option>
+                        </select>
+                    </label>
+                    <label class="bridge-field">
+                        <span>Model</span>
+                        <input type="text" class="env-input local-agent-model" value="{{ profile.model }}" placeholder="qwen2.5-coder">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Base URL</span>
+                        <input type="text" class="env-input local-agent-base-url" value="{{ profile.base_url }}" placeholder="http://localhost:1234/v1">
+                    </label>
+                    <label class="bridge-field">
+                        <span>API Key</span>
+                        <input type="text" class="env-input local-agent-api-key" value="{{ profile.api_key }}" placeholder="Optional for local services">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Description</span>
+                        <input type="text" class="env-input local-agent-description" value="{{ profile.description }}" placeholder="Short note about this profile">
+                    </label>
+                </div>
+                <div class="local-agent-row__toggles">
+                    <label><input type="checkbox" class="local-agent-enabled" {% if profile.enabled %}checked{% endif %}> Enabled</label>
+                    <label><input type="checkbox" class="local-agent-think-strip" {% if profile.use_think_stripping %}checked{% endif %}> Strip &lt;think&gt; blocks</label>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="env-actions">
+            <button type="button" class="btn btn-outline" onclick="addLocalAgentRow()">+ ADD LOCAL AGENT</button>
+            <button type="submit" class="btn">SAVE LOCAL AGENTS</button>
+        </div>
+    </form>
+</div>
+
 <!-- ENV CONFIGURATION -->
 <div class="card env-section">
     <h2>Environment Configuration</h2>
@@ -238,6 +390,77 @@
         border: 1px solid rgba(234, 179, 8, 0.2);
     }
 
+    .bridge-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 1rem;
+    }
+
+    .bridge-config-card,
+    .local-agent-row {
+        background: #09090b;
+        border: 1px solid #222;
+        border-radius: 10px;
+        padding: 1rem;
+    }
+
+    .bridge-config-card__head,
+    .local-agent-row__head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .bridge-field-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+    }
+
+    .bridge-field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+    }
+
+    .bridge-field span {
+        color: var(--text-secondary);
+    }
+
+    .bridge-field--full {
+        grid-column: 1 / -1;
+    }
+
+    .bridge-help {
+        font-size: 0.78rem;
+        color: #888;
+        line-height: 1.45;
+        margin: 0 0 1rem;
+    }
+
+    .bridge-card-actions {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 1rem;
+    }
+
+    .local-agent-row {
+        margin-bottom: 1rem;
+    }
+
+    .local-agent-row__toggles {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-top: 0.85rem;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+    }
+
     /* SWITCH TOGGLE */
     .switch {
         position: relative;
@@ -334,10 +557,14 @@
         .agent-grid { grid-template-columns: 1fr; }
         .env-header { display: none; }
         .env-row { grid-template-columns: 1fr auto; grid-template-rows: auto auto; }
+        .bridge-field-grid { grid-template-columns: 1fr; }
+        .bridge-field--full { grid-column: auto; }
     }
 </style>
 
 <script>
+    const defaultLocalProfiles = {{ local_agent_profiles|tojson }};
+
     function toggleIntegration(id, action) {
         const btn = document.getElementById(`btn-${id}`);
         btn.disabled = true;
@@ -421,6 +648,112 @@
         const inputs = div.querySelectorAll('input');
         inputs[0].addEventListener('input', (e) => { inputs[1].name = e.target.value; });
         container.appendChild(div);
+    }
+
+    function resetBridgeCard(prefix) {
+        const fields = {
+            codex: ['codex_mode', 'codex_label', 'codex_base_url', 'codex_model', 'codex_api_key'],
+            claude: ['claude_mode', 'claude_label', 'claude_base_url', 'claude_model', 'claude_auth_token'],
+        }[prefix] || [];
+
+        fields.forEach((name, index) => {
+            const el = document.querySelector(`[name="${name}"]`);
+            if (!el) return;
+            if (index === 0) {
+                el.value = 'default';
+            } else {
+                el.value = '';
+            }
+        });
+    }
+
+    function localAgentRowTemplate(profile = {}) {
+        return `
+            <div class="local-agent-row">
+                <div class="local-agent-row__head">
+                    <strong>New Profile</strong>
+                    <button type="button" class="env-delete" onclick="removeLocalAgentRow(this)">×</button>
+                </div>
+                <div class="bridge-field-grid">
+                    <label class="bridge-field">
+                        <span>Name</span>
+                        <input type="text" class="env-input local-agent-name" value="${escAttr(profile.name || '')}" placeholder="Local Reasoner">
+                    </label>
+                    <label class="bridge-field">
+                        <span>ID</span>
+                        <input type="text" class="env-input local-agent-id" value="${escAttr(profile.id || '')}" placeholder="local-agent-reasoner">
+                    </label>
+                    <label class="bridge-field">
+                        <span>Service</span>
+                        <select class="env-input local-agent-service">
+                            <option value="lm-studio" ${(profile.service || '') === 'lm-studio' ? 'selected' : ''}>LM Studio</option>
+                            <option value="ollama" ${(profile.service || '') === 'ollama' ? 'selected' : ''}>Ollama</option>
+                            <option value="openai-compatible" ${(!profile.service || profile.service === 'openai-compatible') ? 'selected' : ''}>OpenAI-Compatible</option>
+                        </select>
+                    </label>
+                    <label class="bridge-field">
+                        <span>Model</span>
+                        <input type="text" class="env-input local-agent-model" value="${escAttr(profile.model || '')}" placeholder="qwen2.5-coder">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Base URL</span>
+                        <input type="text" class="env-input local-agent-base-url" value="${escAttr(profile.base_url || '')}" placeholder="http://localhost:1234/v1">
+                    </label>
+                    <label class="bridge-field">
+                        <span>API Key</span>
+                        <input type="text" class="env-input local-agent-api-key" value="${escAttr(profile.api_key || '')}" placeholder="Optional for local services">
+                    </label>
+                    <label class="bridge-field bridge-field--full">
+                        <span>Description</span>
+                        <input type="text" class="env-input local-agent-description" value="${escAttr(profile.description || '')}" placeholder="Short note about this profile">
+                    </label>
+                </div>
+                <div class="local-agent-row__toggles">
+                    <label><input type="checkbox" class="local-agent-enabled" ${profile.enabled === false ? '' : 'checked'}> Enabled</label>
+                    <label><input type="checkbox" class="local-agent-think-strip" ${profile.use_think_stripping ? 'checked' : ''}> Strip &lt;think&gt; blocks</label>
+                </div>
+            </div>
+        `;
+    }
+
+    function addLocalAgentRow(profile = {}) {
+        const container = document.getElementById('local-agent-profiles');
+        container.insertAdjacentHTML('beforeend', localAgentRowTemplate(profile));
+    }
+
+    function removeLocalAgentRow(button) {
+        button.closest('.local-agent-row')?.remove();
+    }
+
+    function submitLocalAgentProfiles() {
+        const rows = Array.from(document.querySelectorAll('.local-agent-row'));
+        const profiles = rows.map((row) => {
+            const name = row.querySelector('.local-agent-name')?.value?.trim() || '';
+            const model = row.querySelector('.local-agent-model')?.value?.trim() || '';
+            const baseUrl = row.querySelector('.local-agent-base-url')?.value?.trim() || '';
+            return {
+                name,
+                id: row.querySelector('.local-agent-id')?.value?.trim() || '',
+                service: row.querySelector('.local-agent-service')?.value || 'openai-compatible',
+                model,
+                base_url: baseUrl,
+                api_key: row.querySelector('.local-agent-api-key')?.value?.trim() || '',
+                description: row.querySelector('.local-agent-description')?.value?.trim() || '',
+                enabled: !!row.querySelector('.local-agent-enabled')?.checked,
+                use_think_stripping: !!row.querySelector('.local-agent-think-strip')?.checked,
+            };
+        }).filter(profile => profile.name || profile.model || profile.base_url);
+
+        document.getElementById('localProfilesJson').value = JSON.stringify(profiles);
+        return true;
+    }
+
+    function escAttr(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
     }
 </script>
 

@@ -21,6 +21,7 @@ class BridgeManager:
 
     def _load_bridges(self):
         """Initialize all supported bridges."""
+        self._bridges = {}
         # 1. Gemini CLI (Master)
         gemini = GeminiCLIBridge()
         self.register_bridge(gemini)
@@ -32,6 +33,10 @@ class BridgeManager:
         # 3. Claude Code (Disabled by default)
         claude = ClaudeCodeBridge()
         self.register_bridge(claude)
+
+    def reload_bridges(self):
+        """Recreate bridge instances so new config/env values take effect immediately."""
+        self._load_bridges()
 
     def register_bridge(self, bridge: BaseBridge):
         """Add a new bridge to the registry."""

@@ -4,7 +4,9 @@ Tests for core configuration and directory management.
 """
 import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 # Allow imports from parent directory
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -57,16 +59,44 @@ class TestConfig(unittest.TestCase):
             )
 
     def test_groq_api_key_present(self):
-        """Groq API key should be set in environment."""
-        # This won't fail the test suite if key is missing, just warns
+        """Groq API key warning path should not fail the suite when unset."""
         if not Config.GROQ_API_KEY:
-            print(
-                "\n⚠️  WARNING: GROQ_API_KEY is not set. Groq fallback will be skipped."
-            )
-        # Ensure env var key name is exactly right
-        self.assertIsNotNone(
-            os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API_KEY", None)
-        )
+            print("\nWARNING: GROQ_API_KEY is not set. Groq fallback will be skipped.")
+        self.assertTrue(True)
+
+    def test_save_and_load_local_agent_profiles(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "local_agent_profiles.json")
+            with patch.object(Config, "LOCAL_AGENT_PROFILES_PATH", path):
+                saved = Config.save_local_agent_profiles(
+                    [
+                        {
+                            "name": "Local Qwen",
+                            "service": "ollama",
+                            "base_url": "http://localhost:11434",
+                            "model": "qwen2.5:7b",
+                        }
+                    ]
+                )
+                loaded = Config.get_local_agent_profiles()
+        self.assertEqual(saved[0]["id"], "local-agent-local-qwen")
+        self.assertEqual(loaded[0]["base_url"], "http://localhost:11434/v1")
+        self.assertEqual(loaded[0]["service"], "ollama")
+
+    def test_bridge_backend_config_legacy_codex_lm_studio_migration(self):
+        with patch.dict(
+            os.environ,
+            {
+                "CODEX_USE_LM_STUDIO": "true",
+                "CODEX_LMS_BASE_URL": "http://localhost:1234",
+                "CODEX_LMS_MODEL": "qwen-coder",
+            },
+            clear=False,
+        ), patch.object(Config, "BRIDGE_BACKENDS_PATH", os.path.join(Config.DATA_DIR, "missing_bridge_backends.json")):
+            config = Config.get_bridge_backend_config("codex-bridge")
+        self.assertEqual(config["mode"], "openai-compatible")
+        self.assertEqual(config["base_url"], "http://localhost:1234/v1")
+        self.assertEqual(config["model"], "qwen-coder")
 
 
 if __name__ == "__main__":

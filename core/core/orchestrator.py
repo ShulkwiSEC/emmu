@@ -1,6 +1,8 @@
-import logging
 import asyncio
+import json
+import logging
 import os
+import re
 from typing import Tuple, Optional, List, Dict
 
 from cai.sdk.agents import Runner
@@ -12,6 +14,63 @@ from core.core.bridges.manager import BRIDGE_MANAGER
 from core.core.prompt_utils import compress_task_prompt
 
 logger = logging.getLogger("emmu-orchestrator")
+
+_PSEUDO_TOOL_PATTERN = re.compile(
+    r"<(?P<tool>[a-zA-Z_][\w-]*)>\s*(?P<body>\{.*?\})\s*</(?P=tool)>",
+    flags=re.DOTALL,
+)
+
+
+def _strip_inline_think_blocks(text: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL).strip()
+
+
+def _extract_text_like_value(payload) -> str:
+    if payload is None:
+        return ""
+    if isinstance(payload, str):
+        return payload.strip()
+    if isinstance(payload, list):
+        parts = [_extract_text_like_value(item) for item in payload]
+        return "\n".join(part for part in parts if part).strip()
+    if not isinstance(payload, dict):
+        return str(payload).strip()
+
+    for key in ("message", "content", "text", "result", "reply", "output"):
+        value = _extract_text_like_value(payload.get(key))
+        if value:
+            return value
+    return ""
+
+
+def normalize_agent_reply(raw_output) -> str:
+    text = _strip_inline_think_blocks(str(raw_output or ""))
+    if not text:
+        return ""
+
+    matches = list(_PSEUDO_TOOL_PATTERN.finditer(text))
+    if matches:
+        normalized_chunks: List[str] = []
+        for match in matches:
+            tool_name = match.group("tool").strip().lower()
+            body = match.group("body").strip()
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                continue
+
+            extracted = _extract_text_like_value(payload)
+            if tool_name == "notify_user" and extracted:
+                normalized_chunks.append(extracted)
+                continue
+
+            if extracted:
+                normalized_chunks.append(extracted)
+
+        if normalized_chunks:
+            return "\n".join(chunk for chunk in normalized_chunks if chunk).strip()
+
+    return text
 
 
 async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agent_ids: Optional[List[str]] = None) -> Tuple[bool, str, Optional[str]]:
@@ -40,7 +99,8 @@ async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agen
                 logger.info("Prompt compressed before sending to bridge to preserve critical structure.")
             success, result = await bridge.run(sent_prompt, specialist_key)
             if success and result:
-                return True, result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
+                normalized = normalize_agent_reply(result)
+                return True, normalized or result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
             else:
                 logger.warning(f"⚠️ {bridge.name} returned failure or empty: {result}")
         except Exception as e:
@@ -100,7 +160,9 @@ async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agen
 
             result = await Runner.run(agent, sent_prompt)
             if result and hasattr(result, "final_output") and result.final_output:
-                return True, str(result.final_output), agent.name
+                raw_output = str(result.final_output)
+                normalized = normalize_agent_reply(raw_output)
+                return True, normalized or raw_output, agent.name
         except Exception as e:
             logger.error(f"❌ {getattr(agent,'name',str(agent))} failed: {e}")
             continue
