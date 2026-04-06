@@ -29,6 +29,15 @@
                 <li>Real-time notifications & record keeping</li>
             </ul>
         </details>
+
+        <div class="model-picker">
+            <label for="model-select" class="model-picker__label">Responder</label>
+            <select id="model-select" class="model-picker__select">
+                {% for model in chamber_models %}
+                <option value="{{ model.id }}">{{ model.name }} · {{ model.type }}</option>
+                {% endfor %}
+            </select>
+        </div>
     </div>
 
     <!-- Chat -->
@@ -171,6 +180,35 @@
     color: var(--primary-color);
     margin-right: 0.5rem;
     font-weight: bold;
+}
+
+.model-picker {
+    margin-top: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+.model-picker__label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.model-picker__select {
+    min-width: 220px;
+    max-width: 100%;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border-color);
+    color: #fff;
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.82rem;
+    outline: none;
+}
+.model-picker__select:focus {
+    border-color: rgba(59, 130, 246, 0.5);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
 
 /* ── Chat box ── */
@@ -334,6 +372,7 @@ const fileInput      = document.getElementById('file-input');
 const chatMessages   = document.getElementById('chat-messages');
 const filePreviewBar = document.getElementById('file-preview-bar');
 const clearChatBtn   = document.getElementById('clear-chat-btn');
+const modelSelect    = document.getElementById('model-select');
 
 let fileQueue = [];
 
@@ -450,18 +489,21 @@ async function sendMessage() {
     scrollBottom();
 
     try {
+        const selectedModel = (modelSelect && modelSelect.value) ? modelSelect.value : '';
         const res = await fetch('/event', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 text: eventText, 
                 source: 'web_chamber',
-                files_metadata: uploadedMetadata 
+                files_metadata: uploadedMetadata,
+                allowed_agent_ids: selectedModel ? [selectedModel] : []
             })
         });
         const data = await res.json();
         chatMessages.removeChild(loading);
-        appendMessage('agent', data.reply || 'No response.');
+        const replyText = data.provider ? `${data.reply || 'No response.'}\n\n[Provider: ${data.provider}]` : (data.reply || 'No response.');
+        appendMessage('agent', replyText);
     } catch {
         chatMessages.removeChild(loading);
         appendMessage('agent', '⚠️ Connection error.');

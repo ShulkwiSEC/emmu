@@ -145,6 +145,12 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         first = manager._build_swarm_round_prompt("base prompt", "agent_2", 1, "collaborative_swarm")
         self.assertIn("EXPLOIT / EXTRACTION SPECIALIST", first)
 
+    def test_build_swarm_round_prompt_encourages_scripting_and_installing_deps(self):
+        manager = CTFManager()
+        continuation = manager._build_swarm_round_prompt("base prompt", "agent_1", 2)
+        self.assertIn("write a small solver script now", continuation)
+        self.assertIn("install it and continue", continuation)
+
     def test_normalize_solver_workflow_accepts_emmuaterasu(self):
         self.assertEqual(CTFManager.normalize_solver_workflow("emmuaterasu"), "emmuaterasu")
 
@@ -167,6 +173,8 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIn("PLAYBOOK", prompt.upper())
         self.assertIn("MANDATORY RESPONSE CONTRACT", prompt)
         self.assertIn("[FINDINGS]", prompt)
+        self.assertIn("write a script immediately", prompt)
+        self.assertIn("install the package or library", prompt)
 
     def test_build_prompt_includes_prior_context_when_provided(self):
         manager = CTFManager()

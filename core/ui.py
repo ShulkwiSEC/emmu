@@ -1305,7 +1305,31 @@ def view_logs():
 def chamber():
     if not session.get("authed"):
         return redirect(url_for("login"))
-    return render_template("ui/chat.html", active_page="chat")
+
+    chamber_models = [{"id": "", "name": "Auto Routing", "type": "Auto"}]
+
+    for agent in AgentFactory.get_available_agents_metadata():
+        has_key = agent.get("has_key", True)
+        if agent.get("env_key", "").startswith("LOCAL PROFILE"):
+            has_key = True
+        if not has_key or Config.is_agent_disabled(agent["id"]):
+            continue
+        chamber_models.append(
+            {"id": agent["id"], "name": agent["name"], "type": "Internal"}
+        )
+
+    for bridge in BridgeRegistry.get_all_bridges():
+        if not bridge.get("enabled"):
+            continue
+        chamber_models.append(
+            {"id": bridge["id"], "name": bridge["name"], "type": "Bridge"}
+        )
+
+    return render_template(
+        "ui/chat.html",
+        active_page="chat",
+        chamber_models=chamber_models,
+    )
 
 
 @app.route("/api/chat/history")

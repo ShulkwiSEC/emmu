@@ -85,6 +85,29 @@ class TestAppExecutionBackends(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response["reply"], "bridge ok")
         self.assertEqual(response["provider"], "claude-code")
 
+    async def test_handle_event_forwards_allowed_agent_ids(self):
+        req = EventRequest(
+            text="hello",
+            files=[],
+            allowed_agent_ids=["codex-bridge"],
+        )
+        manager = SimpleNamespace(
+            has_available_execution_backend=lambda: True,
+            get_active_agent_names=lambda: [],
+            get_active_bridge_names=lambda: ["codex-bridge"],
+            get_execution_backend_names=lambda: ["codex-bridge"],
+            mcp_servers=[],
+        )
+
+        with patch("core.app.EMMU_MANAGER", new=manager), \
+             patch("core.app.FileHandler.normalize_attachments", return_value=[]), \
+             patch("core.app.FileHandler.get_workspace_context", return_value=""), \
+             patch("core.app.run_prompt_with_fallback", AsyncMock(return_value=(True, "bridge ok", "codex-bridge"))) as orchestrator_mock:
+            response = await handle_event(req)
+
+        self.assertEqual(response["provider"], "codex-bridge")
+        self.assertEqual(orchestrator_mock.await_args.kwargs["allowed_agent_ids"], ["codex-bridge"])
+
     async def test_health_lists_bridges_as_execution_backends(self):
         manager = SimpleNamespace(
             get_active_agent_names=lambda: [],

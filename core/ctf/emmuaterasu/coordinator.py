@@ -7,7 +7,12 @@ from core.ctf.emmuaterasu.backends import execute_backend, get_max_emmuaterasu_w
 from core.ctf.emmuaterasu.loop_detect import ResponseLoopDetector
 from core.ctf.emmuaterasu.message_bus import EmmuaterasuBus
 from core.ctf.emmuaterasu.models import EmmuaterasuBackend, EmmuaterasuResult, EmmuaterasuTurn
-from core.ctf.emmuaterasu.prompts import build_manager_prompt, build_role_prompt, phase_plan
+from core.ctf.emmuaterasu.prompts import (
+    build_critic_prompt,
+    build_manager_prompt,
+    build_role_prompt,
+    phase_plan,
+)
 
 
 class EmmuaterasuCoordinator:
@@ -91,6 +96,19 @@ class EmmuaterasuCoordinator:
             lines.append(f"- [{turn.phase}/{turn.role} via {turn.backend_id}] {summary}")
         return "\n".join(lines)
 
+    @staticmethod
+    def _recent_role_summary(turns: List[EmmuaterasuTurn], role: str, limit: int = 4) -> str:
+        filtered = [turn for turn in turns if turn.role == role]
+        if not filtered:
+            return "No prior critic guidance yet."
+        lines = []
+        for turn in filtered[-limit:]:
+            summary = turn.findings or re.sub(r"\s+", " ", turn.response.strip())
+            if len(summary) > 220:
+                summary = summary[:217].rstrip() + "..."
+            lines.append(f"- [{turn.phase}/{turn.backend_id}] {summary}")
+        return "\n".join(lines)
+
     async def _run_role(
         self,
         phase: str,
@@ -105,6 +123,7 @@ class EmmuaterasuCoordinator:
             role,
             self.bus.format_for_prompt(),
             self._recent_turn_summary(turns),
+            critic_guidance=self._recent_role_summary(turns, "critic"),
             pivot_warning="repeat" if self.loop_detector.should_pivot(backend.backend_id) else "",
         )
         try:
@@ -132,6 +151,61 @@ class EmmuaterasuCoordinator:
             fingerprint=fingerprint,
         )
 
+    async def _run_critic(
+        self,
+        phase: str,
+        backend: EmmuaterasuBackend,
+        all_turns: List[EmmuaterasuTurn],
+        phase_turns: List[EmmuaterasuTurn],
+        turn_index: int,
+    ) -> EmmuaterasuTurn:
+        prompt = build_critic_prompt(
+            self.base_prompt,
+            phase,
+            self.bus.format_for_prompt(limit=12),
+            self._recent_turn_summary(phase_turns, limit=8),
+            self._recent_turn_summary(all_turns, limit=12),
+            prior_critic_guidance=self._recent_role_summary(all_turns, "critic"),
+            pivot_warning="repeat" if self.loop_detector.should_pivot(backend.backend_id) else "",
+        )
+        try:
+            response = await execute_backend(
+                backend,
+                prompt,
+                session_id=(
+                    f"emmuaterasu_{self.challenge_id}_campaign_{self.campaign_index}_"
+                    f"{phase}_critic_{backend.backend_id}_{turn_index}"
+                ),
+            )
+        except Exception as exc:
+            response = f"Error: backend {backend.backend_id} failed during {phase}/critic: {exc}"
+        findings = self._extract_findings(response)
+        fingerprint = self.loop_detector.record(backend.backend_id, response)
+        candidates = self._extract_candidates(response)
+        return EmmuaterasuTurn(
+            phase=phase,
+            role="critic",
+            backend_id=backend.backend_id,
+            backend_name=backend.display_name,
+            response=response,
+            findings=findings,
+            candidates=candidates,
+            fingerprint=fingerprint,
+        )
+
+    @staticmethod
+    def _collect_candidates(
+        turns: List[EmmuaterasuTurn],
+        unique_candidates: List[tuple[str, str]],
+        seen_candidates: set[str],
+    ) -> None:
+        for turn in turns:
+            for candidate in turn.candidates:
+                if candidate in seen_candidates:
+                    continue
+                seen_candidates.add(candidate)
+                unique_candidates.append((candidate, turn.backend_id))
+
     async def run(self) -> EmmuaterasuResult:
         result = EmmuaterasuResult()
         if not self.backends:
@@ -155,11 +229,21 @@ class EmmuaterasuCoordinator:
                 result.turns.append(turn)
                 if turn.findings:
                     self.bus.post(turn.backend_id, turn.role, turn.findings)
-                for candidate in turn.candidates:
-                    if candidate in seen_candidates:
-                        continue
-                    seen_candidates.add(candidate)
-                    unique_candidates.append((candidate, turn.backend_id))
+            self._collect_candidates(phase_turns, unique_candidates, seen_candidates)
+
+            critic_backend = self.backends[turn_counter % len(self.backends)]
+            turn_counter += 1
+            critic_turn = await self._run_critic(
+                phase_name,
+                critic_backend,
+                result.turns,
+                phase_turns,
+                turn_counter,
+            )
+            result.turns.append(critic_turn)
+            if critic_turn.findings:
+                self.bus.post(critic_turn.backend_id, critic_turn.role, critic_turn.findings)
+            self._collect_candidates([critic_turn], unique_candidates, seen_candidates)
 
         manager_backend = self.backends[0]
         turn_counter += 1

@@ -42,6 +42,7 @@ class EventRequest(BaseModel):
     text: str
     source: str = "unknown"
     files: Optional[List[str]] = []
+    allowed_agent_ids: Optional[List[str]] = None
     user_id: Optional[int] = None
     chat_id: Optional[int] = None
 
@@ -116,7 +117,11 @@ async def handle_event(req: EventRequest):
     workspace_context = FileHandler.get_workspace_context(localized_files)
     full_prompt = f"{workspace_context}User Message: {req.text}"
 
-    ok, reply, provider = await run_prompt_with_fallback(full_prompt, req.text)
+    ok, reply, provider = await run_prompt_with_fallback(
+        full_prompt,
+        req.text,
+        allowed_agent_ids=req.allowed_agent_ids,
+    )
 
     return {"ok": ok, "reply": reply, "provider": provider}
 
