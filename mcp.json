@@ -1,48 +1,4 @@
 {
     "mcpServers": {
-        "bugbounty_tools": {
-            "command": "/mnt/d/Tools/bugbounty-mcp-server/shulkwisec_run.sh",
-            "args": [
-                "serve"
-            ],
-            "enabled": true
-        },
-        "hexstrike-ai": {
-            "command": "python3",
-            "args": [
-                "/mnt/d/Tools/hexstrike-ai/hexstrike_mcp.py",
-                "--server",
-                "http://localhost:6328"
-            ],
-            "enabled": true
-        },
-        "sequential-thinking": {
-            "command": "npx",
-            "args": [
-                "-y",
-                "@modelcontextprotocol/server-everything"
-            ]
-        },
-        "pushover_mcp": {
-            "command": "npx",
-            "args": [
-                "-y",
-                "pushover-mcp@latest",
-                "start",
-                "--token",
-                "ap6o31ej2e7fhjzbbd7m2g84q5h5rw",
-                "--user",
-                "uzhwcm7n4zfanzxzdc99pidxrnzcqv"
-            ]
-        },
-        "intigriti": {
-            "command": "python3",
-            "args": [
-                "/mnt/d/Tools/mcp-intigriti-server/server.py"
-            ],
-            "env": {
-                "INTIGRITI_API_TOKEN": "8C747585FFD20622C60CA924C74C9B3F4D25E7CAC2783C5FCFA3CCE5CB890E68-1"     
-            }
-        }
     }
 }

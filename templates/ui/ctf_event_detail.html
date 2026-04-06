@@ -441,8 +441,9 @@
                   <select class="ced-input" name="solver_workflow" id="solverWorkflowInput">
                     <option value="collaborative_swarm" {% if event.config.solver_workflow == 'collaborative_swarm' %}selected{% endif %}>Collaborative Swarm</option>
                     <option value="single_bridge" {% if event.config.solver_workflow == 'single_bridge' %}selected{% endif %}>Single Bridge Per Challenge</option>
+                    <option value="emmuaterasu" {% if event.config.solver_workflow == 'emmuaterasu' %}selected{% endif %}>Emmuaterasu Multi-Agent</option>
                   </select>
-                  <p class="ced-inline-help" style="margin-top:.4rem">Collaborative Swarm keeps all enabled bridges on one challenge. Single Bridge spreads challenge launches across bridges instead.</p>
+                  <p class="ced-inline-help" style="margin-top:.4rem">Collaborative Swarm keeps all enabled bridges on one challenge. Single Bridge spreads challenge launches across bridges instead. Emmuaterasu runs a dedicated coordinator with analyst, worker, reviewer, and manager roles across the enabled internal agents and bridges.</p>
                 </div>
               </div>
               <div class="ced-settings-grid" style="margin-top:.85rem">
@@ -2260,7 +2261,7 @@
   function viewLogs(challId, challName) {
     activeLogChallengeId = challId;
     document.getElementById('logChallName').textContent = challName || '';
-    document.getElementById('logContent').innerHTML = '<span class="ced-log__ph">Initializing…</span>';
+    document.getElementById('logContent').textContent = 'Initializing...';
     document.getElementById('logStatusText').textContent = 'LIVE';
     document.getElementById('operatorMessageInput').value = '';
     const dot = document.querySelector('#logLiveInd .ced-dot');
@@ -2276,20 +2277,20 @@
         const d = await r.json();
         const c = document.getElementById('logContent');
         const atBottom = c.scrollTop + c.clientHeight >= c.scrollHeight - 40;
-        if (d.logs) { c.innerHTML = d.logs; if (atBottom) c.scrollTop = c.scrollHeight; }
+        if (d.logs != null) { c.textContent = d.logs; if (atBottom) c.scrollTop = c.scrollHeight; }
         if (d.status === 'Solved') {
-          c.innerHTML += '\n\n✅ FLAG CAPTURED';
+          if (!c.textContent.includes('✅ FLAG CAPTURED')) c.textContent += '\n\n✅ FLAG CAPTURED';
           document.getElementById('logStatusText').textContent = 'DONE';
           document.querySelector('#logLiveInd .ced-dot').style.animation = 'none';
           stopLogPolling(); showToast('Challenge solved! 🏁', 'success');
         } else if (d.status === 'Failed') {
-          c.innerHTML += '\n\n❌ SOLVER FAILED';
+          if (!c.textContent.includes('❌ SOLVER FAILED')) c.textContent += '\n\n❌ SOLVER FAILED';
           document.getElementById('logStatusText').textContent = 'FAILED';
           stopLogPolling();
         }
       } catch (e) { console.error('poll error', e); }
     };
-    poll(); logInterval = setInterval(poll, 3000);
+    poll(); logInterval = setInterval(poll, 1000);
   }
   function stopLogPolling() { if (logInterval) { clearInterval(logInterval); logInterval = null; } }
   function scrollLogBottom() { const c = document.getElementById('logContent'); c.scrollTop = c.scrollHeight; }

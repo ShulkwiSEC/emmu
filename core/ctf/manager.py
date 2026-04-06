@@ -16,6 +16,7 @@ from core.core.bridges.manager import BRIDGE_MANAGER
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.ctf.api_clients.ctfd import CTFdClient
 from core.ctf.api_clients.rctf import RCTFClient
+from core.ctf.emmuaterasu import EmmuaterasuCoordinator, resolve_enabled_backends
 from core.ctf.playbooks import get_category_playbook, infer_tactic_tags
 from core.ctf.prompt_engine import build_challenge_prompt, build_round_prompt
 from core.core.orchestrator import run_prompt_with_fallback
@@ -65,7 +66,7 @@ class CTFManager:
     }
     DEFAULT_SWARM_ROUNDS = 3
     DEFAULT_SOLVER_WORKFLOW = "collaborative_swarm"
-    VALID_SOLVER_WORKFLOWS = {"collaborative_swarm", "single_bridge"}
+    VALID_SOLVER_WORKFLOWS = {"collaborative_swarm", "single_bridge", "emmuaterasu"}
     DISCORD_DEDUPE_TTL_S = 900
     MAX_FLAG_CANDIDATES_PER_RUN = 2
     MAX_DISCORD_SUMMARY_LEN = 220
@@ -216,11 +217,8 @@ class CTFManager:
         return dict(snapshot)
 
     def get_event_leaderboard_snapshot_sync(self, event_id: str, force_refresh: bool = False) -> Dict[str, Any]:
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(self.get_event_leaderboard_snapshot(event_id, force_refresh=force_refresh))
-
+        # Never block synchronous Flask page renders on live leaderboard requests.
+        # Async routes can fetch fresh data explicitly via get_event_leaderboard_snapshot().
         with self._leaderboard_cache_lock:
             cached = self._leaderboard_cache.get(event_id)
             if cached:
@@ -876,6 +874,14 @@ class CTFManager:
                 return
             chall.status = status
             chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {message}\n"
+            session.commit()
+
+    def _append_challenge_log(self, challenge_id: str, message: str):
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return
+            chall.solver_logs = (chall.solver_logs or "") + message
             session.commit()
 
     def get_all_events(self) -> List[Dict[str, Any]]:
@@ -1650,6 +1656,10 @@ class CTFManager:
             self._single_bridge_cursor += 1
         return workflow, [bridge]
 
+    @staticmethod
+    def _select_emmuaterasu_backends(enabled_agents: Optional[List[str]] = None):
+        return resolve_enabled_backends(enabled_agents)
+
     @classmethod
     def _get_swarm_rounds(cls) -> int:
         try:
@@ -1896,35 +1906,37 @@ class CTFManager:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 if not chall:
                     return candidate_flags
+                flag_format = chall.event.flag_format if chall.event else None
 
-                for session_id, response in results.items():
-                    agent_id = session_to_agent.get(session_id, session_id)
-                    response = (response or "").strip()
-                    if not response:
-                        response = "[ERROR] Bridge returned an empty response."
-                    public_response = self._sanitize_response_for_logs(response)
-                    current_fingerprints[agent_id] = self._normalize_response_fingerprint(public_response)
+            for session_id, response in results.items():
+                agent_id = session_to_agent.get(session_id, session_id)
+                response = (response or "").strip()
+                if not response:
+                    response = "[ERROR] Bridge returned an empty response."
+                public_response = self._sanitize_response_for_logs(response)
+                current_fingerprints[agent_id] = self._normalize_response_fingerprint(public_response)
 
-                    chall.solver_logs += f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{public_response}\n"
-                    extracted_finding = self._extract_swarm_finding_from_response(public_response)
-                    if extracted_finding and self.record_swarm_finding(challenge_id, agent_id, extracted_finding):
-                        round_findings += 1
-                    explicit_candidates = self._extract_verification_candidates(
-                        response,
-                        chall.event.flag_format if chall.event else None,
-                    )
-                    for candidate in explicit_candidates:
-                        if candidate in seen_candidates:
-                            continue
-                        seen_candidates.add(candidate)
-                        candidate_flags.append((candidate, agent_id))
+                self._append_challenge_log(
+                    challenge_id,
+                    f"\n[{time.strftime('%H:%M:%S')}] {agent_id} Response:\n{public_response}\n",
+                )
+                extracted_finding = self._extract_swarm_finding_from_response(public_response)
+                if extracted_finding and self.record_swarm_finding(challenge_id, agent_id, extracted_finding):
+                    round_findings += 1
+                explicit_candidates = self._extract_verification_candidates(
+                    response,
+                    flag_format,
+                )
+                for candidate in explicit_candidates:
+                    if candidate in seen_candidates:
+                        continue
+                    seen_candidates.add(candidate)
+                    candidate_flags.append((candidate, agent_id))
 
-                    summary = self._summarize_agent_response(public_response)
-                    if explicit_candidates:
-                        summary = f"{summary} Candidate flag reported for verification."
-                    round_summaries.append(f"- {agent_id}: {summary}")
-
-                session.commit()
+                summary = self._summarize_agent_response(public_response)
+                if explicit_candidates:
+                    summary = f"{summary} Candidate flag reported for verification."
+                round_summaries.append(f"- {agent_id}: {summary}")
 
             repeated_agents = sum(
                 1
@@ -1962,16 +1974,93 @@ class CTFManager:
             else:
                 stagnant_rounds = 0
             if stagnant_rounds >= 1:
-                with SessionLocal() as session:
-                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                    if chall:
-                        chall.solver_logs += (
-                            f"\n[{time.strftime('%H:%M:%S')}] [LOOP-DETECT] "
-                            "All swarm agents repeated the prior round response. Stopping early.\n"
-                        )
-                        session.commit()
+                self._append_challenge_log(
+                    challenge_id,
+                    (
+                        f"\n[{time.strftime('%H:%M:%S')}] [LOOP-DETECT] "
+                        "All swarm agents repeated the prior round response. Stopping early.\n"
+                    ),
+                )
                 break
 
+        return candidate_flags
+
+    async def _run_emmuaterasu_campaign(
+        self,
+        challenge_id: str,
+        prompt: str,
+        backends: List[Any],
+        campaign_index: int = 1,
+    ) -> List[Tuple[str, str]]:
+        coordinator = EmmuaterasuCoordinator(
+            challenge_id=challenge_id,
+            base_prompt=prompt,
+            backends=backends,
+            campaign_index=campaign_index,
+        )
+        result = await coordinator.run()
+        candidate_flags: List[Tuple[str, str]] = []
+        seen_candidates: Set[str] = set()
+        round_findings = 0
+        round_summaries: List[str] = []
+
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall:
+                return candidate_flags
+            flag_format = chall.event.flag_format if chall.event else None
+
+        for turn in result.turns:
+            response = (turn.response or "").strip() or "[ERROR] Backend returned an empty response."
+            public_response = self._sanitize_response_for_logs(response)
+            self._append_challenge_log(
+                challenge_id,
+                (
+                    f"\n[{time.strftime('%H:%M:%S')}] "
+                    f"[EMMUATERASU/{turn.phase}/{turn.role}] "
+                    f"{turn.backend_id} Response:\n{public_response}\n"
+                ),
+            )
+
+            extracted_finding = self._extract_swarm_finding_from_response(public_response) or turn.findings
+            if extracted_finding and self.record_swarm_finding(
+                challenge_id,
+                f"{turn.role}:{turn.backend_id}",
+                extracted_finding,
+            ):
+                round_findings += 1
+
+            explicit_candidates = self._extract_verification_candidates(
+                response,
+                flag_format,
+            )
+            if not explicit_candidates:
+                explicit_candidates = [candidate for candidate in turn.candidates if candidate]
+
+            for candidate in explicit_candidates:
+                if candidate in seen_candidates:
+                    continue
+                seen_candidates.add(candidate)
+                candidate_flags.append((candidate, turn.backend_id))
+
+            summary = self._summarize_agent_response(public_response)
+            if explicit_candidates:
+                summary = f"{summary} Candidate flag queued."
+            round_summaries.append(
+                f"- {turn.phase}/{turn.role} via {turn.backend_id}: {summary}"
+            )
+
+        discord_summary = [f"[Emmuaterasu campaign {campaign_index}] {result.summary or 'Advanced solver summary'}"]
+        discord_summary.extend(round_summaries[:8])
+        if round_findings:
+            discord_summary.append(
+                f"Shared {round_findings} new high-signal finding(s) across Emmuaterasu."
+            )
+        if candidate_flags:
+            discord_summary.append(
+                f"Verification queue prepared with {min(len(candidate_flags), self._get_max_flag_candidates_per_run())} candidate flag(s)."
+            )
+        await self._send_discord_challenge_message(challenge_id, "\n".join(discord_summary))
         return candidate_flags
 
     async def _refresh_challenge_details(self, challenge_id: str):
@@ -2136,9 +2225,15 @@ class CTFManager:
                 logger.info("Available internal agents: %s", available_agents_info)
                 session.commit()
 
-            # 4. Run through enabled bridges
-            workflow, bridges = self._select_solver_bridges(event_config, event_enabled_agents)
-            if not bridges:
+            # 4. Select the execution backend strategy
+            workflow = self.normalize_solver_workflow(event_config.get("solver_workflow"))
+            bridges = []
+            emmuaterasu_backends = []
+            if workflow == "emmuaterasu":
+                emmuaterasu_backends = self._select_emmuaterasu_backends(event_enabled_agents)
+            else:
+                workflow, bridges = self._select_solver_bridges(event_config, event_enabled_agents)
+            if workflow != "emmuaterasu" and not bridges:
                 # No external bridges configured — fall back to internal orchestrator/agents
                 logger.info("No bridges enabled for CTF solver; falling back to orchestrator agents.")
                 try:
@@ -2221,15 +2316,42 @@ class CTFManager:
                     session.commit()
                 return
 
+            if workflow == "emmuaterasu" and not emmuaterasu_backends:
+                logger.info("No execution backends enabled for Emmuaterasu; falling back to orchestrator agents.")
+                try:
+                    ok, reply, provider = await run_prompt_with_fallback(prompt, prompt, allowed_agent_ids=event_enabled_agents)
+                except Exception as e:
+                    logger.error(f"Fallback orchestrator error: {e}")
+                    with SessionLocal() as session:
+                        chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                        chall.status = "Failed"
+                        chall.solver_logs += f"\n[ERROR] No Emmuaterasu backend available and orchestrator fallback failed: {e}"
+                        session.commit()
+                    return
+
+                with SessionLocal() as session:
+                    chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+                    chall.solver_logs += f"\n[EMMUATERASU FALLBACK -> {provider}]\n{reply}\n"
+                    chall.status = "Failed"
+                    session.commit()
+                return
+
             event_id = None
             challenge_external_id = None
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
-                bridge_ids = ", ".join(bridge.bridge_id for bridge in bridges)
+                if workflow == "emmuaterasu":
+                    backend_ids = ", ".join(backend.backend_id for backend in emmuaterasu_backends)
+                    workflow_label = "Emmuaterasu"
+                    workflow_size = len(emmuaterasu_backends)
+                else:
+                    backend_ids = ", ".join(bridge.bridge_id for bridge in bridges)
+                    workflow_label = "swarm" if workflow == "collaborative_swarm" else "single-bridge run"
+                    workflow_size = len(bridges)
                 chall.solver_logs += (
                     f"\n[{time.strftime('%H:%M:%S')}] Started solver "
-                    f"{'swarm' if workflow == 'collaborative_swarm' else 'single-bridge run'} "
-                    f"(size {len(bridges)}) using bridges: {bridge_ids}\n"
+                    f"{workflow_label} "
+                    f"(size {workflow_size}) using backends: {backend_ids}\n"
                 )
                 event_id = chall.event_id
                 challenge_external_id = chall.external_id
@@ -2247,13 +2369,21 @@ class CTFManager:
             verify_attempt = 0
 
             while campaign_index <= max_verify_cycles and verify_attempt < max_attempts:
-                candidate_flags = await self._run_swarm_campaign(
-                    challenge_id,
-                    current_prompt,
-                    bridges,
-                    workflow,
-                    campaign_index=campaign_index,
-                )
+                if workflow == "emmuaterasu":
+                    candidate_flags = await self._run_emmuaterasu_campaign(
+                        challenge_id,
+                        current_prompt,
+                        emmuaterasu_backends,
+                        campaign_index=campaign_index,
+                    )
+                else:
+                    candidate_flags = await self._run_swarm_campaign(
+                        challenge_id,
+                        current_prompt,
+                        bridges,
+                        workflow,
+                        campaign_index=campaign_index,
+                    )
                 if not candidate_flags:
                     break
 

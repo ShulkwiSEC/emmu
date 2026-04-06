@@ -34,6 +34,7 @@ orchestrator_mock = types.ModuleType("core.core.orchestrator")
 async def _fake_run_prompt_with_fallback(*args, **kwargs):
     return True, "FLAG: flag{stub}", "stub-provider"
 orchestrator_mock.run_prompt_with_fallback = _fake_run_prompt_with_fallback  # type: ignore
+orchestrator_mock.normalize_agent_reply = lambda raw: str(raw or "").strip()  # type: ignore
 sys.modules.setdefault("core.core.orchestrator", orchestrator_mock)
 
 manager_mock = types.ModuleType("core.core.manager")
@@ -54,6 +55,8 @@ sys.modules.setdefault("core.core.database", db_mock)
 
 from core.core.message_bus import MESSAGE_BUS
 from core.ctf.manager import CTFManager
+
+sys.modules.pop("core.core.orchestrator", None)
 
 class _DummyBridge:
     def __init__(self, bridge_id: str):
@@ -142,6 +145,9 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         first = manager._build_swarm_round_prompt("base prompt", "agent_2", 1, "collaborative_swarm")
         self.assertIn("EXPLOIT / EXTRACTION SPECIALIST", first)
 
+    def test_normalize_solver_workflow_accepts_emmuaterasu(self):
+        self.assertEqual(CTFManager.normalize_solver_workflow("emmuaterasu"), "emmuaterasu")
+
     def test_build_prompt_requires_mcp_handshake(self):
         manager = CTFManager()
         chall = SimpleNamespace(
@@ -210,6 +216,20 @@ class TestCTFManagerSolverReset(unittest.TestCase):
             27,
         )
         self.assertEqual(manager._parse_submission_cooldown_seconds("INCORRECT — already tried this exact flag."), 0)
+
+    def test_get_event_leaderboard_snapshot_sync_uses_cache_only(self):
+        manager = CTFManager()
+        manager._leaderboard_cache["event-1"] = {
+            "entries": [],
+            "team_name": "Team",
+            "current_rank": 4,
+            "current_score": 900,
+            "matched_name": "Team",
+            "fetched_at": time.time(),
+        }
+        with patch("core.ctf.manager.asyncio.run", side_effect=AssertionError("sync dashboard should not fetch leaderboard live")):
+            snapshot = manager.get_event_leaderboard_snapshot_sync("event-1", force_refresh=True)
+        self.assertEqual(snapshot["current_rank"], 4)
 
     def test_build_prompt_includes_connection_info_and_hints(self):
         manager = CTFManager()
@@ -430,6 +450,72 @@ class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(run_swarm_mock.await_args_list[1].kwargs["campaign_index"], 2)
         followup_messages = [call.args[1] for call in challenge_msg_mock.await_args_list if len(call.args) > 1]
         self.assertTrue(any("[FOLLOW-UP]" in message for message in followup_messages))
+        manager.cleanup_challenge_state(challenge_id)
+
+    async def test_solve_challenge_uses_emmuaterasu_workflow(self):
+        manager = CTFManager()
+        challenge_id = "challenge-emmuaterasu"
+        manager.cleanup_challenge_state(challenge_id)
+        event = SimpleNamespace(
+            id="event-1",
+            name="Event",
+            flag_format=r"flag\{.*\}",
+            enabled_agents=["codex-bridge"],
+            config={"solver_workflow": "emmuaterasu"},
+        )
+        chall = SimpleNamespace(
+            id=challenge_id,
+            event=event,
+            event_id=event.id,
+            external_id="7",
+            name="Challenge",
+            category="forensics",
+            points=100,
+            files=[],
+            challenge_meta={},
+            status="Unsolved",
+            solver_logs="",
+            found_flag=None,
+        )
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+        session.query.return_value.filter_by.return_value.first.return_value = chall
+        client = SimpleNamespace(
+            submit_flag=AsyncMock(
+                return_value=SimpleNamespace(
+                    is_error=False,
+                    is_correct=True,
+                    display="CORRECT - Accepted",
+                    message="Accepted",
+                )
+            )
+        )
+        backend = SimpleNamespace(backend_id="codex-bridge")
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(manager, "workspace_root", tmpdir), \
+             patch("core.ctf.manager.SessionLocal", return_value=session), \
+             patch("core.ctf.manager.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")), \
+             patch.object(manager, "_send_discord_challenge_message", new=AsyncMock(return_value=True)), \
+             patch.object(manager, "_send_discord_event_message", new=AsyncMock(return_value=True)), \
+             patch.object(manager, "_refresh_challenge_details", new=AsyncMock(return_value=None)), \
+             patch.object(manager, "_download_challenge_files", new=AsyncMock(return_value=None)), \
+             patch.object(manager, "_ensure_ctf_sandbox_image", return_value="emmu-ctf-sandbox"), \
+             patch.object(manager, "_start_ctf_sandbox_container", return_value=None), \
+             patch.object(manager, "_select_emmuaterasu_backends", return_value=[backend]), \
+             patch.object(manager, "_run_emmuaterasu_campaign", new=AsyncMock(return_value=[("flag{right}", "codex-bridge")])) as emmuaterasu_mock, \
+             patch.object(manager, "_run_swarm_campaign", new=AsyncMock(return_value=[])) as swarm_mock, \
+             patch.object(manager, "_build_prompt", return_value="prompt-1"), \
+             patch.object(manager, "_load_event_by_id", return_value=event), \
+             patch.object(manager, "_get_client", return_value=client):
+            await manager.solve_challenge(challenge_id)
+
+        emmuaterasu_mock.assert_awaited()
+        swarm_mock.assert_not_called()
+        self.assertEqual(client.submit_flag.await_count, 1)
+        self.assertEqual(chall.status, "Solved")
+        self.assertEqual(chall.found_flag, "flag{right}")
         manager.cleanup_challenge_state(challenge_id)
 
 if __name__ == "__main__":
