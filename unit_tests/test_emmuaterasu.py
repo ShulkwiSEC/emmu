@@ -67,6 +67,7 @@ class TestEmmuaterasuPrompts(unittest.TestCase):
         self.assertIn("[AUTOMATION EXPECTATION]", prompt)
         self.assertIn("Python3, Bash", prompt)
         self.assertIn("install the package or library", prompt)
+        self.assertIn("run_ctf_solver_command", prompt)
 
     def test_build_critic_prompt_targets_excuse_patterns(self):
         prompt = build_critic_prompt(
@@ -81,6 +82,7 @@ class TestEmmuaterasuPrompts(unittest.TestCase):
         self.assertIn("fake blockers", prompt)
         self.assertIn("writing scripts", prompt)
         self.assertIn("dependency should be created next", prompt)
+        self.assertIn("run_ctf_solver_command", prompt)
 
     def test_phase_plan_keeps_manager_for_final_synthesis_only(self):
         phases = phase_plan(2)

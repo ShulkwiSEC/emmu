@@ -148,6 +148,7 @@ class AgentFactory:
             get_ctf_challenge_logs,
             get_ctf_solver_playbook,
             get_ctf_challenge_snapshot,
+            run_ctf_solver_command,
             delete_ctf_event,
             verify_flag,
             get_swarm_findings,
@@ -171,6 +172,7 @@ class AgentFactory:
             "\n\n[BRIDGE PARITY] This agent runs as an in-process bridge. "
             "You have access to CTF, verification, and notification tools. "
             "When solving CTF challenges: first consult `get_ctf_challenge_logs` and `get_ctf_event_details` for context, "
+            "when you write or patch exploit.py / solve.py, use `run_ctf_solver_command(challenge_id, command)` to run it and inspect the real output, "
             "then use `verify_flag(challenge_id, flag)` to check flag correctness. "
             "If a flag is correct, use `broadcast_finding(task_id, agent_id, finding)` or `notify_user` to notify operators. "
             "Prefer calling tools rather than asserting actions in plain text."
@@ -218,6 +220,7 @@ class AgentFactory:
                 get_ctf_solver_playbook,
                 get_ctf_solver_playbook_by_category,
                 get_ctf_challenge_snapshot,
+                run_ctf_solver_command,
                 delete_ctf_event,
                 verify_flag,
                 get_swarm_findings,

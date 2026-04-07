@@ -143,7 +143,12 @@ def _extract_next_step(logs: str) -> str:
 # 5.  WORKSPACE SNAPSHOT (enhanced version)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _build_workspace_snapshot(files_meta: list, workspace_path: str) -> str:
+def _build_workspace_snapshot(
+    files_meta: list,
+    workspace_path: str,
+    connection_info: str = "",
+    hints: Optional[list] = None,
+) -> str:
     lines = []
 
     # Platform-declared files
@@ -157,24 +162,45 @@ def _build_workspace_snapshot(files_meta: list, workspace_path: str) -> str:
     else:
         lines.append("Platform declared: no attachments")
 
-    # Actual local files
-    local_files = []
+    challenge_root = workspace_path
+    distfiles_path = os.path.join(challenge_root, "distfiles")
+    scratch_path = os.path.join(challenge_root, "workspace")
+    root_files = []
+    distfiles_files = []
+    scratch_files = []
     bad_downloads = []
-    if os.path.isdir(workspace_path):
-        for root, _, filenames in os.walk(workspace_path):
-            for name in filenames:
-                rel = os.path.relpath(
-                    os.path.join(root, name), workspace_path
-                ).replace("\\", "/")
-                local_files.append(rel)
-                if len(local_files) >= 20:
+    if os.path.isdir(challenge_root):
+        try:
+            for name in sorted(os.listdir(challenge_root)):
+                abs_path = os.path.join(challenge_root, name)
+                if os.path.isfile(abs_path):
+                    root_files.append(name)
+        except OSError:
+            root_files = []
+
+        if os.path.isdir(distfiles_path):
+            for root, _, filenames in os.walk(distfiles_path):
+                for name in filenames:
+                    rel = os.path.relpath(os.path.join(root, name), distfiles_path).replace("\\", "/")
+                    distfiles_files.append(rel)
+                    if len(distfiles_files) >= 12:
+                        break
+                if len(distfiles_files) >= 12:
                     break
-            if len(local_files) >= 20:
-                break
+
+        if os.path.isdir(scratch_path):
+            for root, _, filenames in os.walk(scratch_path):
+                for name in filenames:
+                    rel = os.path.relpath(os.path.join(root, name), scratch_path).replace("\\", "/")
+                    scratch_files.append(rel)
+                    if len(scratch_files) >= 10:
+                        break
+                if len(scratch_files) >= 10:
+                    break
 
         # Check for bad downloads (HTML error pages saved as files)
-        for rel in local_files[:8]:
-            abs_path = os.path.join(workspace_path, rel)
+        for rel in distfiles_files[:8]:
+            abs_path = os.path.join(distfiles_path, rel)
             try:
                 with open(abs_path, "rb") as fh:
                     header = fh.read(256).decode("utf-8", errors="ignore").lower()
@@ -183,33 +209,45 @@ def _build_workspace_snapshot(files_meta: list, workspace_path: str) -> str:
             except OSError:
                 pass
 
-        if local_files:
-            lines.append(
-                f"Local workspace ({len(local_files)} files): {', '.join(local_files[:12])}"
-            )
-            # Add file sizes and types for the first few
-            type_lines = []
-            for rel in local_files[:6]:
-                abs_path = os.path.join(workspace_path, rel)
-                try:
-                    size = os.path.getsize(abs_path)
-                    size_str = f"{size:,} bytes" if size < 1_000_000 else f"{size/1_000_000:.1f} MB"
-                    type_lines.append(f"  {rel} ({size_str})")
-                except OSError:
-                    pass
-            if type_lines:
-                lines.extend(type_lines)
+        if root_files:
+            lines.append(f"Challenge root helper files: {', '.join(root_files[:8])}")
+        if distfiles_files:
+            lines.append(f"distfiles/ ({len(distfiles_files)} sampled): {', '.join(distfiles_files[:10])}")
         else:
-            lines.append("Local workspace: empty — files may need to be downloaded")
+            lines.append("distfiles/: empty")
+        if scratch_files:
+            lines.append(
+                "workspace/ scratch files: "
+                + ", ".join(scratch_files[:8])
+                + " (generated notes/scripts, not original challenge artifacts)"
+            )
 
         if bad_downloads:
             lines.append(
                 f"WARNING — possible bad downloads (HTML/error pages): "
                 f"{', '.join(bad_downloads)} — re-download with curl -L"
             )
+        if not files_meta and not distfiles_files:
+            lines.append(
+                "No downloadable attachments were recorded for this challenge. "
+                "Treat the description, visible hints, and remote connection details as the primary attack surface."
+            )
+        if connection_info:
+            lines.append("A live service/instance is described for this challenge. Prioritize it over unrelated local file hunting.")
+        elif hints:
+            lines.append("If files are absent, mine the description and hints instead of roaming outside this challenge directory.")
     else:
         lines.append("Local workspace: directory does not exist yet")
+        if not files_meta:
+            lines.append(
+                "No downloadable attachments were recorded for this challenge. "
+                "Treat the description, visible hints, and remote connection details as the primary attack surface."
+            )
 
+    lines.append(
+        "SCOPE GUARD: stay inside this challenge directory only. "
+        "Do not inspect sibling challenge folders under the event root."
+    )
     return "\n".join(lines)
 
 
@@ -285,7 +323,9 @@ def build_challenge_prompt(
     else:
         playbook = _CATEGORY_PLAYBOOKS["misc"]
 
-    workspace_snapshot = _build_workspace_snapshot(files_meta, workspace_path)
+    raw_conn_info = (connection_info or "").strip()
+    conn_info = _rewrite_connection_info(raw_conn_info)
+    workspace_snapshot = _build_workspace_snapshot(files_meta, workspace_path, connection_info=raw_conn_info, hints=hints)
     similar_solves_block = _format_similar_solves(similar_solves)
     difficulty_block = _difficulty_modifier(points)
     normalized_tags = [str(tag).strip() for tag in (tags or []) if str(tag).strip()]
@@ -297,9 +337,6 @@ def build_challenge_prompt(
                 visible_hints.append(content)
         elif str(hint).strip():
             visible_hints.append(str(hint).strip())
-
-    raw_conn_info = (connection_info or "").strip()
-    conn_info = _rewrite_connection_info(raw_conn_info)
 
     # ── SYSTEM PERSONA ────────────────────────────────────────────────────────
     prompt = (
@@ -358,6 +395,15 @@ def build_challenge_prompt(
     prompt += "WORKSPACE SNAPSHOT:\n"
     prompt += workspace_snapshot + "\n\n"
 
+    prompt += (
+        "CHALLENGE SCOPE GUARD:\n"
+        f"- Challenge root: {workspace_path}\n"
+        f"- Original artifacts belong under: {os.path.join(workspace_path, 'distfiles')}\n"
+        f"- Generated notes/scripts belong under: {os.path.join(workspace_path, 'workspace')}\n"
+        "- Do not inspect sibling challenge folders under the event directory.\n"
+        "- If there are no attachments, that is not a blocker: the real surface is in the description, hints, or remote service.\n\n"
+    )
+
     if visible_hints:
         prompt += "VISIBLE HINTS:\n"
         for hint in visible_hints[:5]:
@@ -404,6 +450,7 @@ def build_challenge_prompt(
         f"  get_ctf_challenge_snapshot(challenge_id='{challenge_id}') — current challenge state\n"
         f"  get_swarm_findings(task_id='{challenge_id}', agent_id='<your_id>') — read other agents' findings\n"
         f"  broadcast_finding(task_id='{challenge_id}', agent_id='<your_id>', finding='...') — share your findings\n"
+        f"  run_ctf_solver_command(challenge_id='{challenge_id}', command='python3 workspace/exploit.py REMOTE=1') — run your generated solver script on the host side\n"
         f"  verify_flag(challenge_id='{challenge_id}', flag='...', agent_id='<your_id>') — submit flag\n"
         "  search_skills_knowledge(query='...')  — search emmu's knowledge base\n"
         "  get_ctf_solver_playbook(category='...') — category-specific playbook\n\n"
@@ -421,17 +468,19 @@ def build_challenge_prompt(
         "4. Every hypothesis must be tested with a concrete tool call or command.\n"
         "5. When repeated steps, decoding, brute-force, stateful interaction, or exploit orchestration are needed, write a script immediately.\n"
         "6. Prefer fast one-off solvers in Python3, Bash, or the most suitable language over manual repetition.\n"
-        "7. If a missing dependency is blocking the best path, install the package or library you need inside the environment and continue.\n"
-        "8. Use FLAG: <flag_value> only for a real, high-confidence candidate that you are ready to verify.\n"
-        "9. If you only have a theory, write CANDIDATE: <flag_value> instead and keep investigating.\n"
-        "10. Never echo placeholder examples such as CTF{flag}, flag{test}, or <flag_value> in a FLAG line.\n"
-        "11. Call verify_flag immediately after you output a real FLAG line.\n"
-        "12. If verify_flag is unavailable, still output FLAG: <flag_value> only when you are confident "
+        "7. After you write or patch exploit.py / solve.py, run it with run_ctf_solver_command instead of stopping at a manual instruction.\n"
+        "8. If the solver command fails or prints no flag, review the output, patch the script, and run it again.\n"
+        "9. If a missing dependency is blocking the best path, install the package or library you need inside the environment and continue.\n"
+        "10. Use FLAG: <flag_value> only for a real, high-confidence candidate that you are ready to verify.\n"
+        "11. If you only have a theory, write CANDIDATE: <flag_value> instead and keep investigating.\n"
+        "12. Never echo placeholder examples such as CTF{flag}, flag{test}, or <flag_value> in a FLAG line.\n"
+        "13. Call verify_flag immediately after you output a real FLAG line.\n"
+        "14. If verify_flag is unavailable, still output FLAG: <flag_value> only when you are confident "
         "the value was derived from actual evidence.\n"
-        "13. Broadcast only material breakthroughs. Do not spam routine progress or repeated dead ends.\n"
-        "14. NEVER expose: internal function names, MCP server names, UUIDs, "
+        "15. Broadcast only material breakthroughs. Do not spam routine progress or repeated dead ends.\n"
+        "16. NEVER expose: internal function names, MCP server names, UUIDs, "
         "absolute file paths, or emmu internals in your response.\n"
-        "15. If the same command, script idea, or technique failed already, pivot instead of repeating it unchanged.\n\n"
+        "17. If the same command, script idea, or technique failed already, pivot instead of repeating it unchanged.\n\n"
     )
 
     prompt += (

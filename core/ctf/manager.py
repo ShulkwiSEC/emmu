@@ -2,6 +2,8 @@ import asyncio
 import hashlib
 import logging
 import os
+import shlex
+import sys
 import uuid
 import time
 import subprocess
@@ -74,6 +76,7 @@ class CTFManager:
     LEADERBOARD_CACHE_TTL_S = 15
     MAX_VERIFY_CYCLES_PER_SOLVE = 2
     MAX_AUTOVERIFY_COOLDOWN_WAIT_S = 45
+    HOST_AUTOEXEC_TIMEOUT_S = 75
 
     def _get_client(self, event: CTFEvent):
         if event.platform == "ctfd":
@@ -1616,6 +1619,217 @@ class CTFManager:
         )
 
     @staticmethod
+    def _build_scope_manifest_text(chall, event, local_dir: str) -> str:
+        challenge_meta = dict(getattr(chall, "challenge_meta", None) or {})
+        hints = challenge_meta.get("hints", []) or []
+        visible_hints: List[str] = []
+        for hint in hints:
+            if isinstance(hint, dict):
+                content = str(hint.get("content") or "").strip()
+                if content:
+                    visible_hints.append(content)
+            else:
+                content = str(hint).strip()
+                if content:
+                    visible_hints.append(content)
+
+        connection_info = str(challenge_meta.get("connection_info") or "").strip() or "none"
+        files = getattr(chall, "files", None) or []
+        attachment_names = [f.get("name") or os.path.basename(f.get("local_path") or "") for f in files]
+        attachment_names = [name for name in attachment_names if name]
+        lines = [
+            "EMMU CHALLENGE SCOPE",
+            f"Event: {getattr(event, 'name', 'unknown')}",
+            f"Challenge: {getattr(chall, 'name', 'unknown')}",
+            f"Category: {getattr(chall, 'category', 'unknown') or 'unknown'}",
+            f"Points: {getattr(chall, 'points', 'unknown')}",
+            f"Challenge root: {local_dir}",
+            f"Primary artifact directory: {os.path.join(local_dir, 'distfiles')}",
+            f"Primary scratch directory: {os.path.join(local_dir, 'workspace')}",
+            f"Connection info: {connection_info}",
+            "Platform attachments: " + (", ".join(attachment_names[:8]) if attachment_names else "none"),
+            "",
+            "DESCRIPTION:",
+            str(getattr(chall, "description", "") or "No description provided.").strip(),
+            "",
+            "RULES:",
+            "- Stay inside this challenge directory only.",
+            "- Do not inspect sibling challenge folders under the event root.",
+            "- If distfiles is empty and platform attachments are none, the challenge surface is likely in the description, hints, or remote service.",
+            "- Generated helper scripts belong in the workspace directory for this challenge.",
+        ]
+        if visible_hints:
+            lines.extend(["", "VISIBLE HINTS:"])
+            lines.extend([f"- {hint}" for hint in visible_hints[:8]])
+        return "\n".join(lines).strip() + "\n"
+
+    def _write_challenge_scope_manifest(self, chall, event, local_dir: str) -> None:
+        manifest = self._build_scope_manifest_text(chall, event, local_dir)
+        for path in (
+            os.path.join(local_dir, "EMMU_SCOPE.txt"),
+            os.path.join(local_dir, "workspace", "EMMU_SCOPE.txt"),
+        ):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(manifest)
+
+    @staticmethod
+    def _prepare_host_solver_command(command: str, local_dir: str) -> Optional[Tuple[List[str], Dict[str, str], str]]:
+        raw = (command or "").strip()
+        if not raw:
+            return None
+        if any(meta in raw for meta in ("&&", "||", ";", "|", ">", "<")):
+            return None
+        try:
+            tokens = shlex.split(raw, posix=os.name != "nt")
+        except ValueError:
+            return None
+        if not tokens:
+            return None
+
+        env_overrides: Dict[str, str] = {}
+        while tokens and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", tokens[0]):
+            key, _, value = tokens.pop(0).partition("=")
+            env_overrides[key] = value
+        if not tokens:
+            return None
+
+        interpreter = os.path.basename(tokens[0]).lower()
+        script_index = 0
+        if interpreter in {"python", "python3", "py"}:
+            tokens[0] = sys.executable or tokens[0]
+            script_index = 1
+        elif interpreter in {"bash", "sh"}:
+            script_index = 1
+
+        if script_index >= len(tokens):
+            return None
+
+        script_token = tokens[script_index]
+        if script_token.startswith("-"):
+            return None
+
+        local_root = os.path.abspath(local_dir)
+        candidates = []
+        if os.path.isabs(script_token):
+            candidates.append(script_token)
+        else:
+            candidates.append(os.path.join(local_root, script_token))
+            candidates.append(os.path.join(local_root, "workspace", script_token))
+
+        script_path = None
+        for candidate in candidates:
+            resolved = os.path.abspath(candidate)
+            try:
+                if os.path.commonpath([local_root, resolved]) != local_root:
+                    continue
+            except ValueError:
+                continue
+            if os.path.isfile(resolved):
+                script_path = resolved
+                break
+        if not script_path:
+            return None
+
+        tokens[script_index] = script_path
+        return tokens, env_overrides, script_path
+
+    async def run_ctf_solver_command(
+        self,
+        challenge_id: str,
+        command: str,
+        timeout_s: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        with SessionLocal() as session:
+            chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
+            if not chall or not chall.event:
+                return {"ok": False, "error": "Challenge not found."}
+            local_dir = os.path.join(
+                self.workspace_root,
+                chall.event.name.replace(" ", "_"),
+                chall.name.replace(" ", "_"),
+            )
+            flag_format = chall.event.flag_format
+
+        prepared = self._prepare_host_solver_command(command, local_dir)
+        if not prepared:
+            self._append_challenge_log(
+                challenge_id,
+                f"\n[{time.strftime('%H:%M:%S')}] [SOLVER-RUN] Rejected unsafe or out-of-scope command: {command}\n",
+            )
+            return {"ok": False, "error": "Unsafe or out-of-scope command."}
+
+        argv, env_overrides, script_path = prepared
+        timeout_s = max(1, min(300, int(timeout_s or self.HOST_AUTOEXEC_TIMEOUT_S)))
+        cwd = os.path.dirname(script_path) or local_dir
+        script_name = os.path.basename(script_path)
+        self._append_challenge_log(
+            challenge_id,
+            f"\n[{time.strftime('%H:%M:%S')}] [SOLVER-RUN] Running host-side solver command: {' '.join(argv)}\n",
+        )
+        env = os.environ.copy()
+        env.update(env_overrides)
+
+        try:
+            completed = await asyncio.to_thread(
+                subprocess.run,
+                argv,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                timeout=timeout_s,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            self._append_challenge_log(
+                challenge_id,
+                f"\n[{time.strftime('%H:%M:%S')}] [SOLVER-RUN] Timed out after {timeout_s}s while running {script_name}.\n",
+            )
+            return {"ok": False, "error": f"Timed out after {timeout_s}s.", "script": script_name}
+        except Exception as exc:
+            self._append_challenge_log(
+                challenge_id,
+                f"\n[{time.strftime('%H:%M:%S')}] [SOLVER-RUN] Command failed: {exc}\n",
+            )
+            return {"ok": False, "error": str(exc), "script": script_name}
+
+        raw_output = "\n".join(
+            part for part in ((completed.stdout or "").strip(), (completed.stderr or "").strip()) if part
+        ).strip()
+        public_output = self._sanitize_response_for_logs(raw_output) if raw_output else "[no output]"
+        self._append_challenge_log(
+            challenge_id,
+            (
+                f"\n[{time.strftime('%H:%M:%S')}] [SOLVER-RUN] Output from {script_name}:\n"
+                f"{public_output}\n"
+            ),
+        )
+
+        candidates = self._extract_verification_candidates(raw_output, flag_format)
+        if not candidates:
+            fallback = self._extract_flag_from_response(raw_output, flag_format)
+            candidates = [fallback] if fallback else []
+        if not candidates:
+            raw_candidates = []
+            for candidate in self._find_flag_candidates(raw_output):
+                if flag_format:
+                    try:
+                        if not re.fullmatch(flag_format, candidate):
+                            continue
+                    except re.error:
+                        pass
+                raw_candidates.append(candidate)
+            candidates = raw_candidates[:1] if len(raw_candidates) == 1 else []
+
+        return {
+            "ok": True,
+            "script": script_name,
+            "returncode": completed.returncode,
+            "output": public_output,
+            "candidates": candidates,
+        }
+
+    @staticmethod
     def _swarm_role_hint(agent_id: str) -> str:
         role_map = {
             "agent_1": "Primary role: inspect files, metadata, encodings, and static artifacts first.",
@@ -2163,6 +2377,7 @@ class CTFManager:
             with SessionLocal() as session:
                 chall = session.query(CTFChallenge).filter_by(id=challenge_id).first()
                 await self._download_challenge_files(chall, local_dir)
+                self._write_challenge_scope_manifest(chall, chall.event, local_dir)
                 session.commit()
             
             # 2. Setup Docker Sandbox

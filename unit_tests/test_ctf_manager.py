@@ -4,6 +4,7 @@ import types
 import tempfile
 import unittest
 import time
+import shutil
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch, MagicMock
 
@@ -170,6 +171,7 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIn("EMMU MCP TOOLS", prompt)
         self.assertIn("get_ctf_challenge_snapshot", prompt)
         self.assertIn("verify_flag", prompt)
+        self.assertIn("run_ctf_solver_command", prompt)
         self.assertIn("PLAYBOOK", prompt.upper())
         self.assertIn("MANDATORY RESPONSE CONTRACT", prompt)
         self.assertIn("[FINDINGS]", prompt)
@@ -265,6 +267,28 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertIn("Tags:", prompt)
         self.assertIn("Solves:", prompt)
 
+    def test_build_prompt_for_attachmentless_challenge_locks_scope_and_mentions_remote_surface(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            id="challenge-1",
+            name="No Files",
+            category="misc",
+            description="Connect to the instance and inspect the response.",
+            points=150,
+            files=[],
+            challenge_meta={
+                "connection_info": "nc challenge.local 31337",
+                "hints": [{"content": "Everything you need is in the prompt and service"}],
+            },
+        )
+        event = SimpleNamespace(name="Event", flag_format=r"ZeroDays\{.*\}")
+        with patch.object(manager, "_summarize_similar_solves", return_value=""):
+            prompt = manager._build_prompt(chall, event, "/tmp/workspace")
+        self.assertIn("No downloadable attachments were recorded", prompt)
+        self.assertIn("CHALLENGE SCOPE GUARD", prompt)
+        self.assertIn("Do not inspect sibling challenge folders", prompt)
+        self.assertIn("remote service", prompt.lower())
+
     def test_build_prompt_rewrites_localhost_connection_info(self):
         manager = CTFManager()
         chall = SimpleNamespace(
@@ -306,8 +330,106 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         self.assertEqual(image, "emmu-ctf-sandbox")
         self.assertIn("docker", run_mock.call_args.args[0][0])
 
+    def test_prepare_host_solver_command_rejects_out_of_scope_paths(self):
+        manager = CTFManager()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.assertIsNone(manager._prepare_host_solver_command("python3 ../evil.py", tmpdir))
+
+    def test_prepare_host_solver_command_falls_back_to_workspace_subdir(self):
+        manager = CTFManager()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, "workspace"), exist_ok=True)
+            script_path = os.path.join(tmpdir, "workspace", "solve.py")
+            with open(script_path, "w", encoding="utf-8") as handle:
+                handle.write("print('ok')\n")
+            prepared = manager._prepare_host_solver_command("python3 solve.py REMOTE", tmpdir)
+            self.assertIsNotNone(prepared)
+            argv, _, resolved = prepared
+            self.assertEqual(argv[1], resolved)
+            self.assertEqual(resolved, script_path)
+
+    def test_build_scope_manifest_mentions_no_attachments_rule(self):
+        manager = CTFManager()
+        chall = SimpleNamespace(
+            name="Scope Test",
+            category="misc",
+            points=10,
+            description="desc",
+            files=[],
+            challenge_meta={"connection_info": "http://challenge.local"},
+        )
+        event = SimpleNamespace(name="Event")
+        manifest = manager._build_scope_manifest_text(chall, event, "/tmp/workspace")
+        self.assertIn("If distfiles is empty and platform attachments are none", manifest)
+        self.assertIn("Do not inspect sibling challenge folders", manifest)
+
 
 class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_run_ctf_solver_command_extracts_flag_from_script_output(self):
+        manager = CTFManager()
+        challenge_id = "challenge-runner"
+        manager.cleanup_challenge_state(challenge_id)
+        event = SimpleNamespace(id="event-1", name="Event", flag_format=r"ZeroDays\{.*\}")
+        chall = SimpleNamespace(
+            id=challenge_id,
+            event=event,
+            name="Challenge",
+        )
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+        session.query.return_value.filter_by.return_value.first.return_value = chall
+        with tempfile.TemporaryDirectory() as tmpdir:
+            manager.workspace_root = tmpdir
+            event_dir = os.path.join(tmpdir, "Event", "Challenge")
+            os.makedirs(event_dir, exist_ok=True)
+            script_path = os.path.join(tmpdir, "exploit.py")
+            with open(script_path, "w", encoding="utf-8") as handle:
+                handle.write("print('ZeroDays{auto_exec_success}')\n")
+            shutil.copy(script_path, os.path.join(event_dir, "exploit.py"))
+            with patch("core.ctf.manager.SessionLocal", return_value=session), \
+                 patch.object(manager, "_append_challenge_log", return_value=None):
+                result = await manager.run_ctf_solver_command(
+                    challenge_id,
+                    "python3 exploit.py REMOTE=1",
+                    timeout_s=10,
+                )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["script"], "exploit.py")
+        self.assertEqual(result["candidates"], ["ZeroDays{auto_exec_success}"])
+        manager.cleanup_challenge_state(challenge_id)
+
+    async def test_run_ctf_solver_command_rejects_out_of_scope_command(self):
+        manager = CTFManager()
+        challenge_id = "challenge-runner-reject"
+        manager.cleanup_challenge_state(challenge_id)
+        event = SimpleNamespace(
+            id="event-1",
+            name="Event",
+            flag_format=r"ZeroDays\{.*\}",
+        )
+        chall = SimpleNamespace(
+            id=challenge_id,
+            event=event,
+            name="Challenge",
+        )
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.__exit__.return_value = False
+        session.query.return_value.filter_by.return_value.first.return_value = chall
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(manager, "workspace_root", tmpdir), \
+             patch("core.ctf.manager.SessionLocal", return_value=session), \
+             patch.object(manager, "_append_challenge_log", return_value=None):
+            result = await manager.run_ctf_solver_command(
+                challenge_id,
+                "python3 ../evil.py",
+                timeout_s=10,
+            )
+        self.assertFalse(result["ok"])
+        self.assertIn("Unsafe", result["error"])
+        manager.cleanup_challenge_state(challenge_id)
+
     async def test_send_discord_challenge_message_respects_verbose_toggle(self):
         manager = CTFManager()
         chall = SimpleNamespace(

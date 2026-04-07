@@ -721,6 +721,34 @@ def get_ctf_challenge_snapshot(challenge_id: str) -> str:
         )
 
 @function_tool
+async def run_ctf_solver_command(challenge_id: str, command: str, timeout_s: int = 75) -> str:
+    """
+    Run a solver-built script or command from the current challenge directory on the host side.
+    Use this after you write or patch exploit.py / solve.py and want to test it against the real target.
+    The command must stay inside the current challenge workspace and cannot use shell metacharacters.
+    This does not auto-submit flags; inspect the output and then call verify_flag yourself if a flag appears.
+    """
+    result = await CTF_MANAGER.run_ctf_solver_command(challenge_id, command, timeout_s=timeout_s)
+    if not result.get("ok"):
+        return f"Error: {result.get('error', 'command failed')}"
+
+    script = result.get("script") or "solver"
+    candidates = result.get("candidates") or []
+    output = result.get("output") or "[no output]"
+    summary = (
+        f"Ran {script} with returncode={result.get('returncode')}.\n"
+        f"Output:\n{output}"
+    )
+    if candidates:
+        summary += "\n\nFlag candidate(s) detected:\n" + "\n".join(f"- {candidate}" for candidate in candidates)
+    else:
+        summary += (
+            "\n\nNo verified flag candidate was detected in the output. "
+            "Review the exploit, patch it, and run it again if needed."
+        )
+    return summary
+
+@function_tool
 def delete_ctf_event(event_id: str) -> str:
     """
     Permanently delete a CTF event, all its challenges, and all associated downloaded files.
