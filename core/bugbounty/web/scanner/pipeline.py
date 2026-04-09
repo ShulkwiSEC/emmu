@@ -161,16 +161,13 @@ class ShodanGlobalBatcher:
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
-AI_STEPS = ["cortex_hunting", "ai_vulnerability_probe", "smart_fuzz", "shodan_dorks"]
-
 class ReconPipeline:
     _instance: "ReconPipeline | None" = None
 
     PHASES = [
         ("Passive Recon",               passive_steps.ALL_STEPS),
-        ("Active Discovery",            [s for s in active_steps.ALL_STEPS if s not in AI_STEPS]),
-        ("Endpoint Recon & Analysis",   [s for s in deep_steps.ALL_STEPS if s not in AI_STEPS] + ["lfi_probe"]),
-        ("AI & Autonomous Agents",      AI_STEPS),
+        ("Active Discovery",            active_steps.ALL_STEPS),
+        ("Endpoint Recon & Analysis",   deep_steps.ALL_STEPS),
     ]
 
     def __init__(self):
@@ -203,11 +200,6 @@ class ReconPipeline:
 
         t = threading.Thread(target=_run_loop, daemon=True, name="pipeline-loop")
         t.start()
-
-        from core.core.cortex import CORTEX
-        from core.bugbounty.web.scanner.hunters import initialize_hunters
-        initialize_hunters()
-        asyncio.run_coroutine_threadsafe(CORTEX.start(), self._loop)
 
     # ── Internal ──────────────────────────────────────────────────────────────
 
@@ -337,9 +329,6 @@ class ReconPipeline:
                     lambda t: tm.add_technology(ctx.target_id, t),
                     tm,
                 )
-                # LFI probe is expensive (80 payloads × 2 schemes).
-                # Only run it when the semaphore slot is actually free.
-                await deep_steps.step_lfi_probe(ctx, [f"http://{subdomain}"], tm)
             except Exception as e:
                 logger.error(f"Error in instant enrichment for {subdomain}: {e}")
 
@@ -371,7 +360,7 @@ class ReconPipeline:
             total_steps = sum(
                 1 for _, steps in self.PHASES
                 for s in steps
-                if ctx.is_enabled(s) and s != "cortex_hunting"
+                if ctx.is_enabled(s)
             )
             done_steps: list = [0]
 
@@ -381,14 +370,18 @@ class ReconPipeline:
                 try:
                     tm.mark_step_complete(target_id, step_name)
                     tm.update_target_phase(target_id, phase_name, step_name, progress=pct)
+                    tm.flush_logs()
                 except Exception as db_e:
                     logger.error(f"DB Error in on_step_done: {db_e}")
 
             try:
                 tm.append_log(target_id, f"🚀 Pipeline thread started for {domain}")
+                tm.update_target_phase(target_id, "Starting", "Recon in progress", progress=5)
+                tm.flush_logs()
                 if enabled:
                     tm.append_log(target_id, f"⚙️  Custom steps: {', '.join(enabled)}")
                 tm.append_log(target_id, f"   Total enabled steps: {total_steps}")
+                tm.flush_logs()
             except Exception as e:
                 logger.error(f"DB Error appending initial logs: {e}")
 
@@ -437,7 +430,6 @@ class ReconPipeline:
         tm.append_log(ctx.target_id, "\n═══ PHASE 1 — Passive Recon (all sources parallel) ═══")
         tm.update_target_phase(ctx.target_id, "Passive Recon", "starting")
 
-        from core.core.cortex import CORTEX, Event, EventType
         from urllib.parse import urlparse
 
         def is_in_scope(val: str) -> bool:
@@ -461,11 +453,6 @@ class ReconPipeline:
                     ctx.target_id, "instant_enrich",
                     self._instant_enrich(ctx, value, tm)
                 )
-                if ctx.is_enabled("cortex_hunting"):
-                    await CORTEX.publish(Event(
-                        EventType.NEW_ASSET, ctx.target_id,
-                        {"url": value, "type": "subdomain"}, source=source
-                    ))
                 await state.sub_queue.put(item)
                 with open(ctx.path("subdomains_all.txt"), "a") as f:
                     f.write(value.lower() + "\n")
@@ -476,13 +463,6 @@ class ReconPipeline:
             item = PipelineItem("endpoint", value, source)
             if await state.add(item):
                 tm.add_endpoint(ctx.target_id, value)
-                if ctx.is_enabled("cortex_hunting"):
-                    if ".js" in value.lower():
-                        await CORTEX.publish(Event(EventType.NEW_ASSET, ctx.target_id, {"url": value, "type": "js"}, source=source))
-                    elif "?" in value or "=" in value:
-                        await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "parameterized"}, source=source))
-                    else:
-                        await CORTEX.publish(Event(EventType.NEW_ENDPOINT, ctx.target_id, {"url": value, "type": "path"}, source=source))
                 await state.ep_queue.put(item)
                 with open(ctx.path("endpoints_all.txt"), "a") as f:
                     f.write(value + "\n")
@@ -505,7 +485,6 @@ class ReconPipeline:
                     await asyncio.wait_for(
                         f(ctx, add_sub, add_ep, tm), timeout=STEP_TIMEOUT
                     )
-                    on_step_done(n, "Passive Recon")
                     tm.append_log(ctx.target_id, f"  [✓] {n}")
                 except asyncio.TimeoutError:
                     tm.append_log(ctx.target_id, f"  [⏰] {n} timed out")
@@ -513,6 +492,9 @@ class ReconPipeline:
                     raise
                 except Exception as e:
                     tm.append_log(ctx.target_id, f"  [✗] {n} error: {e}")
+                finally:
+                    on_step_done(n, "Passive Recon")
+                    tm.flush_logs()
 
             tasks.append(self._track_task(ctx.target_id, name, _run_step()))
 
@@ -567,10 +549,7 @@ class ReconPipeline:
             if fast_tasks:
                 await asyncio.gather(*fast_tasks)
 
-            # ── TIER 2: Heavy tools — tracked, NOT fire-and-forget ───────────
-            # FIX: _run_heavy_tools is tracked so it can be cancelled on pause/stop.
-            # Previously the task was created but never awaited in flush(), which
-            # caused batches to pile up and overwhelm the system.
+                    # ── TIER 2: Heavy tools — tracked, NOT fire-and-forget ───────────
             async def _run_heavy_tools(batch_endpoints: List[str]):
                 try:
                     heavy_tasks = []
@@ -581,16 +560,6 @@ class ReconPipeline:
                         heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
                     if heavy_tasks:
                         await asyncio.gather(*heavy_tasks)
-
-                    recon_tasks = []
-                    if batch_endpoints:
-                        await self._check_paused(ctx.target_id)
-                        if ctx.is_enabled("js_discovery") and not tm.is_step_skipped(ctx.target_id, "js_discovery"):
-                            recon_tasks.append(active_steps.batch_js_discovery(ctx, batch_endpoints, tm))
-                        if ctx.is_enabled("param_extract") and not tm.is_step_skipped(ctx.target_id, "param_extract"):
-                            recon_tasks.append(active_steps.batch_param_extract(ctx, batch_endpoints, tm))
-                        if recon_tasks:
-                            await asyncio.gather(*recon_tasks)
                 except asyncio.CancelledError:
                     pass
 
@@ -628,12 +597,6 @@ class ReconPipeline:
                 await flush(batch)
                 batch = []
                 batches_processed += 1
-
-        if ctx.is_enabled("shodan_dorks"):
-            tm.update_target_phase(ctx.target_id, "Active Discovery", "shodan_dorks")
-            tm.append_log(ctx.target_id, "[*] Active Discovery: Queuing domains for Intelligent Shodan Dorking...")
-            await active_steps.shodan_dorks_intelligence(ctx, tm)
-            on_step_done("shodan_dorks", "Active Discovery")
 
         for s in ["httpx_probe", "naabu_ports", "katana_spider", "gospider"]:
             if ctx.is_enabled(s):
@@ -775,28 +738,17 @@ class ReconPipeline:
                     await active_steps.batch_katana_spider(ctx, subdomains, _noop, tm)
                 elif step_name == "gospider":
                     await active_steps.batch_gospider(ctx, subdomains, _noop, tm)
-                elif step_name == "js_discovery":
-                    await active_steps.batch_js_discovery(ctx, subdomains, tm)
-                elif step_name == "param_extract":
-                    await active_steps.batch_param_extract(ctx, subdomains, tm)
                 elif step_name == "shodan_dorks":
                     await active_steps.shodan_dorks_intelligence(ctx, tm)
-                elif step_name == "cortex_hunting":
-                    tm.append_log(target_id, "[!] Cortex Hunting is a persistent listener — cannot run standalone.")
-                    return
-                elif step_name == "lfi_probe":
-                    await deep_steps.step_lfi_probe(ctx, subdomains, tm)
 
             elif step_name in deep_steps.ALL_STEPS:
                 endpoints = tm.get_endpoints(target_id)
                 if step_name == "exposure_audit":
                     await deep_steps.step_exposure_audit(ctx, endpoints, tm)
-                elif step_name == "surgical_fuzz":
-                    await deep_steps.step_surgical_fuzz(ctx, endpoints, tm)
-                elif step_name == "injection_probe":
-                    await deep_steps.step_injection_probe(ctx, endpoints, tm)
-                elif step_name == "js_analysis":
-                    await deep_steps.step_js_analysis(ctx, endpoints, tm)
+                elif step_name == "js_recon":
+                    await deep_steps.step_js_recon(ctx, endpoints, tm)
+                elif step_name == "api_mapper":
+                    await deep_steps.step_api_mapper(ctx, endpoints, tm)
 
             tm.mark_step_complete(target_id, step_name)
             tm.append_log(target_id, f"[✓] Manual step '{step_name}' complete.")

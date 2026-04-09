@@ -26,9 +26,6 @@
   <!-- ═══ STATS STRIP ═══ -->
   {% set total_findings   = targets|map(attribute='findings')|map('length')|sum %}
   {% set total_subs       = targets|map(attribute='subdomains')|map('length')|sum %}
-  {% set total_secrets    = targets|map(attribute='secrets')|map('length')|sum %}
-  {% set total_js_findings= targets|map(attribute='js_findings')|map('length')|sum %}
-  {% set total_shodan     = targets|map(attribute='shodan_intel')|map('length')|sum %}
   {% set total_params     = targets|map(attribute='parameters')|map('length')|sum %}
   {% set total_eps        = targets|map(attribute='endpoints')|map('length')|sum %}
   {% set active_count     = targets|selectattr('status','equalto','Scanning')|list|length %}
@@ -59,10 +56,6 @@
       <div id="stat-total-params" class="wt2-stat__n">{{ total_params }}</div>
       <div class="wt2-stat__l">PARAMS</div>
     </div>
-    <div class="wt2-stat wt2-stat--secrets" onclick="setSort('secrets', this)">
-      <div id="stat-total-secrets" class="wt2-stat__n">{{ total_secrets }}</div>
-      <div class="wt2-stat__l">LEAKS</div>
-    </div>
     {% for plugin in ui_plugins %}
     <div class="wt2-stat" style="--pcolor:var(--{{ plugin.color }})" onclick="setSort('{{ plugin.id }}', this)">
       {% set plugin_total = targets|map(attribute='plugin_data')|select()|map(attribute=plugin.id)|select()|map('length')|sum %}
@@ -70,14 +63,6 @@
       <div class="wt2-stat__l">{{ plugin.name }}</div>
     </div>
     {% endfor %}
-    <div class="wt2-stat wt2-stat--js" onclick="setSort('js-findings', this)">
-      <div id="stat-total-js" class="wt2-stat__n">{{ total_js_findings }}</div>
-      <div class="wt2-stat__l">JS FINDS</div>
-    </div>
-    <div class="wt2-stat wt2-stat--shodan" onclick="setSort('shodan', this)">
-      <div id="stat-total-shodan" class="wt2-stat__n">{{ total_shodan }}</div>
-      <div class="wt2-stat__l">SHODAN</div>
-    </div>
   </div>
 
   <!-- ═══ BUG BOUNTY SUGGESTIONS ═══ -->
@@ -203,10 +188,6 @@
           <div class="wt2-count__l">ENDPTS</div>
         </div>
         <div class="wt2-count">
-          <div class="count-shodan wt2-count__n wt2-c--purple">{{ t.shodan_intel|length }}</div>
-          <div class="wt2-count__l">SHODAN</div>
-        </div>
-        <div class="wt2-count">
           <div class="count-findings wt2-count__n {% if t.findings|length %}wt2-c--red{% endif %}">{{ t.findings|length }}</div>
           <div class="wt2-count__l">FINDS</div>
         </div>
@@ -214,17 +195,9 @@
           <div class="count-params wt2-count__n wt2-c--sky">{{ t.parameters|length }}</div>
           <div class="wt2-count__l">PARAMS</div>
         </div>
-        <div class="wt2-count">
-          <div class="count-secrets wt2-count__n wt2-c--pink">{{ t.secrets|length }}</div>
-          <div class="wt2-count__l">LEAKS</div>
-        </div>
-        <div class="wt2-count">
-          <div class="count-js-findings wt2-count__n wt2-c--amber">{{ t.js_findings|length }}</div>
-          <div class="wt2-count__l">JS</div>
-        </div>
         {% for plugin in ui_plugins %}
         <div class="wt2-count">
-          <div class="count-{{ plugin.id }} wt2-count__n" style="color:var(--{{ plugin.color }})">{{ t.plugin_data.get(plugin.id, [])|length if t.plugin_data else 0 }}</div>
+          <div class="count-{{ plugin.id }} wt2-count__n" style="color:var(--{{ plugin.color }})">{{ (t.plugin_data.get(plugin.id) or [])|length }}</div>
           <div class="wt2-count__l">{{ plugin.name }}</div>
         </div>
         {% endfor %}
@@ -1043,7 +1016,9 @@ const sid=id=>document.getElementById(id);
 async function pollTargets(){
   const cards=document.querySelectorAll('.wt2-card');
   if(!cards.length)return;
-  let totalSubs=0,totalEndp=0,totalFind=0,totalParams=0,totalSecrets=0,totalJs=0,scanningCount=0;
+  let totalSubs=0,totalEndp=0,totalFind=0,totalParams=0,scanningCount=0;
+  const pluginTotals = {};
+
   for(const card of cards){
     try{
       const id=card.dataset.targetId;
@@ -1056,16 +1031,27 @@ async function pollTargets(){
       if(prog){if(t.status==='Scanning'&&!t.paused){prog.style.display='';qs('.prog-fill').style.width=(t.scan_progress||5)+'%';qs('.prog-phase').textContent=[t.current_phase,t.current_step].filter(Boolean).join(' — ');scanningCount++;}else prog.style.display='none';}
       const pauseBtn=qs('.btn-pause');
       if(pauseBtn){pauseBtn.disabled=false;pauseBtn.textContent=t.paused?'RESUME':'PAUSE';pauseBtn.onclick=()=>togglePause(id,t.paused,pauseBtn);}
-      const sc=(t.subdomains||[]).length,ec=(t.endpoints||[]).length,pc=(t.parameters||[]).length,fc=(t.findings||[]).length,secc=(t.secrets||[]).length,jsc=(t.js_findings||[]).length;
+      const sc=(t.subdomains||[]).length,ec=(t.endpoints||[]).length,pc=(t.parameters||[]).length,fc=(t.findings||[]).length;
       const setEl=(sel,val,col)=>{const el=qs(sel);if(!el)return;el.textContent=val;if(col!==undefined)el.style.color=col;};
-      setEl('.count-subdomains',sc);setEl('.count-endpoints',ec);setEl('.count-params',pc);setEl('.count-secrets',secc);setEl('.count-js-findings',jsc);
+      setEl('.count-subdomains',sc);setEl('.count-endpoints',ec);setEl('.count-params',pc);
       setEl('.count-findings',fc,fc>0?'var(--wt2-red)':'');
+      
+      // Update dynamic plugins
+      if (t.plugin_data) {
+        Object.entries(t.plugin_data).forEach(([p_id, p_data]) => {
+          const count = (p_data || []).length;
+          setEl('.count-' + p_id, count);
+          pluginTotals[p_id] = (pluginTotals[p_id] || 0) + count;
+        });
+      }
+
       card.dataset.findings=fc;card.dataset.status=t.status;
-      totalSubs+=sc;totalEndp+=ec;totalParams+=pc;totalFind+=fc;totalSecrets+=secc;totalJs+=jsc;
+      totalSubs+=sc;totalEndp+=ec;totalParams+=pc;totalFind+=fc;
     }catch(_){}
   }
-  const map={'stat-total-scanning':scanningCount,'stat-total-subs':totalSubs,'stat-total-endpoints':totalEndp,'stat-total-params':totalParams,'stat-total-findings':totalFind,'stat-total-secrets':totalSecrets,'stat-total-js':totalJs};
+  const map={'stat-total-scanning':scanningCount,'stat-total-subs':totalSubs,'stat-total-endpoints':totalEndp,'stat-total-params':totalParams,'stat-total-findings':totalFind};
   for(const[id,val]of Object.entries(map)){const el=sid(id);if(el)el.textContent=val;}
+  for(const[p_id,val]of Object.entries(pluginTotals)){const el=sid('stat-total-' + p_id);if(el)el.textContent=val;}
 }
 pollTargets();setInterval(pollTargets,5000);
 

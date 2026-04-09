@@ -168,8 +168,6 @@ class MobilePipeline:
             except Exception as e:
                 logger.error(f"DB Error appending initial mobile logs: {e}")
 
-            from core.core.cortex import CORTEX, Event, EventType
-
             async def add_item(item: MobilePipelineItem):
                 if not await state.add(item): return
                 
@@ -183,14 +181,6 @@ class MobilePipeline:
                     "exploit_hint": item.metadata.get("exploit_hint", "")
                 }
                 tm.add_mobile_finding(target_id, item.data_type, data)
-                
-                # Notify Cortex for Hunter Agents
-                await CORTEX.publish(Event(
-                    EventType.VULN_CANDIDATE if data["status"] == "CONFIRMED" else EventType.NEW_ENDPOINT, 
-                    target_id, 
-                    {"item": data, "type": item.data_type},
-                    source="mobile_static_scan"
-                ))
 
             try:
                 # OPTIMIZATION: Check if source code already exists (Fast Relaunch Support)

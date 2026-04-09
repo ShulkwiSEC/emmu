@@ -607,12 +607,6 @@
       <button onclick="switchTab('infrastructure')"  id="tab-btn-infrastructure"  class="nav-link"><span class="nav-icon">🌐</span> Infrastructure  <span class="nav-badge" id="nb-infra">{{ target.subdomains|length }}</span></button>
       <button onclick="switchTab('endpoints')"       id="tab-btn-endpoints"       class="nav-link"><span class="nav-icon">🔗</span> Endpoints       <span class="nav-badge warn" id="nb-endpoints">{{ target.endpoints|length }}</span></button>
       <button onclick="switchTab('parameters')"      id="tab-btn-parameters"      class="nav-link"><span class="nav-icon">📋</span> Parameters      <span class="nav-badge" id="nb-params">{{ target.parameters|length }}</span></button>
-      <button onclick="switchTab('secrets')"         id="tab-btn-secrets"         class="nav-link"><span class="nav-icon">🔑</span> Secrets         <span class="nav-badge pink" id="nb-secrets">{{ target.secrets|length }}</span></button>
-      <button onclick="switchTab('js_assets')"       id="tab-btn-js_assets"       class="nav-link"><span class="nav-icon">📦</span> JS Assets       <span class="nav-badge" id="nb-js">{{ target.js_assets|length }}</span></button>
-      <button onclick="switchTab('js_scan')"         id="tab-btn-js_scan"         class="nav-link"><span class="nav-icon">🧪</span> JS Analysis</button>
-      <button onclick="switchTab('shodan_intel')"    id="tab-btn-shodan_intel"    class="nav-link"><span class="nav-icon">📡</span> Shodan Intel    <span class="nav-badge" id="nb-shodan">{{ target.shodan_intel|length }}</span></button>
-      <button onclick="switchTab('api_mapping')"     id="tab-btn-api_mapping"     class="nav-link"><span class="nav-icon">🗺️</span> API Mapper</button>
-      <button onclick="switchTab('hunter_insights')" id="tab-btn-hunter_insights" class="nav-link"><span class="nav-icon">🧠</span> Hunter Insights</button>
       {% for plugin in ui_plugins %}
       <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
       {% endfor %}
@@ -676,15 +670,15 @@
         <div class="stat-label">Findings</div>
         <div class="stat-value" id="stat-findings_count" style="color:#ef4444;">{{ target.findings|length }}</div>
       </div>
-      <div class="stat-card" style="--sc:#ec4899;" onclick="switchTab('secrets')">
-        <div class="stat-icon">🔑</div>
-        <div class="stat-label">Leaks</div>
-        <div class="stat-value" id="stat-secrets_count" style="color:#ec4899;">{{ target.secrets|length }}</div>
+      <div class="stat-card" style="--sc:#ec4899;" onclick="switchTab('exposure_audit')">
+        <div class="stat-icon">🔍</div>
+        <div class="stat-label">Audits</div>
+        <div class="stat-value" id="nb-exposure_audit_stat" style="color:#ec4899;">{{ (plugin_data.get('exposure_audit') or [])|length }}</div>
       </div>
-      <div class="stat-card" style="--sc:#a78bfa;" onclick="switchTab('js_assets')">
-        <div class="stat-icon">📦</div>
-        <div class="stat-label">JS Assets</div>
-        <div class="stat-value" id="stat-js_count" style="color:#a78bfa;">{{ target.js_assets|length }}</div>
+      <div class="stat-card" style="--sc:#a78bfa;" onclick="switchTab('js_recon')">
+        <div class="stat-icon">📜</div>
+        <div class="stat-label">JS Recon</div>
+        <div class="stat-value" id="nb-js_recon_stat" style="color:#a78bfa;">{{ (plugin_data.get('js_recon') or [])|length }}</div>
       </div>
     </div>
 
@@ -1001,8 +995,8 @@
   let paneState  = {};
   const PG = 15;
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
-  const DATA_TABS = ['findings','infrastructure','endpoints','parameters','secrets','js_assets','js_scan','shodan_intel','api_mapping','hunter_insights'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   // ── Regex state per pane ──────────────────────────────
   // rxMode[id] = { on: bool }
@@ -1100,7 +1094,7 @@
       document.getElementById('tab-btn-'+t)?.classList.toggle('active', t===name);
     });
     document.querySelectorAll('.stat-card').forEach(c => c.classList.remove('active-stat'));
-    const sm = {findings:'findings',infrastructure:'infrastructure',endpoints:'endpoints',parameters:'parameters',secrets:'secrets',js_assets:'js_assets'};
+    const sm = {findings:'findings',infrastructure:'infrastructure',endpoints:'endpoints',parameters:'parameters',exposure_audit:'exposure_audit',js_recon:'js_recon'};
     if (sm[name]) document.querySelector(`.stat-card[onclick*="${sm[name]}"]`)?.classList.add('active-stat');
     if (DATA_TABS.includes(name)) renderPane(name);
   }
@@ -1126,12 +1120,6 @@
       window.all_subdomains   = t.subdomains   || [];
       window.all_endpoints    = t.endpoints    || [];
       window.all_parameters   = t.parameters   || [];
-      window.all_secrets      = t.secrets      || [];
-      window.all_js_assets    = t.js_assets    || [];
-      window.all_js_findings  = t.js_findings  || [];
-      window.all_api_routes   = t.api_routes   || {};
-      window.all_hunter_logs  = t.hunter_logs  || [];
-      window.all_shodan_intel = t.shodan_intel || [];
       {% for plugin in ui_plugins %}
       window.all_{{ plugin.id }} = (t.plugin_data && t.plugin_data['{{ plugin.id }}']) || [];
       {% endfor %}
@@ -1143,12 +1131,17 @@
       window.subdomain_info  = infoMap;
       window.live_subdomains = (t.subdomains||[]).filter(s=>s.is_live).map(s=>s.domain);
 
-      const counts = {subdomains_count:(t.subdomains||[]).length,findings_count:(t.findings||[]).length,endpoints_count:(t.endpoints||[]).length,secrets_count:(t.secrets||[]).length,parameters_count:(t.parameters||[]).length,js_count:(t.js_assets||[]).length};
+      const counts = {subdomains_count:(t.subdomains||[]).length,findings_count:(t.findings||[]).length,endpoints_count:(t.endpoints||[]).length,parameters_count:(t.parameters||[]).length};
       Object.entries(counts).forEach(([k,v])=>{ const el=document.getElementById('stat-'+k); if(el) el.textContent=v; });
 
-      const nb={findings:(t.findings||[]).length,infra:(t.subdomains||[]).length,endpoints:(t.endpoints||[]).length,params:(t.parameters||[]).length,secrets:(t.secrets||[]).length,js:(t.js_assets||[]).length,shodan:(t.shodan_intel||[]).length};
+      const nb={findings:(t.findings||[]).length,infra:(t.subdomains||[]).length,endpoints:(t.endpoints||[]).length,params:(t.parameters||[]).length};
       {% for plugin in ui_plugins %}
-      nb['{{ plugin.id }}'] = ((t.plugin_data && t.plugin_data['{{ plugin.id }}']) || []).length;
+      {
+        const pluginLen = ((t.plugin_data && t.plugin_data['{{ plugin.id }}']) || []).length;
+        nb['{{ plugin.id }}'] = pluginLen;
+        const statEl = document.getElementById('nb-{{ plugin.id }}_stat');
+        if (statEl) statEl.textContent = pluginLen;
+      }
       {% endfor %}
       Object.entries(nb).forEach(([k,v])=>{ const el=document.getElementById('nb-'+k); if(el) el.textContent=v; });
 
@@ -1184,12 +1177,6 @@
     else if (id==='infrastructure')  items=window.all_subdomains  ||[];
     else if (id==='endpoints')       items=window.all_endpoints   ||[];
     else if (id==='parameters')      items=window.all_parameters  ||[];
-    else if (id==='secrets')         items=window.all_secrets     ||[];
-    else if (id==='js_assets')       items=window.all_js_assets   ||[];
-    else if (id==='js_scan')         items=window.all_js_findings ||[];
-    else if (id==='shodan_intel')    items=window.all_shodan_intel||[];
-    else if (id==='api_mapping')     { Object.entries(window.all_api_routes||{}).forEach(([src,routes])=>routes.forEach(r=>items.push({source:src,route:r,value:r}))); }
-    else if (id==='hunter_insights') items=window.all_hunter_logs ||[];
     {% for plugin in ui_plugins %}
     else if (id==='{{ plugin.id }}') items=window.all_{{ plugin.id }} || [];
     {% endfor %}
@@ -1198,8 +1185,8 @@
     const matcher = buildMatcher(id);
 
     let filtered = items.filter(it => {
-      const txt   = (it.value||it.name||it.route||(typeof it==='string'?it:'')).toLowerCase();
-      const desc  = (it.description||'').toLowerCase();
+      const txt   = (it.value||it.name||it.route||it.url||(typeof it==='string'?it:'')).toLowerCase();
+      const desc  = (it.description||it.detail||'').toLowerCase();
       const src   = (it.source||'').toLowerCase();
 
       if (id === 'infrastructure') {
@@ -1232,7 +1219,7 @@
       if (st.sort==='severity'){ const m={critical:4,high:3,medium:2,low:1,info:0}; return (m[b.severity||'info']||0)-(m[a.severity||'info']||0); }
       if (st.sort==='live'){ const al=a.is_live||(window.live_subdomains||[]).includes(a.domain||a.value); const bl=b.is_live||(window.live_subdomains||[]).includes(b.domain||b.value); return (bl?1:0)-(al?1:0); }
       if (st.sort==='lfi') return (b.is_lfi?1:0)-(a.is_lfi?1:0);
-      const av=(a.value||a.name||a.route||'').toLowerCase(), bv=(b.value||b.name||b.route||'').toLowerCase();
+      const av=(a.value||a.name||a.route||a.url||'').toLowerCase(), bv=(b.value||b.name||b.route||b.url||'').toLowerCase();
       return av<bv?-1:av>bv?1:0;
     });
 
