@@ -624,6 +624,10 @@ class ReconPipeline:
         sentinel_count = 0
         batch: List[str] = []
         batches_processed = 0
+        # Allow limited concurrent batch processing to avoid serializing all work.
+        _MAX_CONCURRENT_BATCHES = 2
+        batch_sem = asyncio.Semaphore(_MAX_CONCURRENT_BATCHES)
+        batch_tasks: List[asyncio.Task] = []
 
         async def flush(b: List[str]):
             nonlocal batches_processed
@@ -679,9 +683,22 @@ class ReconPipeline:
                 batch.append(item.value)
 
             if len(batch) >= BATCH_SIZE or (sentinel_count >= 2 and batch):
-                await flush(batch)
+                # Schedule flush concurrently but bounded by batch_sem
+                async def _run_batch(bcopy: List[str]):
+                    await batch_sem.acquire()
+                    try:
+                        await flush(bcopy)
+                    finally:
+                        batch_sem.release()
+
+                task = asyncio.create_task(_run_batch(list(batch)))
+                batch_tasks.append(task)
                 batch = []
                 batches_processed += 1
+
+        # Wait for any in-flight batch tasks to finish before completing the phase
+        if batch_tasks:
+            await asyncio.gather(*batch_tasks, return_exceptions=True)
 
         for s in deep_steps.ALL_STEPS:
             if ctx.is_enabled(s):
