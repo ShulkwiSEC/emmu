@@ -211,6 +211,7 @@
                 onclick="togglePause('{{ t.id }}', {{ 'true' if t.paused else 'false' }}, this)">
           {{ 'RESUME' if t.paused else 'PAUSE' }}
         </button>
+        <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="stopTarget('{{ t.id }}')">STOP</button>
         {% else %}
         <form method="POST" action="{{ url_for('target_relaunch', target_id=t.id) }}" style="margin:0">
           <button class="wt2-btn wt2-btn--primary wt2-btn--sm">RELAUNCH</button>
@@ -230,6 +231,7 @@
     <div class="wt2-floatbar__actions">
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('pause')">PAUSE</button>
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('resume')">RESUME</button>
+      <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('stop')">STOP</button>
       <button class="wt2-btn wt2-btn--danger wt2-btn--sm" onclick="bulkAction('delete')">DELETE</button>
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="cancelSelection()">✕</button>
     </div>
@@ -1009,6 +1011,10 @@ async function togglePause(targetId,isPaused,btn){
   const r=await fetch(`/api/targets/${targetId}/${isPaused?'resume':'pause'}`,{method:'POST'});
   if(r.ok){btn.textContent=isPaused?'PAUSE':'RESUME';btn.onclick=()=>togglePause(targetId,!isPaused,btn);}
   btn.disabled=false;
+}
+async function stopTarget(targetId){
+  await fetch(`/api/targets/${targetId}/stop`,{method:'POST'});
+  location.reload();
 }
 
 // ── POLLING

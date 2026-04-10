@@ -424,6 +424,12 @@
   .lfi-vuln { background: rgba(239,68,68,0.12); color: var(--danger-color); border: 1px solid rgba(239,68,68,0.18); }
   .lfi-safe { background: rgba(16,185,129,0.08); color: var(--success-color); opacity: 0.5; }
   .title-scroll { max-width: 180px; overflow-x: auto; white-space: nowrap; font-size: 0.68rem; color: var(--text-secondary); scrollbar-width: none; }
+  .cve-list { display: flex; flex-direction: column; gap: 0.28rem; max-height: 148px; overflow-y: auto; min-width: 240px; }
+  .cve-item { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.28rem 0.42rem; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); text-decoration: none; }
+  .cve-item:hover { background: rgba(255,255,255,0.05); }
+  .cve-id { font-family: 'Space Mono', monospace; font-size: 0.62rem; color: #fca5a5; }
+  .cve-summary { font-size: 0.6rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .cve-empty { color: var(--text-secondary); font-size: 0.62rem; }
 
   /* ── Mono list (endpoints / params) ──────────────────── */
   .mono-list-item {
@@ -640,6 +646,7 @@
         <button class="btn btn-primary" onclick="resumeScan()">▶ {{ 'Resume' if target.paused else 'Start Scan' }}</button>
         {% else %}
         <button class="btn btn-outline" onclick="pauseScan()">⏸ Pause</button>
+        <button class="btn btn-outline" onclick="stopScan()">⏹ Stop</button>
         {% endif %}
         <form method="POST" action="{{ url_for('target_relaunch', target_id=target.id) }}" style="margin:0;">
           <button class="btn btn-outline btn-sm">↺ Relaunch</button>
@@ -771,12 +778,13 @@
           <option value="value">A–Z</option>
           <option value="newest">Newest</option>
           <option value="live">Live First</option>
+          <option value="cves">CVE First</option>
           <option value="lfi">LFI First</option>
         </select>
       </div>
       <div class="glass-card" style="margin-top:0.65rem;">
         <table class="infra-table">
-          <thead><tr><th>Domain</th><th>Title</th><th>Live</th><th>LFI</th><th>IPs</th><th>Technologies</th></tr></thead>
+          <thead><tr><th>Domain</th><th>Title</th><th>Live</th><th>LFI</th><th>IPs</th><th>Technologies</th><th>CVEs</th></tr></thead>
           <tbody id="list-infrastructure"></tbody>
         </table>
       </div>
@@ -1120,8 +1128,16 @@
       window.all_subdomains   = t.subdomains   || [];
       window.all_endpoints    = t.endpoints    || [];
       window.all_parameters   = t.parameters   || [];
+      window.all_api_routes   = t.api_routes   || {};
+      window.all_api_mapper   = Object.values(window.all_api_routes || {});
+      window.all_infra_cves   = (t.plugin_data && t.plugin_data['infra_cves']) || [];
+      window.infra_cve_map    = Object.fromEntries((window.all_infra_cves || []).map(it => [String(it.domain || '').toLowerCase(), it]));
       {% for plugin in ui_plugins %}
+      {% if plugin.id == 'api_mapper' %}
+      window.all_{{ plugin.id }} = window.all_api_mapper || [];
+      {% else %}
       window.all_{{ plugin.id }} = (t.plugin_data && t.plugin_data['{{ plugin.id }}']) || [];
+      {% endif %}
       {% endfor %}
 
       const infoMap = {};
@@ -1137,7 +1153,11 @@
       const nb={findings:(t.findings||[]).length,infra:(t.subdomains||[]).length,endpoints:(t.endpoints||[]).length,params:(t.parameters||[]).length};
       {% for plugin in ui_plugins %}
       {
+        {% if plugin.id == 'api_mapper' %}
+        const pluginLen = Object.values(window.all_api_routes || {}).reduce((acc,node)=>acc + Object.keys((node && node.endpoints) || {}).length, 0);
+        {% else %}
         const pluginLen = ((t.plugin_data && t.plugin_data['{{ plugin.id }}']) || []).length;
+        {% endif %}
         nb['{{ plugin.id }}'] = pluginLen;
         const statEl = document.getElementById('nb-{{ plugin.id }}_stat');
         if (statEl) statEl.textContent = pluginLen;
@@ -1185,6 +1205,27 @@
     const matcher = buildMatcher(id);
 
     let filtered = items.filter(it => {
+      if (id === 'api_mapper') {
+        const endpoints = Object.values((it && it.endpoints) || {});
+        const combined = [
+          it.node || '',
+          it.host || '',
+          ...endpoints.flatMap(ep => [
+            ep.path || '',
+            ep.url || '',
+            (ep.methods || []).join(' '),
+            (ep.parameters || []).join(' '),
+            (ep.body_fields || []).join(' '),
+            (ep.auth_headers || []).join(' '),
+            (ep.auth_parameters || []).join(' '),
+            ep.auth_mode || '',
+            ep.source_url || '',
+            ep.source_snippet || '',
+          ]),
+        ].filter(Boolean).join(' ');
+        return matcher.match(combined.toLowerCase());
+      }
+
       const txt   = (it.value||it.name||it.route||it.url||(typeof it==='string'?it:'')).toLowerCase();
       const desc  = (it.description||it.detail||'').toLowerCase();
       const src   = (it.source||'').toLowerCase();
@@ -1193,6 +1234,8 @@
         const sub  = (it.domain||it.value||'').toLowerCase();
         const info = (window.subdomain_info||{})[sub]||{techs:[],ips:[]};
         const techs = info.techs.map(t=>t.toLowerCase());
+        const cveInfo = (window.infra_cve_map||{})[sub]||{cves:[]};
+        const cves = (cveInfo.cves||[]).flatMap(c => [String(c.id||'').toLowerCase(), String(c.summary||'').toLowerCase(), String(c.severity||'').toLowerCase()]);
         const rawQ  = document.querySelector(`.search-input[data-pane="${id}"]`)?.value || '';
 
         // When NOT in regex mode and NOT a /regex/ pattern, keep the -word exclusion logic
@@ -1201,11 +1244,11 @@
           if (!q.trim()) return true;
           return q.split(' ').filter(s=>s).every(term => {
             if (term.startsWith('-')) return !techs.some(t=>t.includes(term.slice(1)));
-            return techs.some(t=>t.includes(term)) || txt.includes(term) || desc.includes(term);
+            return techs.some(t=>t.includes(term)) || cves.some(c=>c.includes(term)) || txt.includes(term) || desc.includes(term);
           });
         }
         // Regex mode: test against full searchable string
-        const combined = [sub, ...techs, ...info.ips].join(' ');
+        const combined = [sub, ...techs, ...info.ips, ...cves].join(' ');
         return matcher.match(combined) || matcher.match(txt) || matcher.match(desc);
       }
 
@@ -1215,6 +1258,16 @@
     });
 
     filtered.sort((a,b)=>{
+      if (id==='api_mapper') {
+        if (st.sort==='newest') return (b.updated_at||0)-(a.updated_at||0);
+        const av=(a.node||'').toLowerCase(), bv=(b.node||'').toLowerCase();
+        return av<bv?-1:av>bv?1:0;
+      }
+      if (id==='infrastructure' && st.sort==='cves') {
+        const ac=((window.infra_cve_map||{})[(a.domain||a.value||'').toLowerCase()]?.cves||[]).length;
+        const bc=((window.infra_cve_map||{})[(b.domain||b.value||'').toLowerCase()]?.cves||[]).length;
+        return bc-ac;
+      }
       if (st.sort==='newest') return (b.timestamp||0)-(a.timestamp||0);
       if (st.sort==='severity'){ const m={critical:4,high:3,medium:2,low:1,info:0}; return (m[b.severity||'info']||0)-(m[a.severity||'info']||0); }
       if (st.sort==='live'){ const al=a.is_live||(window.live_subdomains||[]).includes(a.domain||a.value); const bl=b.is_live||(window.live_subdomains||[]).includes(b.domain||b.value); return (bl?1:0)-(al?1:0); }
@@ -1227,14 +1280,54 @@
     if (st.page>maxPage) st.page=maxPage;
     const page=filtered.slice((st.page-1)*PG, st.page*PG);
 
-    if (id==='infrastructure') {
+    if (false && id==='infrastructure') {
+      const sub=it.domain||it.value||'?';
+      const info=(window.subdomain_info||{})[sub]||{techs:[],ips:[]};
+      const _deadCveInfo=(window.infra_cve_map||{})[sub.toLowerCase()]||{cves:[]};
+      const cveInfo=(window.infra_cve_map||{})[sub.toLowerCase()]||{cves:[]};
+      const live=it.is_live||(window.live_subdomains||[]).includes(sub);
+      const ips=(info.ips||[]).map(i=>`<span class="ip-tag">${i}</span>`).join('');
+      const techs=(info.techs||[]).map(t=>`<span class="tech-tag">${t}</span>`).join('');
+      const _deadCves=(cveInfo.cves||[]).length ? `<div class="cve-list">${(cveInfo.cves||[]).map(cve=>`<a class="cve-item" href="${cve.nvd_url||'#'}" target="_blank" rel="noopener" title="${cve.summary||''}"><span class="cve-id">${cve.id||'CVE'}</span><span class="cve-summary">${cve.summary||cve.severity||'NVD match'}</span><span class="sev-badge ${String(cve.severity||'info').toLowerCase()==='critical'||String(cve.severity||'info').toLowerCase()==='high'?'sev-critical-b sev-high-b':String(cve.severity||'info').toLowerCase()==='medium'?'sev-medium-b':'sev-info-b'}">${cve.severity||'INFO'}</span></a>`).join('')}</div>` : '<span class="cve-empty">No current NVD matches</span>';
+      const cves=(cveInfo.cves||[]).length ? `<div class="cve-list">${(cveInfo.cves||[]).map(cve=>`<a class="cve-item" href="${cve.nvd_url||'#'}" target="_blank" rel="noopener" title="${cve.summary||''}"><span class="cve-id">${cve.id||'CVE'}</span><span class="cve-summary">${cve.summary||cve.severity||'NVD match'}</span><span class="sev-badge ${String(cve.severity||'info').toLowerCase()==='critical'||String(cve.severity||'info').toLowerCase()==='high'?'sev-critical-b sev-high-b':String(cve.severity||'info').toLowerCase()==='medium'?'sev-medium-b':'sev-info-b'}">${cve.severity||'INFO'}</span></a>`).join('')}</div>` : '<span class="cve-empty">No current NVD matches</span>';
+      return `<tr>
+        <td><div class="domain-cell"><span class="live-dot ${live?'':'dead-dot'}"></span>${sub}</div></td>
+        <td><div class="title-scroll">${it.title||'â€”'}</div></td>
+        <td style="color:${live?'var(--success-color)':'var(--danger-color)'};font-weight:800;font-size:0.7rem;">${live?'ON':'OFF'}</td>
+        <td><span class="lfi-badge ${it.is_lfi?'lfi-vuln':'lfi-safe'}">${it.is_lfi?'VULN':'SAFE'}</span></td>
+        <td>${ips||'<span style="color:var(--text-secondary);font-size:0.62rem;">â€”</span>'}</td>
+        <td>${techs||'<span style="color:var(--text-secondary);font-size:0.62rem;">â€”</span>'}</td><td>${cves}</td>
+        <td>${cves}</td>
+        <td>${cves}</td>
+        <td>${cves}</td>
+        <td>${cves}</td>
+      </tr>`;
+    }
+    if (id==='infrastructure__legacy__dead_code') {
       const tb=document.getElementById('list-infrastructure');
       if (!tb) return;
-      tb.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):`<tr><td colspan="6">${emptyHtml(id, matcher.error ? 'Invalid regex' : paneState[id].filter)}</td></tr>`;
+      tb.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):`<tr><td colspan="7">${emptyHtml(id, matcher.error ? 'Invalid regex' : paneState[id].filter)}</td></tr>`;
     } else {
       const el=document.getElementById('list-'+id);
       if (!el) return;
       el.innerHTML=page.length?page.map(it=>renderItem(id,it)).join(''):emptyHtml(id, matcher.error ? 'Invalid regex' : paneState[id].filter);
+    }
+
+    if (id==='infrastructure') {
+      const body=document.getElementById('list-infrastructure');
+      if (body) {
+        Array.from(body.querySelectorAll('tr')).forEach((row, idx) => {
+          if (row.children.length >= 7) return;
+          const item = page[idx] || {};
+          const sub = String(item.domain || item.value || '').toLowerCase();
+          const cveInfo = (window.infra_cve_map||{})[sub] || { cves: [] };
+          const cell = document.createElement('td');
+          cell.innerHTML = (cveInfo.cves||[]).length
+            ? `<div class="cve-list">${(cveInfo.cves||[]).map(cve=>`<a class="cve-item" href="${cve.nvd_url||'#'}" target="_blank" rel="noopener" title="${cve.summary||''}"><span class="cve-id">${cve.id||'CVE'}</span><span class="cve-summary">${cve.summary||cve.severity||'NVD match'}</span><span class="sev-badge ${String(cve.severity||'info').toLowerCase()==='critical'||String(cve.severity||'info').toLowerCase()==='high'?'sev-critical-b sev-high-b':String(cve.severity||'info').toLowerCase()==='medium'?'sev-medium-b':'sev-info-b'}">${cve.severity||'INFO'}</span></a>`).join('')}</div>`
+            : '<span class="cve-empty">No current NVD matches</span>';
+          row.appendChild(cell);
+        });
+      }
     }
 
     const pager=document.getElementById('pager-'+id);
@@ -1271,9 +1364,11 @@
     if (id==='infrastructure') {
       const sub=it.domain||it.value||'?';
       const info=(window.subdomain_info||{})[sub]||{techs:[],ips:[]};
+      const cveInfo=(window.infra_cve_map||{})[sub.toLowerCase()]||{cves:[]};
       const live=it.is_live||(window.live_subdomains||[]).includes(sub);
       const ips=(info.ips||[]).map(i=>`<span class="ip-tag">${i}</span>`).join('');
       const techs=(info.techs||[]).map(t=>`<span class="tech-tag">${t}</span>`).join('');
+      const cves=(cveInfo.cves||[]).length ? `<div class="cve-list">${(cveInfo.cves||[]).map(cve=>`<a class="cve-item" href="${cve.nvd_url||'#'}" target="_blank" rel="noopener" title="${cve.summary||''}"><span class="cve-id">${cve.id||'CVE'}</span><span class="cve-summary">${cve.summary||cve.severity||'NVD match'}</span><span class="sev-badge ${String(cve.severity||'info').toLowerCase()==='critical'||String(cve.severity||'info').toLowerCase()==='high'?'sev-critical-b sev-high-b':String(cve.severity||'info').toLowerCase()==='medium'?'sev-medium-b':'sev-info-b'}">${cve.severity||'INFO'}</span></a>`).join('')}</div>` : '<span class="cve-empty">No current NVD matches</span>';
       return `<tr>
         <td><div class="domain-cell"><span class="live-dot ${live?'':'dead-dot'}"></span>${sub}</div></td>
         <td><div class="title-scroll">${it.title||'—'}</div></td>
@@ -1314,13 +1409,34 @@
         <div style="font-size:0.68rem;color:var(--text-secondary);line-height:1.5;font-family:'Space Mono',monospace;">${it.description||it.value||''}</div>
       </div>`;
     }
-    if (id==='api_mapping') {
-      const m=it.route?.split(' ')[0]||'GET';
-      const path=it.route?.includes(' ')?it.route.split(' ').slice(1).join(' '):it.route;
-      return `<div class="api-route-card">
-        <span class="method-badge m-${m.toLowerCase()}">${m}</span>
-        <span class="api-route-path">${path}</span>
-        <span class="api-src-tag">↳ ${it.source}</span>
+    if (id==='api_mapper' || id==='api_mapping') {
+      const endpoints = Object.values((it && it.endpoints) || {});
+      const rows = endpoints.map(ep => {
+        const methods = (ep.methods || ['GET']).map(m => `<span class="method-badge m-${String(m).toLowerCase()}">${m}</span>`).join('');
+        const params = (ep.parameters || []).length ? ep.parameters.join(', ') : 'none';
+        const body = (ep.body_fields || []).length ? ep.body_fields.join(', ') : (ep.body_preview || 'none');
+        const authHeaders = (ep.auth_headers || []).length ? ep.auth_headers.join(', ') : '';
+        const authParams = (ep.auth_parameters || []).length ? ep.auth_parameters.join(', ') : '';
+        const auth = authHeaders || authParams ? [authHeaders, authParams].filter(Boolean).join(' | ') : 'none';
+        const sourceLink = ep.source_fragment_url ? `<a href="${ep.source_fragment_url}" target="_blank" rel="noopener">view source</a>` : 'source unavailable';
+        return `<div class="finding-card" style="margin-top:0.7rem;">
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;margin-bottom:0.45rem;">${methods}</div>
+          <div style="font-family:'Space Mono',monospace;font-size:0.74rem;color:#34d399;word-break:break-all;">${ep.path || ep.url || 'unknown endpoint'}</div>
+          <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:0.35rem;"><strong>URL:</strong> <a href="${ep.url || '#'}" target="_blank" rel="noopener">${ep.url || ep.path || ''}</a></div>
+          <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:0.2rem;"><strong>Params:</strong> ${params}</div>
+          <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:0.2rem;"><strong>Body:</strong> ${body}</div>
+          <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:0.2rem;"><strong>Auth:</strong> ${auth}</div>
+          <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:0.2rem;"><strong>Source:</strong> ${sourceLink}</div>
+          ${ep.source_snippet ? `<div style="margin-top:0.35rem;background:rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:0.5rem;font-family:'Space Mono',monospace;font-size:0.62rem;color:#cbd5e1;word-break:break-word;">${ep.source_snippet}</div>` : ''}
+        </div>`;
+      }).join('');
+      return `<div class="finding-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.35rem;">
+          <div style="font-family:'Space Mono',monospace;font-size:0.82rem;font-weight:800;color:white;">NODE</div>
+          <span class="sev-badge sev-info-b">${endpoints.length} ENDPOINTS</span>
+        </div>
+        <div style="font-family:'Space Mono',monospace;font-size:0.75rem;color:#60a5fa;word-break:break-all;">${it.node || it.host || 'unknown node'}</div>
+        ${rows || `<div style="margin-top:0.5rem;color:var(--text-secondary);font-size:0.7rem;">No endpoints mapped for this node.</div>`}
       </div>`;
     }
     if (id==='hunter_insights') {
@@ -1370,13 +1486,16 @@
   async function renderApiMermaid() {
     const viz=document.getElementById('api-mermaid-viz');
     const map=window.all_api_routes||{};
-    const sources=Object.keys(map);
-    if (!sources.length){ viz.innerHTML='<div style="padding:2rem;opacity:0.4;font-family:\'Space Mono\',monospace;font-size:0.72rem;">No API routes mapped yet.</div>'; return; }
+    const nodes=Object.values(map);
+    if (!nodes.length){ viz.innerHTML='<div style="padding:2rem;opacity:0.4;font-family:\'Space Mono\',monospace;font-size:0.72rem;">No API routes mapped yet.</div>'; return; }
     const safe=s=>(s||'').toString().replace(/[^a-zA-Z0-9\s\/\-_.]/g,'').replace(/\s+/g,' ').trim();
     let def='graph LR\n    Start((API ROOT)):::root\n'; let n=0;
-    for (let si=0;si<sources.length&&n<50;si++){
-      const sId=`S${si}`; def+=`    Start-->${sId}["${safe(sources[si].split('/').pop()||sources[si])}"]:::src\n`;
-      for (let ri=0;ri<(map[sources[si]]||[]).length&&n<50;ri++,n++) def+=`    ${sId}-->${sId}R${ri}["${safe(map[sources[si]][ri])}"]:::rt\n`;
+    for (let si=0;si<nodes.length&&n<50;si++){
+      const sId=`S${si}`;
+      const sourceName = nodes[si].node || nodes[si].host || 'node';
+      def+=`    Start-->${sId}["${safe(sourceName)}"]:::src\n`;
+      const endpoints = Object.values((nodes[si] && nodes[si].endpoints) || {});
+      for (let ri=0;ri<endpoints.length&&n<50;ri++,n++) def+=`    ${sId}-->${sId}R${ri}["${safe(endpoints[ri].path || endpoints[ri].url || 'endpoint')}"]:::rt\n`;
     }
     def+='\n    classDef root fill:#3b82f6,stroke:#fff,stroke-width:2px,color:#fff\n    classDef src fill:#1f2937,stroke:#3b82f6,color:#60a5fa\n    classDef rt fill:#000,stroke:#10b981,color:#10b981\n';
     try { viz.removeAttribute('data-processed'); viz.innerHTML=def; await mermaid.run({nodes:[viz]}); }
@@ -1385,6 +1504,7 @@
 
   // ── Actions ───────────────────────────────────────────
   async function pauseScan()    { await fetch(`/api/targets/${TARGET_ID}/pause`, {method:'POST'}); poll(); }
+  async function stopScan()     { await fetch(`/api/targets/${TARGET_ID}/stop`,  {method:'POST'}); poll(); }
   async function resumeScan()   { await fetch(`/api/targets/${TARGET_ID}/resume`,{method:'POST'}); poll(); }
   async function runStep(step)  { await fetch(`/api/targets/${TARGET_ID}/run-step/${step}`,{method:'POST'}); poll(); }
   async function skipStep(step) { await fetch(`/api/targets/${TARGET_ID}/skip-step/${step}`,{method:'POST'}); poll(); }

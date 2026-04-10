@@ -20,14 +20,13 @@ import sys
 import aiohttp
 import asyncio
 import os
-import shlex
 import time
 import re
 import yaml
 
 from core.core.config import Config
 from core.bugbounty.web.scanner.context import ScanContext, ToolOutputSanitizer
-from core.bugbounty.web.scanner.util import run_subprocess
+from core.bugbounty.web.scanner.util import build_cross_platform_command, run_subprocess
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +34,20 @@ logger = logging.getLogger(__name__)
 _REQ_TIMEOUT    = aiohttp.ClientTimeout(total=30)
 # Safe headers applied to every session to avoid brotli decode crashes.
 _SAFE_HEADERS   = {"Accept-Encoding": "gzip, deflate"}
+
+# Connector and retry defaults
+_CONNECTOR_LIMIT = 40
+_CONNECTOR_LIMIT_PER_HOST = 6
+_MAX_HTTP_RETRIES = 2
+_RETRY_BACKOFF_BASE = 0.5
+
+
+def _make_session(headers: Dict[str, str] = None, timeout: aiohttp.ClientTimeout = None, ssl_verify: bool = False):
+    hdrs = dict(_SAFE_HEADERS)
+    if headers:
+        hdrs.update(headers)
+    connector = aiohttp.TCPConnector(limit=_CONNECTOR_LIMIT, limit_per_host=_CONNECTOR_LIMIT_PER_HOST, ssl=not ssl_verify)
+    return aiohttp.ClientSession(headers=hdrs, timeout=timeout or _REQ_TIMEOUT, connector=connector)
 
 AddFn = Callable[[str, str], Awaitable[None]]
 
@@ -53,17 +66,22 @@ async def _get_json(
     FIX: no longer creates its own ClientSession — callers must provide one.
     This eliminates hundreds of leaked / unclosed sessions per scan.
     """
-    try:
-        async with session.get(url, timeout=_REQ_TIMEOUT, **kwargs) as r:
-            if r.status >= 400 and tm and target_id:
-                tm.append_log(target_id, f"[!] GET {url} returned status {r.status}")
-            return await r.json(content_type=None)
-    except Exception as e:
-        msg = f"GET {url} failed: {e}"
-        logger.debug(msg)
-        if tm and target_id:
-            tm.append_log(target_id, f"[!] {msg}")
-        return {}
+    attempt = 0
+    while attempt <= _MAX_HTTP_RETRIES:
+        try:
+            async with session.get(url, **kwargs) as r:
+                if r.status >= 400 and tm and target_id:
+                    tm.append_log(target_id, f"[!] GET {url} returned status {r.status}")
+                return await r.json(content_type=None)
+        except Exception as e:
+            attempt += 1
+            msg = f"GET {url} failed (attempt {attempt}): {e}"
+            logger.debug(msg)
+            if tm and target_id:
+                tm.append_log(target_id, f"[!] {msg}")
+            if attempt > _MAX_HTTP_RETRIES:
+                return {}
+            await asyncio.sleep(_RETRY_BACKOFF_BASE * (2 ** (attempt - 1)))
 
 
 async def _get_text(
@@ -77,28 +95,28 @@ async def _get_text(
     GET text with the provided session.
     FIX: same as _get_json — no per-call session creation.
     """
-    try:
-        async with session.get(url, timeout=_REQ_TIMEOUT, **kwargs) as r:
-            if r.status >= 400 and tm and target_id:
-                tm.append_log(target_id, f"[!] GET {url} returned status {r.status}")
-            return await r.text()
-    except Exception as e:
-        msg = f"GET {url} failed: {e}"
-        logger.debug(msg)
-        if tm and target_id:
-            tm.append_log(target_id, f"[!] {msg}")
-        return ""
+    attempt = 0
+    while attempt <= _MAX_HTTP_RETRIES:
+        try:
+            async with session.get(url, **kwargs) as r:
+                if r.status >= 400 and tm and target_id:
+                    tm.append_log(target_id, f"[!] GET {url} returned status {r.status}")
+                return await r.text()
+        except Exception as e:
+            attempt += 1
+            msg = f"GET {url} failed (attempt {attempt}): {e}"
+            logger.debug(msg)
+            if tm and target_id:
+                tm.append_log(target_id, f"[!] {msg}")
+            if attempt > _MAX_HTTP_RETRIES:
+                return ""
+            await asyncio.sleep(_RETRY_BACKOFF_BASE * (2 ** (attempt - 1)))
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
 def _build_cmd(parts: List[str], ctx: ScanContext) -> List[str]:
-    if sys.platform != "win32":
-        return parts
-    _GO_PATHS = Config.GO_BIN_PATH
-    prefix    = f"export PATH=$PATH:{_GO_PATHS}; "
-    cmd_str   = prefix + " ".join(shlex.quote(str(p)) for p in parts)
-    return [cmd_str]
+    return build_cross_platform_command(parts, Config.GO_BIN_PATH)
 
 
 async def _run(cmd: List[str], ctx: ScanContext, tm, timeout: int = 300) -> str:
@@ -141,12 +159,11 @@ async def step_securitytrails(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, t
     if not key:
         return
     # FIX: one session for the entire step, not one per request
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session(headers={"APIKEY": key}) as s:
         data = await _get_json(
             s,
             f"https://api.securitytrails.com/v1/domain/{ctx.domain}/subdomains",
             tm=tm, target_id=ctx.target_id,
-            headers={"APIKEY": key},
             params={"children_only": "false", "include_inactive": "true"},
         )
         for sub in data.get("subdomains", []):
@@ -157,7 +174,7 @@ async def step_hackertarget(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm)
     params = {"q": ctx.domain}
     if Config.HACKERTARGET_API_KEY:
         params["apikey"] = Config.HACKERTARGET_API_KEY
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session() as s:
         text = await _get_text(
             s, "https://api.hackertarget.com/hostsearch/",
             params=params, tm=tm, target_id=ctx.target_id,
@@ -170,7 +187,7 @@ async def step_hackertarget(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm)
 
 
 async def step_webarchive(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -> None:
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session() as s:
         text = await _get_text(
             s,
             f"http://web.archive.org/cdx/search/cdx"
@@ -184,7 +201,7 @@ async def step_webarchive(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -
 
 
 async def step_bufferover(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -> None:
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session() as s:
         data = await _get_json(
             s, f"https://dns.bufferover.run/dns?q=.{ctx.domain}",
             tm=tm, target_id=ctx.target_id,
@@ -202,10 +219,9 @@ async def step_urlscan(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -> N
     key = Config.URLSCAN_API_KEY
     if not key:
         return
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session(headers={"API-Key": key}) as s:
         data = await _get_json(
             s, "https://urlscan.io/api/v1/search/",
-            headers={"API-Key": key},
             params={"q": f"domain:{ctx.domain}", "size": 1000},
             tm=tm, target_id=ctx.target_id,
         )
@@ -219,11 +235,10 @@ async def step_alienvault(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -
     key = Config.ALIENVAULT_API_KEY
     if not key:
         return
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session(headers={"X-OTX-API-KEY": key}) as s:
         data = await _get_json(
             s,
             f"https://otx.alienvault.com/api/v1/indicators/domain/{ctx.domain}/url_list",
-            headers={"X-OTX-API-KEY": key},
             params={"limit": 500, "page": 1},
             tm=tm, target_id=ctx.target_id,
         )
@@ -237,11 +252,10 @@ async def step_virustotal(ctx: ScanContext, add_sub: AddFn, add_ep: AddFn, tm) -
     key = Config.VIRUSTOTAL_API_KEY
     if not key:
         return
-    async with aiohttp.ClientSession(headers=_SAFE_HEADERS) as s:
+    async with _make_session(headers={"x-apikey": key}) as s:
         data = await _get_json(
             s,
             f"https://www.virustotal.com/api/v3/domains/{ctx.domain}/subdomains",
-            headers={"x-apikey": key},
             params={"limit": 40},
             tm=tm, target_id=ctx.target_id,
         )
@@ -314,7 +328,7 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
         
         async with query_sem:
             try:
-                async with aiohttp.ClientSession() as session:
+                async with _make_session() as session:
                     params = {"key": key, "query": query}
                     async with session.get("https://api.shodan.io/shodan/host/search", params=params, timeout=30) as resp:
                         if resp.status == 200:
@@ -352,7 +366,8 @@ async def shodan_dorks_intelligence_batched(domains: List[str], domain_map: Dict
                                             tm.add_finding(target_id, dork_item.get("severity", "medium").lower(), 
                                                          f"Shodan Intelligence: {dork_item.get('description')}", 
                                                          f"Target: {host_display}:{port}\nCategory: {category}\nDork: {dork}\nAction: {intel_item['action']}")
-            except Exception: pass
+            except Exception as e:
+                logger.debug(f"shodan dork failed: {e}")
 
     tasks = []
     for cat, dorks in database.items():

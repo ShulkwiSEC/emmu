@@ -168,6 +168,7 @@ class Config:
 
     # SHODAN_API_KEY
     SHODAN_API_KEY = os.getenv("SHODAN_API_KEY")
+    NVD_API_KEY = os.getenv("NVD_API_KEY")
 
     # ── Path resolution (Absolute) ──────────────────────────────────────────
     # project_root/core/core/config.py -> project_root is 3 levels up

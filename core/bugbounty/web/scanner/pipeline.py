@@ -125,7 +125,7 @@ class ShodanGlobalBatcher:
         for root_domain, tid in roots.items():
             self.pipeline._track_task(
                 tid, "shodan_dorks",
-                active_steps.shodan_dorks_intelligence_batched(
+                passive_steps.shodan_dorks_intelligence_batched(
                     [root_domain], {root_domain: tid}, is_root_only=True
                 ),
             )
@@ -135,7 +135,7 @@ class ShodanGlobalBatcher:
             sub_batch = sub_list[i : i + 50]
             batch_map = {d: subs[d] for d in sub_batch}
 
-            coro = active_steps.shodan_dorks_intelligence_batched(
+            coro = passive_steps.shodan_dorks_intelligence_batched(
                 sub_batch, batch_map, is_root_only=False
             )
             task = self.pipeline._loop.create_task(coro)
@@ -182,10 +182,6 @@ class ReconPipeline:
         # Semaphores are created inside the loop thread by _ensure_primitives().
         self._enrich_sem:  asyncio.Semaphore | None = None
         self._process_sem: asyncio.Semaphore | None = None
-        # Per-scan deep-step concurrency gate (created fresh per scan in _run).
-        # Stored here so helpers can reach it without passing it everywhere.
-        self._deep_sem:    asyncio.Semaphore | None = None
-
         self._shodan_batcher = ShodanGlobalBatcher(self)
 
         def _run_loop():
@@ -337,9 +333,7 @@ class ReconPipeline:
     async def _run(self, target_id: str, domain: str) -> None:
         try:
             self._ensure_primitives()
-            # Fresh deep-step semaphore per scan so concurrent scans don't
-            # share the same gate and starve each other.
-            self._deep_sem = asyncio.Semaphore(_DEEP_STEP_CONCURRENCY)
+            deep_sem = asyncio.Semaphore(_DEEP_STEP_CONCURRENCY)
 
             from core.bugbounty.targets import TARGET_MANAGER as tm
 
@@ -389,7 +383,7 @@ class ReconPipeline:
                 await asyncio.gather(
                     self._phase1_passive(ctx, state, tm, on_step_done),
                     self._phase2_active(ctx, state, tm, on_step_done),
-                    self._phase3_deep(ctx, state, tm, on_step_done),
+                    self._phase3_deep(ctx, state, tm, on_step_done, deep_sem),
                     return_exceptions=True,
                 )
             except asyncio.CancelledError:
@@ -552,12 +546,13 @@ class ReconPipeline:
                     # ── TIER 2: Heavy tools — tracked, NOT fire-and-forget ───────────
             async def _run_heavy_tools(batch_endpoints: List[str]):
                 try:
+                    spider_targets = active_steps._resolve_spider_targets(b, batch_endpoints)
                     heavy_tasks = []
                     if ctx.is_enabled("katana_spider") and not tm.is_step_skipped(ctx.target_id, "katana_spider"):
-                        heavy_tasks.append(active_steps.batch_katana_spider(ctx, b, add_ep_batch, tm))
+                        heavy_tasks.append(active_steps.batch_katana_spider(ctx, spider_targets, add_ep_batch, tm))
                     await self._check_paused(ctx.target_id)
                     if ctx.is_enabled("gospider") and not tm.is_step_skipped(ctx.target_id, "gospider"):
-                        heavy_tasks.append(active_steps.batch_gospider(ctx, b, add_ep_batch, tm))
+                        heavy_tasks.append(active_steps.batch_gospider(ctx, spider_targets, add_ep_batch, tm))
                     if heavy_tasks:
                         await asyncio.gather(*heavy_tasks)
                 except asyncio.CancelledError:
@@ -607,7 +602,7 @@ class ReconPipeline:
 
     # ── Phase 3: Endpoint Recon & Analysis ────────────────────────────────────
 
-    async def _phase3_deep(self, ctx, state, tm, on_step_done) -> None:
+    async def _phase3_deep(self, ctx, state, tm, on_step_done, deep_sem: asyncio.Semaphore) -> None:
         """
         FIX: The original implementation fired every deep step as an un-awaited
         fire-and-forget task inside flush(). With 500+ endpoints arriving in
@@ -651,10 +646,10 @@ class ReconPipeline:
             if not to_run:
                 return
 
-            # Gate concurrent execution through _deep_sem.
+            # Gate concurrent execution through a per-scan semaphore.
             async def _run_one(n: str, f):
                 await self._check_paused(ctx.target_id)
-                async with self._deep_sem:
+                async with deep_sem:
                     try:
                         await f(ctx, b, tm)
                     except asyncio.CancelledError:
@@ -749,6 +744,8 @@ class ReconPipeline:
                     await deep_steps.step_js_recon(ctx, endpoints, tm)
                 elif step_name == "api_mapper":
                     await deep_steps.step_api_mapper(ctx, endpoints, tm)
+                elif step_name == "infra_cves":
+                    await deep_steps.step_infra_cves(ctx, endpoints, tm)
 
             tm.mark_step_complete(target_id, step_name)
             tm.append_log(target_id, f"[✓] Manual step '{step_name}' complete.")

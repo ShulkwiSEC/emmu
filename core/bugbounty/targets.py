@@ -5,6 +5,11 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
                                 Target, init_db)
+from core.bugbounty.web.scanner.normalization import (
+    extract_parameter_names,
+    normalize_endpoint_url,
+    unique_preserve_order,
+)
 import threading
 
 class TargetManager:
@@ -169,9 +174,14 @@ class TargetManager:
         # Load SecurityData
         if t.security_data:
             res["ips"] = t.security_data.ips or []
-            res["endpoints"] = t.security_data.endpoints or []
-            res["parameters"] = t.security_data.parameters or []
-            res["technologies"] = t.security_data.technologies or []
+            res["endpoints"] = unique_preserve_order(
+                normalize_endpoint_url(ep) for ep in (t.security_data.endpoints or [])
+            )
+            normalized_params = []
+            for param in t.security_data.parameters or []:
+                normalized_params.extend(extract_parameter_names(param))
+            res["parameters"] = unique_preserve_order(normalized_params)
+            res["technologies"] = unique_preserve_order(t.security_data.technologies or [])
             res["cloud_resources"] = t.security_data.cloud_resources or []
             res["api_routes"] = t.security_data.api_routes or {}
             res["screenshots"] = t.security_data.screenshots or []
@@ -263,7 +273,9 @@ class TargetManager:
                 .filter(SecurityData.target_id == target_id)
                 .first()
             )
-            return list(sd.endpoints or []) if sd else []
+            return unique_preserve_order(
+                normalize_endpoint_url(ep) for ep in (sd.endpoints or [])
+            ) if sd else []
         finally:
             session.close()
 
@@ -363,7 +375,9 @@ class TargetManager:
                 t.current_step = ""
                 t.scan_progress = 0
                 t.status = "Idle"
+                t.paused = 0
                 t.completed_steps = []
+                t.skipped_steps = []
                 t.version = 1
                 t.v = {
                     "status": 1,
@@ -601,6 +615,9 @@ class TargetManager:
             session.close()
 
     def add_endpoint(self, target_id: str, endpoint: str):
+        endpoint = normalize_endpoint_url(endpoint)
+        if not endpoint:
+            return
         session = SessionLocal()
         try:
             sd = (
@@ -609,7 +626,9 @@ class TargetManager:
                 .first()
             )
             if sd:
-                urls = list(sd.endpoints or [])
+                urls = unique_preserve_order(
+                    normalize_endpoint_url(ep) for ep in (sd.endpoints or [])
+                )
                 if endpoint not in urls:
                     urls.append(endpoint)
                     sd.endpoints = urls
@@ -625,7 +644,15 @@ class TargetManager:
         finally:
             session.close()
 
-    def add_parameter(self, target_id: str, param: str):
+    def add_parameter(self, target_id: str, param: str, source: str = None):
+        # `param` may be a raw parameter name (e.g. "id"), a query fragment,
+        # or a full URL. `source` when provided should be the originating URL
+        # or snippet to preserve context for UI/forensics.
+        names = extract_parameter_names(param)
+        if not names and source:
+            names = extract_parameter_names(source)
+        if not names:
+            return
         session = SessionLocal()
         try:
             sd = (
@@ -634,23 +661,117 @@ class TargetManager:
                 .first()
             )
             if sd:
-                params = list(sd.parameters or [])
-                if param not in params:
-                    params.append(param)
-                    sd.parameters = params
+                # Preserve original parameter strings (full URL fragments or names)
+                # but deduplicate by extracted parameter name so we don't lose context
+                existing_entries = list(sd.parameters or [])
+                existing_names = []
+                for existing in existing_entries:
+                    existing_names.extend(extract_parameter_names(existing))
+                existing_names = unique_preserve_order(existing_names)
+
+                added = 0
+                # If any of the extracted names are new, append a contextual
+                # entry (prefer `source` if provided, otherwise the `param`).
+                for name in names:
+                    if name in existing_names:
+                        continue
+                    entry_to_store = source if source else param
+                    existing_entries.append(entry_to_store)
+                    existing_names.append(name)
+                    added += 1
+                    # only append once per call even if multiple new names
+                    break
+
+                if added:
+                    sd.parameters = existing_entries
                     flag_modified(sd, "parameters")
 
                     t = session.query(Target).filter(Target.id == target_id).first()
                     if t:
                         t.version += 1
                         v = dict(t.v or {})
-                        v["params"] = v.get("params", 0) + 1
+                        v["params"] = v.get("params", 0) + added
                         t.v = v
                     session.commit()
         finally:
             session.close()
 
     def add_api_route(self, target_id: str, prefix: str, endpoint: str):
+        def _listify(value):
+            if value is None:
+                return []
+            if isinstance(value, list):
+                return value
+            return [value]
+
+        def _unique(seq):
+            out = []
+            seen = set()
+            for item in seq:
+                key = str(item)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(item)
+            return out
+
+        def _coerce_routes(raw):
+            routes = raw if isinstance(raw, dict) else {}
+            normalized = {}
+            for node_key, node_value in routes.items():
+                if isinstance(node_value, list):
+                    endpoint_map = {}
+                    for legacy_url in node_value:
+                        key = f"GET {legacy_url}"
+                        endpoint_map[key] = {
+                            "id": key,
+                            "node": node_key,
+                            "path": legacy_url,
+                            "url": legacy_url,
+                            "methods": ["GET"],
+                            "parameters": [],
+                            "body_fields": [],
+                            "body_preview": "",
+                            "auth_headers": [],
+                            "auth_parameters": [],
+                            "auth_mode": "none",
+                            "source_url": "",
+                            "source_fragment_url": "",
+                            "source_snippet": "",
+                            "source_kind": "legacy",
+                            "timestamp": time.time(),
+                        }
+                    normalized[node_key] = {
+                        "node": node_key,
+                        "host": node_key,
+                        "endpoints": endpoint_map,
+                        "sources": [],
+                        "updated_at": time.time(),
+                    }
+                    continue
+
+                if not isinstance(node_value, dict):
+                    continue
+
+                endpoint_map = node_value.get("endpoints", {})
+                if isinstance(endpoint_map, list):
+                    rebuilt = {}
+                    for item in endpoint_map:
+                        if not isinstance(item, dict):
+                            continue
+                        item_id = item.get("id") or f"{','.join(item.get('methods') or ['GET'])} {item.get('url') or item.get('path') or ''}"
+                        rebuilt[item_id] = item
+                    endpoint_map = rebuilt
+
+                normalized[node_key] = {
+                    "node": node_value.get("node") or node_key,
+                    "host": node_value.get("host") or node_key,
+                    "endpoints": endpoint_map if isinstance(endpoint_map, dict) else {},
+                    "sources": _listify(node_value.get("sources")),
+                    "updated_at": node_value.get("updated_at") or time.time(),
+                }
+            return normalized
+
         session = SessionLocal()
         try:
             sd = (
@@ -659,21 +780,80 @@ class TargetManager:
                 .first()
             )
             if sd:
-                routes = dict(sd.api_routes or {})
-                if prefix not in routes:
-                    routes[prefix] = []
-                if endpoint not in routes[prefix]:
-                    routes[prefix].append(endpoint)
-                    sd.api_routes = routes
-                    flag_modified(sd, "api_routes")
+                routes = _coerce_routes(sd.api_routes or {})
 
-                    t = session.query(Target).filter(Target.id == target_id).first()
-                    if t:
-                        t.version += 1
-                        v = dict(t.v or {})
-                        v["api"] = v.get("api", 0) + 1
-                        t.v = v
-                    session.commit()
+                if isinstance(endpoint, dict):
+                    route_data = dict(endpoint)
+                else:
+                    route_data = {
+                        "node": prefix,
+                        "path": endpoint,
+                        "url": endpoint,
+                        "methods": ["GET"],
+                        "parameters": [],
+                        "body_fields": [],
+                        "body_preview": "",
+                        "auth_headers": [],
+                        "auth_parameters": [],
+                        "auth_mode": "none",
+                        "source_url": "",
+                        "source_fragment_url": "",
+                        "source_snippet": "",
+                        "source_kind": "legacy",
+                        "timestamp": time.time(),
+                    }
+
+                node_key = route_data.get("node") or prefix
+                methods = _unique([str(m).upper() for m in _listify(route_data.get("methods")) if str(m).strip()]) or ["GET"]
+                endpoint_url = route_data.get("url") or route_data.get("path") or ""
+                endpoint_id = route_data.get("id") or f"{','.join(methods)} {endpoint_url}"
+
+                node_entry = routes.get(node_key) or {
+                    "node": node_key,
+                    "host": node_key,
+                    "endpoints": {},
+                    "sources": [],
+                    "updated_at": time.time(),
+                }
+
+                existing = node_entry["endpoints"].get(endpoint_id, {})
+                merged = {
+                    "id": endpoint_id,
+                    "node": node_key,
+                    "path": route_data.get("path") or existing.get("path") or endpoint_url,
+                    "url": endpoint_url or existing.get("url") or "",
+                    "methods": methods if methods else existing.get("methods", ["GET"]),
+                    "parameters": _unique(_listify(existing.get("parameters")) + _listify(route_data.get("parameters"))),
+                    "body_fields": _unique(_listify(existing.get("body_fields")) + _listify(route_data.get("body_fields"))),
+                    "body_preview": route_data.get("body_preview") or existing.get("body_preview") or "",
+                    "auth_headers": _unique(_listify(existing.get("auth_headers")) + _listify(route_data.get("auth_headers"))),
+                    "auth_parameters": _unique(_listify(existing.get("auth_parameters")) + _listify(route_data.get("auth_parameters"))),
+                    "auth_mode": route_data.get("auth_mode") or existing.get("auth_mode") or "none",
+                    "source_url": route_data.get("source_url") or existing.get("source_url") or "",
+                    "source_fragment_url": route_data.get("source_fragment_url") or existing.get("source_fragment_url") or "",
+                    "source_snippet": route_data.get("source_snippet") or existing.get("source_snippet") or "",
+                    "source_kind": route_data.get("source_kind") or existing.get("source_kind") or "unknown",
+                    "timestamp": route_data.get("timestamp") or existing.get("timestamp") or time.time(),
+                }
+
+                node_entry["endpoints"][endpoint_id] = merged
+                source_url = merged.get("source_url")
+                if source_url:
+                    node_entry["sources"] = _unique(_listify(node_entry.get("sources")) + [source_url])
+                node_entry["host"] = route_data.get("host") or node_entry.get("host") or node_key
+                node_entry["updated_at"] = time.time()
+                routes[node_key] = node_entry
+
+                sd.api_routes = routes
+                flag_modified(sd, "api_routes")
+
+                t = session.query(Target).filter(Target.id == target_id).first()
+                if t:
+                    t.version += 1
+                    v = dict(t.v or {})
+                    v["api"] = v.get("api", 0) + 1
+                    t.v = v
+                session.commit()
         finally:
             session.close()
 
@@ -1022,6 +1202,38 @@ class TargetManager:
                     cv[plugin_id] = cv.get(plugin_id, 0) + added_count
                     t.v = cv
                 session.commit()
+        finally:
+            session.close()
+
+    def replace_plugin_data(self, target_id: str, plugin_id: str, data: Any):
+        session = SessionLocal()
+        try:
+            import json
+
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+
+            pd[plugin_id] = data
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                cv = dict(t.v or {})
+                cv[plugin_id] = len(data) if isinstance(data, list) else 1
+                t.v = cv
+            session.commit()
         finally:
             session.close()
 

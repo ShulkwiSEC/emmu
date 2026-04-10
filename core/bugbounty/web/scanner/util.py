@@ -3,7 +3,7 @@ import logging
 import os
 import shlex
 import sys
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 try:
     import psutil
@@ -11,6 +11,17 @@ except ImportError:
     psutil = None
 
 logger = logging.getLogger(__name__)
+
+
+def build_cross_platform_command(parts: Sequence[str], go_paths: str = "") -> List[str]:
+    """Wrap Linux-native tooling for Windows hosts through WSL."""
+    normalized = [str(part) for part in parts]
+    if sys.platform != "win32":
+        return normalized
+
+    prefix = f"export PATH=$PATH:{go_paths}; " if go_paths else ""
+    cmd_str = prefix + " ".join(shlex.quote(part) for part in normalized)
+    return ["wsl", "bash", "-lc", cmd_str]
 
 async def kill_process_tree(pid: int):
     """Forcefully kill a process and all its children."""

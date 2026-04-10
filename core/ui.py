@@ -110,6 +110,34 @@ def get_mcp_count():
     return 0
 
 
+def _get_target_pipeline(target):
+    return MOBILE_PIPELINE if target and target.get("target_type") == "mobile" else PIPELINE
+
+
+def _get_uploaded_apk_path(target_id):
+    apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk"))
+    return apk_path if os.path.exists(apk_path) else None
+
+
+def _stop_target_scan(target):
+    pipeline = _get_target_pipeline(target)
+    pipeline.stop_scan(target["id"])
+
+
+def _start_target_scan(target):
+    TARGET_MANAGER.resume_target(target["id"])
+    TARGET_MANAGER.update_target_status(target["id"], "Scanning")
+
+    if target.get("target_type") == "mobile":
+        MOBILE_PIPELINE.start_scan(
+            target["id"],
+            target["package_name"],
+            apk_path=_get_uploaded_apk_path(target["id"]),
+        )
+    else:
+        PIPELINE.start_scan(target["id"], target["domain"])
+
+
 # --- Public Route ---
 
 
@@ -494,6 +522,8 @@ def target_relaunch(target_id):
     full_relaunch = request.args.get("full") == "true"
     is_mobile = target.get("target_type") == "mobile"
 
+    _stop_target_scan(target)
+
     # 1. Queue background cleanup. 
     # For mobile, default to PRESERVING source unless 'full' is specified.
     queue_target_cleanup(target_id, delete_apk=full_relaunch, preserve_source=(is_mobile and not full_relaunch))
@@ -502,12 +532,7 @@ def target_relaunch(target_id):
     TARGET_MANAGER.reset_target(target_id)
     
     if is_mobile:
-        # Check if an uploaded APK exists
-        apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target['id']}.apk"))
-        if not os.path.exists(apk_path):
-            apk_path = None
-            
-        MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
+        _start_target_scan(target)
         
         # FIX: Differentiate flash message based on relaunch mode
         if full_relaunch:
@@ -518,7 +543,7 @@ def target_relaunch(target_id):
         flash(msg, "success")
         return redirect(url_for("mobile_view"))
     else:
-        PIPELINE.start_scan(target["id"], target["domain"])
+        _start_target_scan(target)
         flash(f'Relaunched scan for {target["domain"]}', "success")
         return redirect(url_for("targets_view"))
 
@@ -537,14 +562,7 @@ def target_resume(target_id):
         TARGET_MANAGER.resume_target(target_id)
         flash(f'Resumed scan for {target["domain"]}', "success")
     else:
-        # If it was stopped/idle, actually restart the pipeline
-        TARGET_MANAGER.update_target_status(target_id, "Scanning")
-        if target.get("target_type") == "mobile":
-            apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk"))
-            if not os.path.exists(apk_path): apk_path = None
-            MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
-        else:
-            PIPELINE.start_scan(target["id"], target["domain"])
+        _start_target_scan(target)
         flash(f'Started scan pipeline for {target["domain"]}', "success")
 
     return redirect(url_for("target_detail", target_id=target_id))
@@ -554,11 +572,14 @@ def target_resume(target_id):
 def api_target_pause(target_id):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
-    
-    # 1. Kill background processes in the engine
-    PIPELINE.pause_scan(target_id)
-    
-    # 2. Update DB flag
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+
+    pipeline = _get_target_pipeline(target)
+    if hasattr(pipeline, "pause_scan"):
+        pipeline.pause_scan(target_id)
     TARGET_MANAGER.pause_target(target_id)
     return jsonify({"status": "paused"})
 
@@ -579,23 +600,35 @@ def api_target_resume(target_id):
     
     # If it was stopped/idle/error, actually restart the pipeline
     if target.get("status") in ["Idle", "Stopped", "Error", "Completed"]:
-        TARGET_MANAGER.update_target_status(target_id, "Scanning")
-        if target.get("target_type") == "mobile":
-            apk_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "uploads", f"{target_id}.apk"))
-            if not os.path.exists(apk_path): apk_path = None
-            MOBILE_PIPELINE.start_scan(target["id"], target["package_name"], apk_path=apk_path)
-        else:
-            PIPELINE.start_scan(target["id"], target["domain"])
+        _start_target_scan(target)
         return jsonify({"status": "initiated"})
 
     # Already scanning
     return jsonify({"status": "active"})
 
 
+@app.route("/api/targets/<target_id>/stop", methods=["POST"])
+def api_target_stop(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+
+    _stop_target_scan(target)
+    TARGET_MANAGER.resume_target(target_id)
+    TARGET_MANAGER.update_target_status(target_id, "Stopped")
+    return jsonify({"status": "stopped"})
+
+
 @app.route("/api/targets/<target_id>/delete", methods=["POST"])
 def api_target_delete(target_id):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
+    target = TARGET_MANAGER.get_target(target_id)
+    if target:
+        _stop_target_scan(target)
     TARGET_MANAGER.delete_target(target_id)
     return jsonify({"status": "deleted"})
 
@@ -622,11 +655,14 @@ def api_target_run_step(target_id, step):
 def api_target_skip_step(target_id, step):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
-    
-    # 1. Kill any active background task for this specific step
-    PIPELINE._cancel_step_tasks(target_id, step)
-    
-    # 2. Update DB flag
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+
+    pipeline = _get_target_pipeline(target)
+    if hasattr(pipeline, "_cancel_step_tasks"):
+        pipeline._cancel_step_tasks(target_id, step)
     TARGET_MANAGER.skip_step(target_id, step)
     return jsonify({"status": "skipped", "step": step})
 
