@@ -1,15 +1,32 @@
 # emmu: Project Summary
 
-`emmu` (Enhanced MCP Utilities) is a state-of-the-art automation bridge that empowers security researchers with a private, mission-driven AI workforce. By leveraging the Cybersecurity AI (CAI) engine, it provides deep specialization and automated workflows for complex offensive and defensive operations.
+`emmu` (Enhanced MCP Utilities) is a private, mission-driven automation bridge for cybersecurity work. It combines specialist routing, persistent workspaces, bridge integrations, and operator-facing dashboards so technical investigations can move from intake to validated output without collapsing into a single chat exchange.
 
-### 🚀 Autonomous Parallelism
-The system has evolved into a highly scalable, modular architecture capable of handling multiple concurrent missions. Technical challenges are automatically offloaded to the Mission Manager, allowing specialists to work in the background while the main bridge remains available for conversational steering.
+### Autonomous Parallelism
 
-### 🧠 Expert Specialization
-With a library of over 50 specialized agents, emmu routes tasks to domain experts in binary exploitation, web vulnerabilities, and OSINT. Every finding is verified by an anti-hallucination reviewer loop, ensuring that PoCs and technical descriptions are accurate and high-quality.
+The platform is built around concurrent mission handling. Technical workloads are offloaded from the main interaction layer so specialists can continue working while the bridge remains responsive for steering, logging, and review.
 
-### 📝 Automated Dissemination
-Successes are professionally documented through an automated writeup system. These technical reports are formatted with high fidelity and made available through a public dissemination portal, enabling researchers to share validated findings with the community seamlessly.
+### Expert Specialization
+
+emmu routes tasks to domain experts across web exploitation, binaries, mobile analysis, OSINT, infrastructure review, and adjacent workflows. Reviewer loops and evidence preservation are used to reduce unsupported output and keep technical results auditable.
+
+### emmuOEC
+
+The release of **emmuOEC** adds a campaign-based white-box analysis surface to emmu. It introduces:
+
+- campaign launch and campaign dashboards
+- source-aware and executable-aware intake
+- workflow-loop execution with configurable max passes
+- planner-generated todos
+- reviewer-gated findings
+- runtime visibility and persisted workspace reports
+
+See [`docs/EMMU_OEC.md`](EMMU_OEC.md) for the dedicated feature guide.
+
+### Automated Dissemination
+
+Validated outcomes can be preserved as reports, findings exports, runtime logs, and structured campaign artifacts. emmu also retains its broader dissemination story through writeups, dashboards, and platform integrations.
 
 ---
-**emmu** is redefining the boundary between human intuition and AI-driven security automation.
+
+**emmu** now spans both autonomous mission routing and persistent campaign-oriented white-box analysis through emmuOEC.

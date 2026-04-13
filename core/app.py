@@ -10,6 +10,7 @@ from core.core.manager import EMMU_MANAGER
 from core.core.missions import MISSION_MANAGER
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.core.orchestrator import run_prompt_with_fallback
+from core.emmuOEC.manager import ANALYSIS_MANAGER
 from utils.file_handler import FileHandler
 
 logger = logging.getLogger("emmu-app")
@@ -43,8 +44,10 @@ class EventRequest(BaseModel):
     source: str = "unknown"
     files: Optional[List[str]] = []
     allowed_agent_ids: Optional[List[str]] = None
+    allowed_bridge_ids: Optional[List[str]] = None
     user_id: Optional[int] = None
     chat_id: Optional[int] = None
+    campaign_id: Optional[str] = None
 
 
 @app.on_event("startup")
@@ -115,12 +118,22 @@ async def handle_event(req: EventRequest):
     incoming_files = req.files if req.files is not None else []
     localized_files = FileHandler.normalize_attachments(incoming_files)
     workspace_context = FileHandler.get_workspace_context(localized_files)
-    full_prompt = f"{workspace_context}User Message: {req.text}"
+    campaign_context = ""
+    effective_allowed = req.allowed_agent_ids
+    effective_allowed_bridges = req.allowed_bridge_ids
+    if req.campaign_id:
+        campaign_context = ANALYSIS_MANAGER.get_workspace_context(req.campaign_id)
+        if effective_allowed is None:
+            effective_allowed = ANALYSIS_MANAGER.get_allowed_agent_ids(req.campaign_id)
+        if effective_allowed_bridges is None:
+            effective_allowed_bridges = ANALYSIS_MANAGER.get_allowed_bridge_ids(req.campaign_id)
+    full_prompt = f"{campaign_context}{workspace_context}User Message: {req.text}"
 
     ok, reply, provider = await run_prompt_with_fallback(
         full_prompt,
         req.text,
-        allowed_agent_ids=req.allowed_agent_ids,
+        allowed_agent_ids=effective_allowed,
+        allowed_bridge_ids=effective_allowed_bridges,
     )
 
     return {"ok": ok, "reply": reply, "provider": provider}

@@ -1,41 +1,68 @@
 # emmu Architecture
 
-The `emmu` bridge is a high-performance Python middleware built on FastAPI. It acts as the intelligent orchestration layer between messaging platforms and the Specialist Cyber AI (CAI) engine, designed for persistence and rapid iteration.
+The `emmu` bridge is a Python orchestration layer built around FastAPI, long-running managers, and operator-facing dashboards. It connects messaging and UI surfaces to specialist reasoning backends, bridge integrations, persistent workspaces, and campaign state.
 
-### 🗼 Lifecycle Management
-The `EmmuManager` governs the system's entire lifecycle. It initializes external security tools via MCP and manages the base reasoning agents. The system treats specialists as ephemeral, domain-specific resources created on demand by the `AgentFactory`.
+### Lifecycle Management
 
-### 🧭 Specialist Routing
-The `SpecialistRouter` provides zero-latency query classification. It performs keyword and semantic analysis to select the most qualified specialist from a library of 50+ personas. This ensures that every task is handled by a domain expert, from binary exploitation to OSINT.
+`EmmuManager` governs startup, backend discovery, bridge registration, and shared execution services. It initializes reasoning agents, refreshes available backends, and exposes the core operational state used by the web interfaces.
 
-### 🎯 Parallel Missions
-Technical workloads are offloaded to a non-blocking `MissionManager`. This allows the bridge to remain responsive while specialists work in the background. Each mission follows a strict workflow: routing, generation, anti-hallucination review, and finally, delivery.
+### Specialist Routing
 
-### 📝 Technical Dissemination
-Successes are automatically recorded as professional technical writeups. The system uses a specialized dissemination portal to present validated findings with high-fidelity formatting, including math, diagrams, and code snippets.
+The specialist router classifies tasks and forwards them to the best available internal agent or external bridge. This is the main routing path for chat-style mission work and also feeds campaign review workflows that need specialist analysis.
 
-### 📁 Structure
-The project is organized into `core/` for logic, `agents/` for specialist personas, `utils/` for platform services, and `templates/` for automated mission workflows. Dynamic data is stored in a centralized `workspace/` for operational consistency.
+### Mission Execution
 
-## 🛠️ Data Flow
+Technical workloads are handled asynchronously so the platform can continue serving UI requests and operator steering while analysis runs in the background. Reviewer loops, findings consolidation, and artifact-localized workspaces are all part of that execution path.
 
-1.  **Request**: User sends text/files to the `/event` endpoint.
-2.  **Contextualization**: `FileHandler` localizes attachments and creates a workspace index.
-3.  **Routing**: `SpecialistRouter` selects the optimal specialist.
-4.  **Generation**: The specialist generates a proposed solution.
-5.  **Verification**: The `emmu-reviewer` vets the proposal.
-6.  **Refinement**: If rejected, the specialist refines the output based on Reviewer feedback.
-7.  **Delivery**: Final validated response is returned to the user.
+### emmuOEC Campaign Layer
 
-## 📁 Directory Structure
+The emmuOEC release adds a campaign-oriented analysis layer on top of the main emmu stack.
+
+At a high level, emmuOEC provides:
+
+- campaign creation for repository URLs and uploaded artifacts
+- source-aware classification and triage
+- specialist analysis with bridge-aware execution
+- configurable workflow loops
+- planner-generated todos
+- runtime validation
+- findings, memory, logs, and reports persisted per workspace
+
+Workflow loop model:
+
+```mermaid
+flowchart LR
+    A[receive] --> B[investigate]
+    B --> C[source code review]
+    C --> D[memorize / evaluations]
+    D --> E[save new findings]
+    E --> F[memorize]
+    F --> G[next loop]
+    G --> A
+```
+
+### Technical Dissemination
+
+Results are exposed through dashboards, structured reports, findings exports, runtime logs, and workspace artifacts. This keeps emmu usable both as a live operator console and as a persistent evidence system.
+
+## Data Flow
+
+1. Request or campaign intake enters the platform.
+2. Files and repositories are localized into a workspace.
+3. Routing selects the relevant specialist or bridge.
+4. Analysis produces evidence, tasks, memory, and candidate findings.
+5. Reviewer logic consolidates supported output.
+6. Reports, logs, and workspace state are persisted for operator review.
+
+## Directory Structure
 
 ```text
 /
-├── run.py          # Server Entry point
-├── core/           # Logic, Manager, Router
-├── agents/         # Specialist Library & Factory
-├── utils/          # File & Env Utilities
-├── templates/      # Mission Workflows
-├── workspace/      # Dynamic agent working dir
-└── docs/           # Documentation
+|-- run.py          # Server entry point
+|-- core/           # Logic, managers, routers, bridges, and OEC pipeline
+|-- agents/         # Specialist library and factory
+|-- utils/          # Shared file and environment helpers
+|-- templates/      # Web UI templates
+|-- workspace/      # Dynamic campaign and mission workspaces
+`-- docs/           # Documentation
 ```

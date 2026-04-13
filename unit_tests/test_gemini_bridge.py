@@ -230,6 +230,26 @@ class TestGeminiBridgeRun(unittest.IsolatedAsyncioTestCase):
         self.assertIn("gemini-cli failed (rc=9)", text)
         self.assertIn("fatal error", text)
 
+    async def test_run_retries_once_without_configured_model_when_model_not_found(self):
+        self.bridge.model = "gemini-2.0-pro"
+        seen_commands = []
+        procs = [
+            FakeProc(returncode=1, stdout="", stderr="ModelNotFoundError: Requested entity was not found."),
+            FakeProc(returncode=0, stdout='{"response":"ok with default model"}', stderr=""),
+        ]
+
+        async def fake_create(*args, **kwargs):
+            seen_commands.append(list(args))
+            return procs.pop(0)
+
+        with patch("core.core.bridges.gemini.asyncio.create_subprocess_exec", new=fake_create):
+            ok, text = await self.bridge.run("test prompt", session_id="s-model-fallback")
+
+        self.assertTrue(ok)
+        self.assertEqual(text, "ok with default model")
+        self.assertTrue(any("--model" in cmd for cmd in seen_commands))
+        self.assertTrue(any("--model" not in cmd for cmd in seen_commands[1:]))
+
     async def test_run_returns_failure_when_binary_missing(self):
         self.bridge._resolve_binary = lambda: None
 

@@ -34,14 +34,19 @@ router_mock.SpecialistRouter = types.SimpleNamespace(
 sys.modules.setdefault("core.core.router", router_mock)
 
 bridge_manager_mock = types.ModuleType("core.core.bridges.manager")
-bridge_manager_mock.BRIDGE_MANAGER = types.SimpleNamespace(master_bridge=None)  # type: ignore
+bridge_manager_mock.BRIDGE_MANAGER = types.SimpleNamespace(
+    master_bridge=None,
+    get_preferred_bridges=lambda: [],
+    get_preferred_bridges_for_ids=lambda allowed_ids=None: [],
+)  # type: ignore
 sys.modules.setdefault("core.core.bridges.manager", bridge_manager_mock)
 
 prompt_utils_mock = types.ModuleType("core.core.prompt_utils")
 prompt_utils_mock.compress_task_prompt = lambda prompt: prompt  # type: ignore
 sys.modules.setdefault("core.core.prompt_utils", prompt_utils_mock)
 
-from core.core.orchestrator import normalize_agent_reply
+import core.core.orchestrator as orchestrator_module
+from core.core.orchestrator import normalize_agent_reply, run_prompt_with_fallback
 
 for module_name in [
     "core.core.manager",
@@ -64,6 +69,77 @@ class TestOrchestratorReplyNormalization(unittest.TestCase):
     def test_normalizer_strips_inline_think_blocks(self):
         raw = "<think>private reasoning</think>\nVisible answer"
         self.assertEqual(normalize_agent_reply(raw), "Visible answer")
+
+
+class _FakeBridge:
+    def __init__(self, bridge_id, name, response):
+        self.bridge_id = bridge_id
+        self.name = name
+        self.response = response
+        self.calls = 0
+        self.is_enabled = True
+
+    async def run(self, prompt, specialist_key=None, session_id="default"):
+        self.calls += 1
+        return True, self.response
+
+
+class TestOrchestratorRouting(unittest.IsolatedAsyncioTestCase):
+    async def test_selected_bridge_is_used_instead_of_global_master_preference(self):
+        gemini = _FakeBridge("gemini-cli", "Gemini", "[SUMMARY] gemini")
+        codex = _FakeBridge("codex-bridge", "Codex", "[SUMMARY] codex")
+        fake_bridge_manager = types.SimpleNamespace(
+            get_preferred_bridges=lambda: [gemini, codex],
+            get_preferred_bridges_for_ids=lambda allowed_ids=None: [codex] if allowed_ids == ["codex-bridge"] else [gemini, codex],
+        )
+        fake_manager = types.SimpleNamespace(agents=[], mcp_servers=[])
+
+        fake_router = types.SimpleNamespace(
+            find_best_specialist_key=lambda *_args, **_kwargs: "rce",
+            route_query=unittest.mock.AsyncMock(return_value=None),
+        )
+        with unittest.mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
+             unittest.mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
+             unittest.mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
+            ok, reply, provider = await run_prompt_with_fallback(
+                "prompt",
+                "prompt",
+                allowed_agent_ids=[],
+                allowed_bridge_ids=["codex-bridge"],
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(reply, "[SUMMARY] codex")
+        self.assertIn("codex-bridge".title(), provider)
+        self.assertEqual(gemini.calls, 0)
+        self.assertEqual(codex.calls, 1)
+
+    async def test_explicit_empty_allowlists_block_all_execution(self):
+        gemini = _FakeBridge("gemini-cli", "Gemini", "[SUMMARY] gemini")
+        fake_bridge_manager = types.SimpleNamespace(
+            get_preferred_bridges=lambda: [gemini],
+            get_preferred_bridges_for_ids=lambda allowed_ids=None: [],
+        )
+        fake_manager = types.SimpleNamespace(agents=[], mcp_servers=[])
+
+        fake_router = types.SimpleNamespace(
+            find_best_specialist_key=lambda *_args, **_kwargs: None,
+            route_query=unittest.mock.AsyncMock(return_value=None),
+        )
+        with unittest.mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
+             unittest.mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
+             unittest.mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
+            ok, reply, provider = await run_prompt_with_fallback(
+                "prompt",
+                "prompt",
+                allowed_agent_ids=[],
+                allowed_bridge_ids=[],
+            )
+
+        self.assertFalse(ok)
+        self.assertIn("No allowed agents or bridges", reply)
+        self.assertIsNone(provider)
+        self.assertEqual(gemini.calls, 0)
 
 
 if __name__ == "__main__":

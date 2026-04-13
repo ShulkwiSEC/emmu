@@ -9,10 +9,9 @@ import logging
 import os
 
 from sqlalchemy import (JSON, Column, Float, ForeignKey, Integer, String, Text,
-                        create_engine, text)
+                        UniqueConstraint, create_engine, text)
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship, sessionmaker
+from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 from sqlalchemy.pool import NullPool
 
 Base = declarative_base()
@@ -156,6 +155,198 @@ class ChatMessage(Base):
     timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
 
+class AnalysisCampaign(Base):
+    __tablename__ = "analysis_campaigns"
+
+    id = Column(String(36), primary_key=True)
+    name = Column(String(255), nullable=False)
+    status = Column(String(50), default="Idle")
+    summary = Column(Text, default="")
+    intake_mode = Column(String(50), default="mixed")
+    current_phase = Column(String(100), default="")
+    current_step = Column(String(100), default="")
+    progress = Column(Integer, default=0)
+    logs = Column(Text, default="")
+    allowed_agent_ids = Column(JSON, default=list)
+    config = Column(JSON, default=dict)
+    v = Column(
+        JSON,
+        default=lambda: {
+            "status": 1,
+            "logs": 1,
+            "artifacts": 1,
+            "findings": 1,
+            "messages": 1,
+            "runtime": 1,
+            "plugin_data": 1,
+        },
+    )
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    updated_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    artifacts = relationship(
+        "AnalysisArtifact", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    findings = relationship(
+        "AnalysisFinding", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    data = relationship(
+        "AnalysisData",
+        back_populates="campaign",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    messages = relationship(
+        "AnalysisMessage", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    memory_items = relationship(
+        "AnalysisMemoryItem", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    memory_edges = relationship(
+        "AnalysisMemoryEdge", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    memory_snapshots = relationship(
+        "AnalysisMemorySnapshot", back_populates="campaign", cascade="all, delete-orphan"
+    )
+    agent_tasks = relationship(
+        "AnalysisAgentTask", back_populates="campaign", cascade="all, delete-orphan"
+    )
+
+
+class AnalysisArtifact(Base):
+    __tablename__ = "analysis_artifacts"
+
+    id = Column(String(36), primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    artifact_kind = Column(String(50), default="file")
+    source_type = Column(String(50), default="upload")
+    source_ref = Column(String(1000), default="")
+    local_path = Column(String(1000), default="")
+    detected_type = Column(String(255), default="")
+    entrypoint = Column(String(1000), default="")
+    status = Column(String(50), default="Queued")
+    artifact_meta = Column("metadata", JSON, default=dict)
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="artifacts")
+
+
+class AnalysisFinding(Base):
+    __tablename__ = "analysis_findings"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    artifact_id = Column(String(36), ForeignKey("analysis_artifacts.id"), nullable=True)
+    severity = Column(String(50), default="info")
+    category = Column(String(100), default="")
+    title = Column(String(255), default="")
+    description = Column(Text, default="")
+    evidence = Column(Text, default="")
+    file_ref = Column(String(1000), default="")
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="findings")
+
+
+class AnalysisData(Base):
+    __tablename__ = "analysis_data"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"), unique=True)
+    dependencies = Column(JSON, default=list)
+    secrets = Column(JSON, default=list)
+    services = Column(JSON, default=list)
+    imports = Column(JSON, default=list)
+    manifests = Column(JSON, default=list)
+    runtime_events = Column(JSON, default=list)
+    sbom = Column(JSON, default=list)
+    plugin_data = Column(JSON, default=dict)
+
+    campaign = relationship("AnalysisCampaign", back_populates="data")
+
+
+class AnalysisMessage(Base):
+    __tablename__ = "analysis_messages"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    role = Column(String(20))
+    text = Column(Text)
+    files = Column(JSON, default=list)
+    timestamp = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="messages")
+
+
+class AnalysisMemoryItem(Base):
+    __tablename__ = "analysis_memory_items"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    artifact_id = Column(String(36), ForeignKey("analysis_artifacts.id"), nullable=True)
+    memory_type = Column(String(50), default="fact")
+    scope = Column(String(50), default="campaign")
+    title = Column(String(255), default="")
+    content = Column(Text, default="")
+    status = Column(String(50), default="active")
+    importance = Column(Float, default=0.5)
+    tags = Column(JSON, default=list)
+    memory_meta = Column("metadata", JSON, default=dict)
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    updated_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="memory_items")
+
+
+class AnalysisMemoryEdge(Base):
+    __tablename__ = "analysis_memory_edges"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    source_item_id = Column(Integer, ForeignKey("analysis_memory_items.id"))
+    target_item_id = Column(Integer, ForeignKey("analysis_memory_items.id"))
+    relation = Column(String(100), default="references")
+    edge_meta = Column("metadata", JSON, default=dict)
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="memory_edges")
+
+
+class AnalysisMemorySnapshot(Base):
+    __tablename__ = "analysis_memory_snapshots"
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    phase = Column(String(100), default="")
+    summary = Column(Text, default="")
+    snapshot_meta = Column("metadata", JSON, default=dict)
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="memory_snapshots")
+
+
+class AnalysisAgentTask(Base):
+    __tablename__ = "analysis_agent_tasks"
+    __table_args__ = (UniqueConstraint("campaign_id", "task_key", name="uq_analysis_agent_task_campaign_key"),)
+
+    id = Column(Integer, primary_key=True)
+    campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
+    task_key = Column(String(64), nullable=False)
+    parent_task_id = Column(String(64), nullable=True)
+    artifact_id = Column(String(36), ForeignKey("analysis_artifacts.id"), nullable=True)
+    task_type = Column(String(50), default="workflow")
+    title = Column(String(255), default="")
+    status = Column(String(50), default="pending")
+    owner = Column(String(100), default="system")
+    priority = Column(Integer, default=50)
+    details = Column(Text, default="")
+    task_meta = Column("metadata", JSON, default=dict)
+    created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    updated_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+
+    campaign = relationship("AnalysisCampaign", back_populates="agent_tasks")
+
+
 class CTFEvent(Base):
     __tablename__ = "ctf_events"
 
@@ -282,6 +473,68 @@ def _safe_alter(con, stmt: str):
         pass
 
 
+def _migrate_analysis_agent_tasks_table(con):
+    """Ensure analysis_agent_tasks.id is an INTEGER PRIMARY KEY.
+
+    If the existing table schema does not define `id` as an INTEGER PRIMARY KEY
+    (which prevents SQLite from autogenerating rowids), recreate the table with
+    the correct schema and copy existing rows. This is done safely inside a
+    try/except so it won't break init on unexpected schemas.
+    """
+    try:
+        row = con.execute(text("SELECT sql FROM sqlite_master WHERE type='table' AND name='analysis_agent_tasks'")).fetchone()
+        if not row or not row[0]:
+            return
+        sql = str(row[0] or "").lower()
+        # If table already declares id as INTEGER PRIMARY KEY, nothing to do
+        if "id integer primary key" in sql:
+            return
+
+        # Create a new table with correct PK and copy data across. Use
+        # forgiving column names to match existing columns where possible.
+        con.execute(text(
+            """
+            CREATE TABLE IF NOT EXISTS analysis_agent_tasks_new (
+                id INTEGER PRIMARY KEY,
+                campaign_id VARCHAR(36),
+                task_key VARCHAR(64) DEFAULT '',
+                parent_task_id VARCHAR(64),
+                artifact_id VARCHAR(36),
+                task_type VARCHAR(50) DEFAULT 'workflow',
+                title VARCHAR(255) DEFAULT '',
+                status VARCHAR(50) DEFAULT 'pending',
+                owner VARCHAR(100) DEFAULT 'system',
+                priority INTEGER DEFAULT 50,
+                details TEXT DEFAULT '',
+                metadata JSON DEFAULT '{}',
+                created_at FLOAT,
+                updated_at FLOAT
+            )
+            """
+        ))
+
+        # Attempt to copy existing data. If some columns are missing this may
+        # still succeed for the subset available.
+        con.execute(text(
+            """
+            INSERT INTO analysis_agent_tasks_new (campaign_id, task_key, parent_task_id, artifact_id, task_type, title, status, owner, priority, details, metadata, created_at, updated_at)
+            SELECT campaign_id, task_key, parent_task_id, artifact_id, task_type, title, status, owner, priority, details, metadata, created_at, updated_at
+            FROM analysis_agent_tasks
+            """
+        ))
+
+        con.execute(text("DROP TABLE IF EXISTS analysis_agent_tasks"))
+        con.execute(text("ALTER TABLE analysis_agent_tasks_new RENAME TO analysis_agent_tasks"))
+
+        # Recreate the unique index used by the model
+        con.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_analysis_agent_task_campaign_key ON analysis_agent_tasks (campaign_id, task_key)"))
+        con.commit()
+    except Exception:
+        # If migration fails, don't block init — leave as-is and let the
+        # application surface errors at runtime so the operator can inspect.
+        pass
+
+
 def init_db():
     _create_all_with_recovery()
 
@@ -310,6 +563,7 @@ def init_db():
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN mobile_findings JSON DEFAULT '{}'")
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN ports JSON DEFAULT '[]'")
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN plugin_data JSON DEFAULT '{}'")
+        _safe_alter(con, "ALTER TABLE analysis_agent_tasks ADD COLUMN task_key VARCHAR(64) DEFAULT ''")
 
         # Migrate old js_assets column to assets if it existed
         try:
@@ -349,3 +603,10 @@ def init_db():
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN solver_logs TEXT")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN found_flag VARCHAR(255)")
         _safe_alter(con, "ALTER TABLE ctf_challenges ADD COLUMN last_attempt FLOAT")
+        # Ensure analysis_agent_tasks has an INTEGER PRIMARY KEY `id` so
+        # SQLite will autogenerate rowids. If the existing table schema does
+        # not declare `id INTEGER PRIMARY KEY`, migrate it now.
+        try:
+            _migrate_analysis_agent_tasks_table(con)
+        except Exception:
+            pass

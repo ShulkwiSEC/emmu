@@ -3,61 +3,134 @@
 
 {% block content %}
 
-<!-- GLOBAL STATUS OVERVIEW -->
-<section class="global-status-grid" style="margin-bottom: 2rem;">
+<section class="dashboard-hero">
+    <div class="dashboard-hero__copy">
+        <div class="dashboard-hero__eyebrow">Operations Surface</div>
+        <h2>Priority-ordered analyst view across emmu and emmuOEC.</h2>
+        <p>High-signal issues and affected files are surfaced first, with lighter panes and denser scanning comfort on desktop and mobile.</p>
+    </div>
+    <div class="dashboard-hero__chips">
+        <span class="dashboard-chip">Top lists capped at 3</span>
+        <span class="dashboard-chip">Live log capped at 10 lines</span>
+    </div>
+</section>
+
+<section class="oec-priority-grid">
+    <div class="priority-panel priority-panel--files">
+        <div class="priority-panel__header">
+            <div>
+                <div class="priority-panel__eyebrow">emmuOEC Focus</div>
+                <h3>Top Affected Files</h3>
+                <p>Top 3 files ranked by severity first, then recurrence.</p>
+            </div>
+            <span class="badge danger">3 MAX</span>
+        </div>
+        <div class="priority-list">
+            {% if top_oec_files %}
+                {% for item in top_oec_files %}
+                <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="priority-item">
+                    <div class="priority-rank">{{ "%02d"|format(loop.index) }}</div>
+                    <div class="priority-copy">
+                        <div class="priority-title">{{ item.file_ref }}</div>
+                        <div class="priority-sub">{{ item.campaign_name }}</div>
+                    </div>
+                    <div class="priority-meta">
+                        <span class="sev-tag sev-{{ item.severity }}">{{ item.severity|upper }}</span>
+                        <span class="priority-count">{{ item.count }}x</span>
+                    </div>
+                </a>
+                {% endfor %}
+            {% else %}
+                <div class="priority-empty">No emmuOEC file-linked findings yet.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="priority-panel priority-panel--issues">
+        <div class="priority-panel__header">
+            <div>
+                <div class="priority-panel__eyebrow">Analyst Priority</div>
+                <h3>Top Issues</h3>
+                <p>Top 3 issue clusters prioritized by severity and evidence density.</p>
+            </div>
+            <span class="badge warning">3 MAX</span>
+        </div>
+        <div class="priority-list">
+            {% if top_oec_issues %}
+                {% for item in top_oec_issues %}
+                <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="priority-item priority-item--issue">
+                    <div class="priority-rank">{{ "%02d"|format(loop.index) }}</div>
+                    <div class="priority-copy">
+                        <div class="priority-title">{{ item.title }}</div>
+                        <div class="priority-sub">{{ item.summary[:140] }}{% if item.summary|length > 140 %}...{% endif %}</div>
+                    </div>
+                    <div class="priority-meta">
+                        <span class="sev-tag sev-{{ item.severity }}">{{ item.severity|upper }}</span>
+                        <span class="campaign-tag">{{ item.campaign_name }}</span>
+                    </div>
+                </a>
+                {% endfor %}
+            {% else %}
+                <div class="priority-empty">No emmuOEC issues have been summarized yet.</div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<section class="global-status-grid">
     <div class="card status-card">
         <div class="status-val">{{ emmu_stats.targets }}</div>
-        <div class="status-label">🎯 Total Targets</div>
+        <div class="status-label">Total Targets</div>
     </div>
     <div class="card status-card">
-        <div class="status-val" style="color: var(--accent-color);">{{ emmu_stats.active_scans }}</div>
-        <div class="status-label">⚡ Active Scans</div>
+        <div class="status-val status-val--accent">{{ emmu_stats.active_scans }}</div>
+        <div class="status-label">Active Scans</div>
     </div>
     <div class="card status-card">
-        <div class="status-val" style="color: #00ff9d;">{{ ctf_stats.solved_challenges }}</div>
-        <div class="status-label">🏴‍☠️ CTF Solved</div>
+        <div class="status-val status-val--success">{{ ctf_stats.solved_challenges }}</div>
+        <div class="status-label">CTF Solved</div>
     </div>
     <div class="card status-card">
-        <div class="status-val" style="color: var(--accent-color);">{{ ctf_stats.active_solvers }}</div>
-        <div class="status-label">🧠 AI Solvers</div>
+        <div class="status-val status-val--accent">{{ ctf_stats.active_solvers }}</div>
+        <div class="status-label">AI Solvers</div>
     </div>
     <div class="card status-card">
-        <div class="status-val" style="color: #ff4444;">{{ emmu_stats.findings }}</div>
-        <div class="status-label">🛠 Findings</div>
+        <div class="status-val status-val--danger">{{ emmu_stats.findings }}</div>
+        <div class="status-label">Findings</div>
     </div>
 </section>
 
 <section class="dashboard-grid">
-
-    <!-- SYSTEM INVENTORY -->
     <div class="card dashboard-card">
         <div class="card-header">
             <h3>System Inventory</h3>
-            <span class="badge success">ONLINE</span>
+            <span class="badge success">Online</span>
         </div>
         <div class="inventory-list">
             <div class="inventory-item">
-                <span>📊 Total Agents</span>
+                <span>Total Agents</span>
                 <strong>{{ agents_count }}</strong>
             </div>
             <div class="inventory-item">
-                <span>🔌 Connected MCPs</span>
+                <span>Connected MCPs</span>
                 <strong>{{ mcp_count }}</strong>
             </div>
             <div class="inventory-item">
-                <span>📱 Mobile Targets</span>
+                <span>Mobile Targets</span>
                 <strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong>
             </div>
             <div class="inventory-item">
-                <span>🏁 Active CTFs</span>
+                <span>Active CTFs</span>
                 <strong>{{ ctf_stats.event_count }}</strong>
             </div>
         </div>
     </div>
 
-    <!-- SYSTEM RESOURCES -->
     <div class="card dashboard-card">
-        <h3>System Resources</h3>
+        <div class="card-header">
+            <h3>System Resources</h3>
+            <span class="badge">Live</span>
+        </div>
         <div class="resource-block">
             <div class="resource-label">
                 <span>CPU Load</span>
@@ -78,105 +151,328 @@
         </div>
     </div>
 
-    <!-- OPERATIONS -->
     <div class="card dashboard-card">
-        <h3>Operations</h3>
+        <div class="card-header">
+            <h3>Operations</h3>
+            <span class="badge">Quick Access</span>
+        </div>
         <div class="operations">
             <a href="{{ url_for('ctf_dashboard') }}" class="btn btn-outline full-btn">CTF MANAGER</a>
             <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">SCHEDULED MISSIONS</a>
             <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">TOOL CONFIGURATION</a>
         </div>
     </div>
-
 </section>
 
-<!-- LIVE ACTIVITY -->
 <section class="log-section">
     <div class="card log-card">
         <div class="card-header">
             <h3>Live Activity</h3>
-            <a href="{{ url_for('view_logs') }}" class="log-link">VIEW ALL →</a>
+            <div class="log-card__meta">
+                <span class="log-cap">Last 10 lines</span>
+                <a href="{{ url_for('view_logs') }}" class="log-link">VIEW ALL →</a>
+            </div>
         </div>
         <pre id="log-monitor">Loading log stream...</pre>
     </div>
 </section>
 
 <style>
-    /* GLOBAL STATUS */
+    .dashboard-hero {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1.5rem;
+        padding: 1.2rem 1.25rem;
+        margin-bottom: 1.5rem;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        border-radius: 1.2rem;
+        background:
+            radial-gradient(circle at top right, rgba(0, 163, 255, 0.14), transparent 34%),
+            linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+    }
+
+    .dashboard-hero__copy h2 {
+        margin: 0;
+        font-size: clamp(1.15rem, 2vw, 1.6rem);
+        line-height: 1.2;
+        color: white;
+    }
+
+    .dashboard-hero__copy p {
+        margin: 0.5rem 0 0;
+        max-width: 58rem;
+        font-size: 0.82rem;
+        line-height: 1.6;
+        color: var(--text-secondary);
+    }
+
+    .dashboard-hero__eyebrow {
+        margin-bottom: 0.3rem;
+        font-size: 0.66rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--text-secondary);
+        font-weight: 800;
+    }
+
+    .dashboard-hero__chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.55rem;
+        justify-content: flex-end;
+    }
+
+    .dashboard-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.32rem 0.68rem;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.03);
+        font-size: 0.68rem;
+        font-weight: 700;
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+
+    .oec-priority-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 1.25rem;
+        margin-bottom: 1.6rem;
+    }
+
+    .priority-panel {
+        position: relative;
+        padding: 1.05rem;
+        border-radius: 1.15rem;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background:
+            linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)),
+            radial-gradient(circle at top right, rgba(0, 163, 255, 0.12), transparent 40%);
+        overflow: hidden;
+    }
+
+    .priority-panel__header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        margin-bottom: 0.9rem;
+    }
+
+    .priority-panel__eyebrow {
+        margin-bottom: 0.24rem;
+        font-size: 0.64rem;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: var(--text-secondary);
+        font-weight: 800;
+    }
+
+    .priority-panel__header h3 {
+        margin: 0;
+        font-size: 1rem;
+        color: white;
+    }
+
+    .priority-panel__header p {
+        margin: 0.35rem 0 0;
+        font-size: 0.78rem;
+        line-height: 1.55;
+        color: var(--text-secondary);
+    }
+
+    .priority-list {
+        display: grid;
+        gap: 0.7rem;
+    }
+
+    .priority-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.9rem;
+        text-decoration: none;
+        color: inherit;
+        padding: 0.84rem 0.9rem;
+        border-radius: 0.95rem;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        background: rgba(6, 10, 18, 0.62);
+        transition: 0.25s ease;
+    }
+
+    .priority-item:hover {
+        border-color: rgba(0, 163, 255, 0.45);
+        background: rgba(0, 163, 255, 0.08);
+        transform: translateY(-1px);
+    }
+
+    .priority-rank {
+        width: 2rem;
+        height: 2rem;
+        border-radius: 0.75rem;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        font-weight: 800;
+        color: white;
+        background: linear-gradient(180deg, rgba(0, 163, 255, 0.18), rgba(0, 163, 255, 0.08));
+        border: 1px solid rgba(0, 163, 255, 0.2);
+    }
+
+    .priority-copy {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .priority-title {
+        margin-bottom: 0.28rem;
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: white;
+        overflow-wrap: anywhere;
+    }
+
+    .priority-sub {
+        font-size: 0.76rem;
+        color: var(--text-secondary);
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+    }
+
+    .priority-meta {
+        display: grid;
+        gap: 0.45rem;
+        justify-items: end;
+        min-width: 92px;
+    }
+
+    .priority-count,
+    .campaign-tag,
+    .sev-tag {
+        border-radius: 999px;
+        padding: 0.24rem 0.58rem;
+        font-size: 0.62rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .priority-count,
+    .campaign-tag {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text-secondary);
+    }
+
+    .sev-tag.sev-critical,
+    .sev-tag.sev-high {
+        background: rgba(255, 68, 68, 0.16);
+        color: #ff6a6a;
+    }
+
+    .sev-tag.sev-medium {
+        background: rgba(255, 184, 77, 0.16);
+        color: #ffb84d;
+    }
+
+    .sev-tag.sev-low,
+    .sev-tag.sev-info {
+        background: rgba(0, 255, 157, 0.14);
+        color: #00ff9d;
+    }
+
+    .priority-empty {
+        padding: 1rem;
+        border-radius: 0.95rem;
+        border: 1px dashed var(--border-color);
+        background: rgba(255, 255, 255, 0.02);
+        color: var(--text-secondary);
+        font-size: 0.8rem;
+    }
+
     .global-status-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-        gap: 1.5rem;
+        gap: 1rem;
+        margin-bottom: 1.6rem;
     }
 
     .status-card {
         text-align: center;
-        padding: 1.5rem;
-        background: rgba(255, 255, 255, 0.02);
-        border: 1px solid var(--border-color);
+        padding: 1.15rem 1rem;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.07);
         border-radius: 1rem;
-        transition: 0.3s;
+        transition: 0.25s ease;
     }
 
     .status-card:hover {
         background: rgba(0, 163, 255, 0.05);
-        border-color: var(--accent-color);
+        border-color: rgba(0, 163, 255, 0.4);
     }
 
     .status-val {
-        font-size: 2.2rem;
+        font-size: 2rem;
         font-weight: 800;
-        margin-bottom: 0.25rem;
+        margin-bottom: 0.2rem;
+        color: white;
     }
 
+    .status-val--accent { color: var(--accent-color); }
+    .status-val--success { color: #00ff9d; }
+    .status-val--danger { color: #ff4444; }
+
     .status-label {
-        font-size: 0.75rem;
+        font-size: 0.72rem;
         text-transform: uppercase;
-        letter-spacing: 1px;
+        letter-spacing: 0.1em;
         color: var(--text-secondary);
         font-weight: 700;
     }
 
-    /* DASHBOARD GRID */
     .dashboard-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 2rem;
+        gap: 1rem;
     }
 
     .dashboard-card {
-        padding: 2rem;
-        border-radius: 1.5rem;
-        background: transparent;
-        border: 1px solid var(--border-color);
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-        transition: 0.3s ease;
+        padding: 1.35rem;
+        border-radius: 1.1rem;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        box-shadow: none;
+        transition: 0.25s ease;
     }
 
     .dashboard-card:hover {
-        transform: translateY(-4px);
-        border-color: var(--accent-color);
+        transform: translateY(-2px);
+        border-color: rgba(0, 163, 255, 0.4);
     }
 
-    /* CARD HEADER */
     .card-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-bottom: 1rem;
+        gap: 0.75rem;
+        margin-bottom: 0.95rem;
     }
 
-    /* INVENTORY */
     .inventory-list {
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: 0.9rem;
     }
 
     .inventory-item {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 0.8rem;
         font-size: 0.9rem;
         color: var(--text-secondary);
     }
@@ -185,9 +481,8 @@
         color: white;
     }
 
-    /* RESOURCES */
-    .resource-block {
-        margin-top: 1.5rem;
+    .resource-block + .resource-block {
+        margin-top: 1.2rem;
     }
 
     .resource-label {
@@ -204,7 +499,7 @@
         width: 100%;
         height: 8px;
         background: rgba(255, 255, 255, 0.05);
-        border-radius: 6px;
+        border-radius: 999px;
         overflow: hidden;
     }
 
@@ -213,15 +508,13 @@
         height: 100%;
         background: var(--accent-color);
         transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-        box-shadow: 0 0 10px var(--accent-color);
+        box-shadow: 0 0 10px rgba(0, 163, 255, 0.45);
     }
 
-    /* OPERATIONS */
     .operations {
-        margin-top: 1.5rem;
         display: flex;
         flex-direction: column;
-        gap: 1rem;
+        gap: 0.85rem;
     }
 
     .full-btn {
@@ -229,28 +522,45 @@
         text-align: center;
     }
 
-    /* LOG SECTION */
     .log-section {
-        margin-top: 2.5rem;
+        margin-top: 1.8rem;
     }
 
     .log-card {
-        padding: 2rem;
-        border-radius: 1.5rem;
+        padding: 1.35rem;
+        border-radius: 1.1rem;
+        background: rgba(255, 255, 255, 0.025);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    .log-card__meta {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    .log-cap {
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-secondary);
+        font-weight: 800;
+        white-space: nowrap;
     }
 
     .log-link {
         font-size: 0.8rem;
         color: var(--text-secondary);
+        white-space: nowrap;
     }
 
     #log-monitor {
-        height: 320px;
+        height: 260px;
         overflow-y: auto;
         font-size: 0.8rem;
         background: #050505;
-        padding: 1.5rem;
-        border-radius: 1rem;
+        padding: 1.1rem 1.15rem;
+        border-radius: 0.95rem;
         border: 1px solid rgba(255, 255, 255, 0.05);
         color: #00ff9d;
         font-family: "Courier New", monospace;
@@ -259,33 +569,74 @@
     }
 
     #log-monitor::-webkit-scrollbar { width: 6px; }
+
     #log-monitor::-webkit-scrollbar-thumb {
         background: var(--accent-color);
-        border-radius: 6px;
+        border-radius: 999px;
     }
 
-    /* RESPONSIVE */
-    @media (max-width: 480px) {
+    @media (max-width: 900px) {
+        .dashboard-hero,
+        .priority-panel__header,
+        .card-header {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .dashboard-hero__chips,
+        .priority-meta {
+            justify-content: flex-start;
+            justify-items: start;
+            min-width: 0;
+        }
+
+        .priority-item {
+            flex-wrap: wrap;
+        }
+    }
+
+    @media (max-width: 640px) {
         .global-status-grid {
-            grid-template-columns: repeat(2, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
         .status-val {
-            font-size: 1.6rem;
+            font-size: 1.55rem;
         }
 
-        .dashboard-card {
-            padding: 1.25rem;
-        }
-
+        .dashboard-hero,
+        .priority-panel,
+        .dashboard-card,
         .log-card {
-            padding: 1.25rem;
+            padding: 0.95rem;
+        }
+
+        .priority-item {
+            padding: 0.78rem 0.8rem;
+            gap: 0.75rem;
+        }
+
+        .priority-rank {
+            width: 1.8rem;
+            height: 1.8rem;
+            border-radius: 0.65rem;
         }
 
         #log-monitor {
-            height: 240px;
-            padding: 1rem;
+            height: 220px;
+            padding: 0.95rem;
             font-size: 0.75rem;
+        }
+    }
+
+    @media (max-width: 420px) {
+        .global-status-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .oec-priority-grid,
+        .dashboard-grid {
+            grid-template-columns: 1fr;
         }
     }
 </style>
@@ -301,7 +652,7 @@
     }
 
     function refreshLogs() {
-        fetch('/api/logs?lines=20').then(r => r.json()).then(data => {
+        fetch('/api/logs?lines=10').then(r => r.json()).then(data => {
             const monitor = document.getElementById('log-monitor');
             monitor.textContent = data.logs;
             monitor.scrollTop = monitor.scrollHeight;

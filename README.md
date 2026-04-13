@@ -39,7 +39,63 @@ The table below previews emmu's key demonstrations. Click the videos to play the
 | **POC: Emmu Integrated<br>to Discord** | <img width="1917" height="1017" alt="Image" src="https://github.com/user-attachments/assets/f8509d14-9b0a-471f-aec4-1b0d87d133d8" /> | Emmu integrated to Discord — interact with emmu and automate all your tasks and CTF challenges (supports uploading any files 🏌️). See `docs/DISCORD_BOT_INTEGRATION.md` for setup/run instructions. |
 | **How Easily to Add<br>an LLM Agent to Emmu** | <video src="https://github.com/user-attachments/assets/b6ee465c-c109-4c21-ab4a-81d5bbe781c2" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | See how easily to add a new LLM AI agent to Emmu as you wish 🏌️😋 |
 | **Bug Bounty Program<br>Suggestions from<br>Platform Integrations** | <video src="https://github.com/user-attachments/assets/2e81e4bc-6bc7-497a-be5b-c681b80c9352" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | See how emmu fetches, analyzes, and suggests bug bounty programs from bug bounty platform integrations 🏌️ |
+| **emmuOEC Main<br>Dashboard** | <video src="https://github.com/user-attachments/assets/589bb9e8-bfac-4f32-93b2-b2339f17d655" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> |  emmuOEC campaign dashboard for white-box source and executable analysis. |
+| **emmuOEC Campaign<br>Dashboard Walkthrough** | <video src="https://github.com/user-attachments/assets/6c2a7d9a-f943-4212-9fc1-73e7cd6b0e40" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | Tour of the emmuOEC target dashboard, including tabs, loop tracking, todos, findings, runtime, chat, and settings. |
 ---
+
+## emmuOEC Initial Release
+
+<table>
+<tr>
+<td align="center" width="500">
+<video src="https://github.com/user-attachments/assets/589bb9e8-bfac-4f32-93b2-b2339f17d655" controls width="480" height="270" style="border-radius:12px;object-fit:cover;"></video>
+<br><br>
+<video src="https://github.com/user-attachments/assets/6c2a7d9a-f943-4212-9fc1-73e7cd6b0e40" controls width="480" height="270" style="border-radius:12px;object-fit:cover;"></video>
+</td>
+<td valign="top" width="380">
+
+### Campaign-Centric White-Box Analysis
+**Mode:** `emmuOEC`&nbsp; **Scope:** `Repositories, archives, APKs, binaries, scripts, and mixed artifacts`
+
+**emmuOEC**, emmu's dedicated campaign system for source-aware and executable-focused assessment. It introduces a campaign launcher, a per-target operational dashboard, workflow-loop execution, planner-generated todos, reviewer-gated findings, runtime tracking, and persistent workspaces for operator review.
+
+**What this initial release includes:**
+- Dedicated emmuOEC launcher and campaign list dashboard
+- Evidence-driven pipeline across intake, classification, static triage, specialist analysis, runtime validation, and consolidation
+- Configurable specialist workflow loop with default `10` passes and optional infinite mode via `0`
+- Planner-generated todo board for AI-visible and operator-visible task tracking
+- Read-only workspace explorer with file inspection in the browser
+- Reviewer-approved findings, runtime events, logs, entities, settings, and campaign chat
+- Markdown-aware campaign chat with KaTeX and Mermaid/UML rendering
+
+Full documentation: [`docs/EMMU_OEC.md`](docs/EMMU_OEC.md)
+
+</td>
+</tr>
+</table>
+
+### emmuOEC Workflow Loop
+
+The loop engine keeps the campaign moving without forcing a single-pass specialist run. Each pass can investigate, review source, preserve memory, save newly-supported findings, and continue into the next iteration until the configured limit is reached.
+
+```mermaid
+flowchart LR
+    A[receive] --> B[investigate]
+    B --> C[source code review]
+    C --> D[memorize / evaluations]
+    D --> E[save new findings]
+    E --> F[memorize]
+    F --> G[next loop]
+    G --> A
+```
+
+### emmuOEC Dashboard Highlights
+
+- **Main dashboard**: create campaigns, filter runs, monitor progress, and review aggregate findings/runtime counts
+- **Target dashboard**: overview, files, findings, artifacts, runtime, chat, workflow, todos, logs, entities, and settings
+- **Loop tracking**: watch current loop, completed loops, active phase, and the live loop diagram from the Overview pane
+- **Todo planning**: AI-generated tasks are exposed in a dedicated tab so operators can audit what the campaign intends to do next
+- **Workspace persistence**: reports, memory snapshots, runtime logs, and findings are saved into the campaign workspace for later review
 
 
 # Emmu for CTF Challenges

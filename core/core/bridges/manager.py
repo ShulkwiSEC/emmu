@@ -71,6 +71,22 @@ class BridgeManager:
 
         return [preferred] + others if preferred else enabled
 
+    def get_preferred_bridges_for_ids(self, allowed_ids: Optional[List[str]] = None) -> List[BaseBridge]:
+        """Return enabled bridges filtered by bridge/name allowlist while preserving preference order."""
+        preferred = self.get_preferred_bridges()
+        if allowed_ids is None:
+            return preferred
+
+        selected = {str(item).strip() for item in allowed_ids if str(item).strip()}
+        if not selected:
+            return []
+
+        return [
+            bridge
+            for bridge in preferred
+            if bridge.bridge_id in selected or bridge.name in selected
+        ]
+
     @property
     def master_bridge(self) -> Optional[BaseBridge]:
         """The primary enabled bridge."""

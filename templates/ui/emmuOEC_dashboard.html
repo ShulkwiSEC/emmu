@@ -1,0 +1,1746 @@
+{% extends "ui/layout.html" %}
+{% block title %}{{ campaign.name }} — emmuOEC{% endblock %}
+
+{% block content %}
+{% set phases = ["Intake", "Classification", "Static Triage", "Specialist Analysis", "Runtime Analysis", "Consolidation"] %}
+{% set bridge_count = campaign.config.get('allowed_bridge_ids', [])|length %}
+{% set authorized_count = campaign.allowed_agent_ids|length + bridge_count %}
+
+<script type="application/json" id="d-campaign">{{ campaign|tojson }}</script>
+<script type="application/json" id="d-phases">{{ phases|tojson }}</script>
+<script type="application/json" id="d-plugins">{{ ui_plugins|tojson }}</script>
+<script type="application/json" id="d-agents">{{ available_agents|tojson }}</script>
+<script type="application/json" id="d-bridges">{{ available_bridges|tojson }}</script>
+<script>
+const CID     = {{ campaign.id|tojson }};
+const PHASES  = JSON.parse(document.getElementById('d-phases').textContent);
+const PLUGINS = JSON.parse(document.getElementById('d-plugins').textContent);
+const AGENTS  = JSON.parse(document.getElementById('d-agents').textContent);
+const BRIDGES = JSON.parse(document.getElementById('d-bridges').textContent);
+let state     = JSON.parse(document.getElementById('d-campaign').textContent);
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/loader.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it-katex@2.0.3/dist/markdown-it-katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+
+<div class="vsc-root" id="vsc-root">
+
+  <!-- ══ ACTIVITY BAR ══ -->
+  <div class="vsc-actbar" id="vsc-actbar">
+    <div class="vsc-actbar__brand" title="emmuOEC">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <rect x="1.5" y="1.5" width="17" height="17" rx="3.5" stroke="var(--primary-color)" stroke-width="1.5"/>
+        <path d="M5 10h10M10 5v10" stroke="var(--primary-color)" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="vsc-actbar__nav">
+      <button class="vsc-act active" data-pane="overview" title="Overview">
+        <svg viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>
+      </button>
+      <button class="vsc-act" data-pane="files" title="Explorer">
+        <svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/></svg>
+        <span class="vsc-act__badge" id="aact-files">{{ campaign.workspace_files|length }}</span>
+      </button>
+      <button class="vsc-act" data-pane="findings" title="Findings">
+        <svg viewBox="0 0 24 24"><path d="M1 21L12 2l11 19H1zm11-3v-2h-2v2h2zm-1-3.5v-4h-1v4h1z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="vsc-act__badge vsc-act__badge--danger" id="aact-findings">{{ campaign.findings|length }}</span>
+      </button>
+      <button class="vsc-act" data-pane="artifacts" title="Artifacts">
+        <svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span class="vsc-act__badge" id="aact-artifacts">{{ campaign.artifacts|length }}</span>
+      </button>
+      <button class="vsc-act" data-pane="runtime" title="Runtime">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.95 11h-1.45a6.998 6.998 0 00-1.32-3.19l1.03-1.03-1.42-1.42-1.03 1.03A7.003 7.003 0 0013 5.05V3.6h-2v1.45c-1.16.25-2.24.77-3.19 1.32L6.78 5.34 5.36 6.76l1.03 1.03A6.998 6.998 0 005.05 11H3.6v2h1.45c.25 1.16.77 2.24 1.32 3.19L5.34 17.22l1.42 1.42 1.03-1.03c.95.55 2.03 1.07 3.19 1.32v1.45h2v-1.45c1.16-.25 2.24-.77 3.19-1.32l1.03 1.03 1.42-1.42-1.03-1.03a6.998 6.998 0 001.32-3.19h1.45v-2z"/></svg>
+        <span class="vsc-act__badge vsc-act__badge--warn" id="aact-runtime">{{ campaign.runtime_events|length }}</span>
+      </button>
+      <button class="vsc-act" data-pane="chat" title="Chat">
+        <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/></svg>
+        <span class="vsc-act__badge" id="aact-chat">{{ campaign.messages|length }}</span>
+      </button>
+      <button class="vsc-act" data-pane="workflow" title="Workflow">
+        <svg viewBox="0 0 24 24"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19a2 2 0 002 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></svg>
+      </button>
+      <button class="vsc-act" data-pane="todos" title="Todos">
+        <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M3 7h4M3 12h4M3 17h4M11 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="vsc-act__badge" id="aact-todos">0</span>
+      </button>
+      <button class="vsc-act" data-pane="logs" title="Logs">
+        <svg viewBox="0 0 24 24"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg>
+      </button>
+      {% for plugin in ui_plugins %}
+      <button class="vsc-act{% if not campaign.plugin_data.get(plugin.id) %} vsc-act--hidden{% endif %}"
+              data-pane="plugin-{{ plugin.id }}" data-plugin-id="{{ plugin.id }}" title="{{ plugin.name }}">
+        <span style="font-size:.9rem;line-height:1">{{ plugin.icon }}</span>
+        <span class="vsc-act__badge">{{ (campaign.plugin_data.get(plugin.id) or [])|length }}</span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="vsc-actbar__bottom">
+      <button class="vsc-act" data-pane="agents" title="Entities">
+        <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+        <span class="vsc-act__badge" id="aact-agents">{{ authorized_count }}</span>
+      </button>
+      <button class="vsc-act" data-pane="settings" title="Settings">
+        <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ══ SIDEBAR PANEL ══ -->
+  <aside class="vsc-sidebar" id="vsc-sidebar">
+    <div class="vsc-sb-header">
+      <span class="vsc-sb-header__title">emmu<strong style="color:var(--primary-color)">OEC</strong></span>
+      <button class="vsc-icon-btn" onclick="toggleMobileSidebar(false)" title="Close">
+        <svg viewBox="0 0 24 24" width="14" height="14"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div class="vsc-sb-campaign">
+      <div class="vsc-sb-campaign__name" id="sb-name">{{ campaign.name }}</div>
+      <div class="vsc-sb-campaign__row">
+        <span class="vsc-dot vsc-dot--idle" id="sb-dot"></span>
+        <span class="vsc-sb-campaign__status" id="sb-status">{{ campaign.status }}</span>
+        <span class="vsc-sb-campaign__mode">{{ campaign.intake_mode|upper }}</span>
+      </div>
+      <div class="vsc-sb-campaign__phase" id="sb-phase">{{ campaign.current_phase or 'Idle' }} › {{ campaign.current_step or 'Waiting' }}</div>
+    </div>
+
+    <div class="vsc-sb-progress">
+      <div class="vsc-sb-progress__bar">
+        <div class="vsc-sb-progress__fill" id="sb-progress-fill" style="width:{{ campaign.progress or 0 }}%"></div>
+      </div>
+      <div class="vsc-sb-progress__label">
+        <span id="sb-progress-phase">{{ campaign.current_phase or 'Idle' }}</span>
+        <span id="sb-progress-pct">{{ campaign.progress or 0 }}%</span>
+      </div>
+    </div>
+
+    <div class="vsc-sb-metrics">
+      <div class="vsc-sb-metric" style="--mc:var(--primary-color)"><strong id="sbm-artifacts">{{ campaign.artifacts|length }}</strong><small>Artifacts</small></div>
+      <div class="vsc-sb-metric" style="--mc:var(--danger-color)"><strong id="sbm-findings">{{ campaign.findings|length }}</strong><small>Findings</small></div>
+      <div class="vsc-sb-metric" style="--mc:var(--warning-color)"><strong id="sbm-runtime">{{ campaign.runtime_events|length }}</strong><small>Runtime</small></div>
+      <div class="vsc-sb-metric" style="--mc:var(--success-color)"><strong id="sbm-files">{{ campaign.workspace_files|length }}</strong><small>Files</small></div>
+    </div>
+
+    <div class="vsc-sb-section">
+      <div class="vsc-sb-section__label">PIPELINE</div>
+      <div id="sb-phases" class="vsc-sb-phases"></div>
+    </div>
+
+    <div class="vsc-sb-section vsc-sb-section--grow">
+      <div class="vsc-sb-section__label">SUMMARY</div>
+      <p class="vsc-sb-note" id="sb-summary">{{ campaign.summary or "Open-source and executable scanning with source triage, docker runtime, and reviewer-gated findings." }}</p>
+    </div>
+
+    <div class="vsc-sb-section">
+      <div class="vsc-sb-section__label">ENTITIES <span class="vsc-pill" id="sb-entity-count">{{ authorized_count }}</span></div>
+      <div id="sb-entities" class="vsc-sb-chips"></div>
+    </div>
+  </aside>
+
+  <!-- ══ MAIN AREA ══ -->
+  <div class="vsc-main">
+
+    <!-- Tab bar -->
+    <div class="vsc-tabbar">
+      <div class="vsc-tabs" id="vsc-tabs">
+        <button class="vsc-tab active" data-pane="overview" onclick="openPane('overview')">
+          <span class="vsc-tab__dot" style="background:#3b82f6"></span>Overview
+        </button>
+      </div>
+      <div class="vsc-tabbar__controls">
+        <button class="vsc-ctrl-btn" id="btn-start"    onclick="campaignAction('start')"              title="Start">▶</button>
+        <button class="vsc-ctrl-btn" id="btn-pause"    onclick="campaignAction('pause')"              title="Pause">⏸</button>
+        <button class="vsc-ctrl-btn" id="btn-resume"   onclick="campaignAction('resume')"             title="Resume">⏵</button>
+        <button class="vsc-ctrl-btn vsc-ctrl-btn--ghost"  id="btn-relaunch" onclick="campaignActionConfirm('relaunch')" title="Relaunch">↺</button>
+        <button class="vsc-ctrl-btn vsc-ctrl-btn--danger" id="btn-delete"   onclick="campaignActionConfirm('delete')"  title="Delete">🗑</button>
+        <div class="vsc-tabbar__sep"></div>
+        <span class="vsc-status-pill vsc-status-pill--idle" id="hdr-status">{{ campaign.status }}</span>
+        <button class="vsc-mobile-toggle" onclick="toggleMobileSidebar()" title="Sidebar">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Slim progress bar -->
+    <div class="vsc-progress-track">
+      <div class="vsc-progress-fill" id="vsc-progress-fill" style="width:{{ campaign.progress or 0 }}%"></div>
+    </div>
+
+    <!-- Content -->
+    <div class="vsc-content" id="vsc-content">
+
+      <!-- ─── OVERVIEW ─── -->
+      <section class="vsc-pane" data-pane-content="overview">
+        <div class="vsc-breadcrumb">
+          <span class="vsc-breadcrumb__root">emmuOEC</span>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          <span id="bc-name">{{ campaign.name }}</span>
+          <span class="vsc-breadcrumb__phase" id="bc-phase">{{ campaign.current_phase or 'Idle' }} · {{ campaign.current_step or 'Waiting' }}</span>
+        </div>
+
+        <div class="vsc-kpi-row">
+          <div class="vsc-kpi" style="--kc:var(--primary-color)"><strong id="kpi-artifacts">{{ campaign.artifacts|length }}</strong><span>Artifacts</span></div>
+          <div class="vsc-kpi" style="--kc:var(--danger-color)"><strong id="kpi-findings">{{ campaign.findings|length }}</strong><span>Findings</span></div>
+          <div class="vsc-kpi" style="--kc:var(--warning-color)"><strong id="kpi-runtime">{{ campaign.runtime_events|length }}</strong><span>Runtime</span></div>
+          <div class="vsc-kpi" style="--kc:var(--success-color)"><strong id="kpi-files">{{ campaign.workspace_files|length }}</strong><span>Files</span></div>
+          <div class="vsc-kpi" style="--kc:#a78bfa"><strong id="kpi-messages">{{ campaign.messages|length }}</strong><span>Messages</span></div>
+        </div>
+
+        <div class="vsc-two-col">
+          <div class="vsc-stack">
+            <div class="vsc-card">
+              <div class="vsc-card__head">Triage Buckets</div>
+              <div class="vsc-buckets">
+                <div class="vsc-bucket"><strong id="bk-manifests">{{ campaign.manifests|length }}</strong><small>Manifests</small></div>
+                <div class="vsc-bucket"><strong id="bk-dependencies">{{ campaign.dependencies|length }}</strong><small>Deps</small></div>
+                <div class="vsc-bucket"><strong id="bk-secrets">{{ campaign.secrets|length }}</strong><small>Secrets</small></div>
+                <div class="vsc-bucket"><strong id="bk-services">{{ campaign.services|length }}</strong><small>Services</small></div>
+                <div class="vsc-bucket"><strong id="bk-imports">{{ campaign.imports|length }}</strong><small>Imports</small></div>
+                <div class="vsc-bucket"><strong id="bk-sbom">{{ campaign.sbom|length }}</strong><small>SBOM</small></div>
+              </div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Recent Findings</div>
+              <div id="ov-findings" class="vsc-item-list"></div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Campaign Summary</div>
+              <p class="vsc-body-text" id="ov-summary" style="padding:.85rem 1rem">{{ campaign.summary or "Summary will appear after consolidation and reviewer confirmation." }}</p>
+            </div>
+          </div>
+          <div class="vsc-stack">
+            <div class="vsc-card">
+              <div class="vsc-card__head">Pipeline Stages</div>
+              <div id="ov-phases" class="vsc-phase-list" style="padding:.6rem .85rem"></div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Loop Tracker</div>
+              <div class="vsc-loop-shell">
+                <div class="vsc-loop-stats">
+                  <div class="vsc-loop-stat"><strong id="ov-loop-current">0</strong><span>Current Loop</span></div>
+                  <div class="vsc-loop-stat"><strong id="ov-loop-done">0</strong><span>Completed</span></div>
+                  <div class="vsc-loop-stat"><strong id="ov-loop-limit">{{ campaign.config.get('workflow_loop_max', 10) }}</strong><span>Limit</span></div>
+                  <div class="vsc-loop-stat"><strong id="ov-loop-stage">Idle</strong><span>Stage</span></div>
+                </div>
+                <div class="vsc-loop-diagram-wrap">
+                  <div class="vsc-loop-diagram" id="ov-loop-diagram"></div>
+                </div>
+                <div class="vsc-loop-caption" id="ov-loop-caption">Loop tracker will update once specialist analysis begins.</div>
+              </div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Intake Snapshot</div>
+              <div id="ov-artifacts" class="vsc-item-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── WORKFLOW ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="workflow">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Workflow</span></div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title">Scanner Workflow</h2>
+              <p class="vsc-pane-hero__text">Track the campaign run across intake, triage, reviewer analysis, runtime validation, and final consolidation.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="wf-task-count">{{ campaign.agent_tasks|length }}</strong><span>Tasks</span></div>
+              <div class="vsc-pane-stat"><strong id="wf-memory-count">{{ campaign.memory_items|length }}</strong><span>Memory</span></div>
+              <div class="vsc-pane-stat"><strong id="wf-snapshot-count">{{ campaign.memory_snapshots|length }}</strong><span>Snapshots</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-two-col">
+          <div class="vsc-card">
+            <div class="vsc-card__head">Pipeline Stages</div>
+            <div id="wf-phases" class="vsc-phase-list" style="padding:.6rem .85rem"></div>
+          </div>
+          <div class="vsc-card">
+            <div class="vsc-card__head">Workflow Stages</div>
+            <div class="vsc-wf-steps">
+              <div class="vsc-wf-step"><div class="vsc-wf-step__n">1</div><div><strong>Intake & Localization</strong><p>Accept one repo URL or uploaded artifacts, create a dedicated workspace, and snapshot campaign settings.</p></div></div>
+              <div class="vsc-wf-step"><div class="vsc-wf-step__n">2</div><div><strong>Source-Aware Triage</strong><p>Classify artifacts, expand archives, map manifests/imports/dependencies, and harvest secret indicators before deep review.</p></div></div>
+              <div class="vsc-wf-step"><div class="vsc-wf-step__n">3</div><div><strong>Reviewer-Gated Issue Generation</strong><p>LLM agents propose issues from evidence, then the reviewer loop keeps only supported findings.</p></div></div>
+              <div class="vsc-wf-step"><div class="vsc-wf-step__n">4</div><div><strong>Docker Runtime Validation</strong><p>Repository and source-shaped inputs run inside a docker sandbox. Runtime logs are preserved under the campaign workspace.</p></div></div>
+              <div class="vsc-wf-step"><div class="vsc-wf-step__n">5</div><div><strong>Consolidation & Report Handoff</strong><p>Write summary, findings, workflow, and runtime artifacts into the workspace so operators can review them in the web IDE.</p></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-card">
+          <div class="vsc-card__head">Live Task Flow</div>
+          <div id="workflow-task-list" class="vsc-item-list"></div>
+        </div>
+      </section>
+
+      <!-- ─── ARTIFACTS ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="todos">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Todos</span></div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title">Workflow Todo Board</h2>
+              <p class="vsc-pane-hero__text">The planner regenerates and updates these tasks as each specialist loop receives context, investigates, reviews source, memorizes results, and prepares the next pass.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="todos-total">0</strong><span>Total</span></div>
+              <div class="vsc-pane-stat"><strong id="todos-open">0</strong><span>Open</span></div>
+              <div class="vsc-pane-stat"><strong id="todos-done">0</strong><span>Done</span></div>
+              <div class="vsc-pane-stat"><strong id="todos-loop-max">{{ campaign.config.get('workflow_loop_max', 10) }}</strong><span>Loop Max</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-card">
+          <div class="vsc-card__head">Planner Todo Queue</div>
+          <div id="todo-list" class="vsc-todo-grid"></div>
+        </div>
+      </section>
+
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="artifacts">
+        <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Artifacts</span></div>
+        <div class="vsc-two-col">
+          <div class="vsc-card">
+            <div class="vsc-card__head">Add Artifacts</div>
+            <form id="artifact-form" class="vsc-form" style="padding:.85rem 1rem" onsubmit="submitArtifacts(event)">
+              <label class="vsc-field"><span>Repository URL</span><input class="vsc-input" type="url" name="repo_url" placeholder="https://github.com/org/repo"></label>
+              <label class="vsc-field"><span>Upload Files</span><input class="vsc-input" type="file" name="artifacts" multiple></label>
+              <p class="vsc-hint">Runtime execution stays sandbox-gated. Unsupported profiles still flow through static triage and reviewer analysis.</p>
+              <button class="vsc-btn vsc-btn--primary" type="submit">⬆ Attach To Campaign</button>
+            </form>
+          </div>
+          <div class="vsc-card">
+            <div class="vsc-card__head">Artifact Inventory <span class="vsc-pill" id="art-count">{{ campaign.artifacts|length }}</span></div>
+            <div id="artifacts-list" class="vsc-item-list" style="padding:.75rem"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── FINDINGS ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="findings">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Findings</span><span class="vsc-breadcrumb__sub">Reviewer-approved output only</span></div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title">Consolidated Findings</h2>
+              <p class="vsc-pane-hero__text">Only issues supported by evidence and preserved through the reviewer loop are shown here.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="findings-total">{{ campaign.findings|length }}</strong><span>Total</span></div>
+              <div class="vsc-pane-stat"><strong id="findings-high">0</strong><span>High+</span></div>
+              <div class="vsc-pane-stat"><strong id="findings-medium">0</strong><span>Medium</span></div>
+              <div class="vsc-pane-stat"><strong id="findings-info">0</strong><span>Low/Info</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-card">
+          <div class="vsc-card__head">Finding Inventory</div>
+          <div id="findings-list" class="vsc-findings-grid"></div>
+        </div>
+      </section>
+
+      <!-- ─── FILES / IDE ─── -->
+      <section class="vsc-pane vsc-pane--hidden vsc-pane--ide" data-pane-content="files">
+        <div class="vsc-ide">
+          <div class="vsc-ide__explorer" id="vsc-explorer">
+            <div class="vsc-ide__explorer-head">
+              <div class="vsc-ide__explorer-head-main">
+                <span>EXPLORER</span>
+                <small id="workspace-folder-label">workspace/</small>
+              </div>
+              <div class="vsc-ide__explorer-head-actions">
+                <span class="vsc-pill" id="workspace-count-label">0 entries</span>
+                <button class="vsc-icon-btn" onclick="loadWorkspaceFiles()" title="Refresh">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="workspace-tree" class="vsc-ide__tree"></div>
+          </div>
+          <div class="vsc-ide__resizer" id="vsc-resizer"></div>
+          <div class="vsc-ide__editor">
+            <div class="vsc-ide__editor-tabs">
+              <div class="vsc-ide__editor-tab">
+                <svg viewBox="0 0 16 16" width="12" height="12" style="flex-shrink:0;opacity:.5;fill:currentColor"><path d="M1 1h10l4 4v10H1V1z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+                <span id="editor-path">No file selected</span>
+                <span class="vsc-ide__tab-ro">READ ONLY</span>
+              </div>
+            </div>
+            <div class="vsc-ide__monaco-wrap">
+              <div id="oec-monaco" style="position:absolute;inset:0"></div>
+              <div class="vsc-ide__welcome" id="vsc-welcome">
+                <div class="vsc-ide__welcome-inner">
+                  <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+                    <rect x="3" y="3" width="46" height="46" rx="8" stroke="var(--border-color)" stroke-width="1.5" stroke-dasharray="5 4"/>
+                    <path d="M16 26h20M26 16v20" stroke="var(--primary-color)" stroke-width="1.5" stroke-linecap="round" opacity=".5"/>
+                  </svg>
+                  <p>Select a file in the explorer to open it here.</p>
+                  <button class="vsc-btn vsc-btn--ghost" onclick="loadWorkspaceFiles()">Load Workspace</button>
+                </div>
+              </div>
+            </div>
+            <div class="vsc-ide__statusbar">
+              <span id="ide-lang-label">Plain Text</span>
+              <span id="ide-line-label">—</span>
+              <span id="ide-size-label">0 B</span>
+              <div style="flex:1"></div>
+              <span style="color:rgba(59,130,246,.7)">emmuOEC · Read Only</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── RUNTIME ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="runtime">
+        <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Runtime</span></div>
+        <div class="vsc-two-col">
+          <div class="vsc-card">
+            <div class="vsc-card__head">Runtime Events <span class="vsc-pill vsc-pill--warn" id="rt-count">{{ campaign.runtime_events|length }}</span></div>
+            <div id="runtime-list" class="vsc-item-list" style="padding:.75rem"></div>
+          </div>
+          <div class="vsc-card">
+            <div class="vsc-card__head">Runtime Policy</div>
+            <div style="padding:1rem">
+              <div class="vsc-policy-banner">🛡 Sandbox-Gated Execution</div>
+              <p class="vsc-body-text">V1 never executes uploaded apps or binaries on the host. Repository builds, APK execution, and native binaries require an explicit sandbox profile. When no profile exists, the campaign continues with static triage and logs the skipped runtime stage.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── CHAT ─── -->
+      <section class="vsc-pane vsc-pane--hidden vsc-pane--chat" data-pane-content="chat">
+        <div class="vsc-chat-shell">
+          <div class="vsc-chat-head">
+            <div class="vsc-breadcrumb" style="flex-shrink:0"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Chat</span></div>
+            <div class="vsc-chat-head__meta">
+              <span class="vsc-chat-chip">Markdown</span>
+              <span class="vsc-chat-chip">KaTeX</span>
+              <span class="vsc-chat-chip">UML / Mermaid</span>
+            </div>
+          </div>
+          <div id="chat-log" class="vsc-chat-log"></div>
+          <div class="vsc-chat-dock">
+          <form class="vsc-chat-form" onsubmit="sendCampaignChat(event)">
+            <textarea id="chat-input" class="vsc-chat-input" placeholder="Ask for deeper triage, request a reviewer pass, or continue a campaign thread…" rows="2" required></textarea>
+            <div class="vsc-chat-actions">
+              <span class="vsc-chat-hint">Supports tables, code fences, $math$, and mermaid diagrams.</span>
+              <button class="vsc-chat-send" type="submit" title="Send">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              </button>
+            </div>
+          </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── LOGS ─── -->
+      <section class="vsc-pane vsc-pane--hidden vsc-pane--logs" data-pane-content="logs">
+        <div class="vsc-log-shell">
+          <div class="vsc-log-toolbar">
+            <span>OUTPUT — Campaign Execution Log</span>
+            <button class="vsc-icon-btn" onclick="refresh()" title="Refresh">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            </button>
+          </div>
+          <pre id="logs-view" class="vsc-logs"></pre>
+        </div>
+      </section>
+
+      <!-- ─── AGENTS ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="agents">
+        <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Entities</span></div>
+        <div class="vsc-two-col">
+          <div class="vsc-card"><div class="vsc-card__head">Allowed For Execution</div><div id="allowed-agents" class="vsc-chip-cloud" style="padding:.85rem 1rem"></div></div>
+          <div class="vsc-card"><div class="vsc-card__head">Available Backends</div><div id="all-agents" class="vsc-chip-cloud" style="padding:.85rem 1rem"></div></div>
+        </div>
+      </section>
+
+      <!-- ─── SETTINGS ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="settings">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Settings</span></div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title">Campaign Settings</h2>
+              <p class="vsc-pane-hero__text">Adjust runtime policy, operator guidance, authorized entities, and Discord routing for this campaign.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="settings-agent-count">{{ campaign.allowed_agent_ids|length }}</strong><span>LLM Agents</span></div>
+              <div class="vsc-pane-stat"><strong id="settings-bridge-count">{{ bridge_count }}</strong><span>Bridges</span></div>
+              <div class="vsc-pane-stat"><strong id="settings-runtime-enabled">{% if campaign.config.get('enable_docker_runtime', True) %}ON{% else %}OFF{% endif %}</strong><span>Runtime</span></div>
+            </div>
+          </div>
+        </div>
+        <form id="settings-form" class="vsc-settings-layout" onsubmit="saveSettings(event)">
+          <div class="vsc-settings-col">
+            <div class="vsc-settings-group">
+              <div class="vsc-settings-group__title">General</div>
+              <label class="vsc-field"><span>Campaign Name</span><input class="vsc-input" type="text" id="settings-name" value="{{ campaign.name }}"></label>
+              <label class="vsc-field">
+                <span>Workflow Mode</span>
+                <select class="vsc-input vsc-input--select" id="settings-workflow-mode">
+                  <option value="standard">Standard</option>
+                  <option value="collaborative_swarm">Collaborative Swarm</option>
+                  <option value="single_bridge">Single Bridge</option>
+                  <option value="emmuaterasu">Emmuaterasu Multi-Agent</option>
+                </select>
+              </label>
+              <label class="vsc-field">
+                <span>Workflow Loop Max</span>
+                <input class="vsc-input" type="number" id="settings-workflow-loop-max" min="0" step="1" value="{{ campaign.config.get('workflow_loop_max', 10) }}" placeholder="10">
+              </label>
+              <label class="vsc-field"><span>Discord Channel ID</span><input class="vsc-input" type="text" id="settings-discord-channel-id" value="{{ campaign.config.get('discord_channel_id', '') }}" placeholder="Optional Discord channel ID"></label>
+              <label class="vsc-toggle-field"><input type="checkbox" id="settings-discord-threads" {% if campaign.config.get('discord_verbose_threads', True) %}checked{% endif %}><span>Create dedicated Discord thread for this campaign</span></label>
+              <label class="vsc-toggle-field"><input type="checkbox" id="settings-enable-runtime" {% if campaign.config.get('enable_docker_runtime', True) %}checked{% endif %}><span>Enable docker runtime for supported inputs</span></label>
+            </div>
+            <div class="vsc-settings-group">
+              <div class="vsc-settings-group__title">Runtime & Notes</div>
+              <label class="vsc-field"><span>Docker Runtime Command</span><textarea class="vsc-input vsc-input--code" id="settings-runtime-command" placeholder="Optional shell snippet to run inside the docker sandbox.">{{ campaign.config.get('runtime_command', '') }}</textarea></label>
+              <label class="vsc-field"><span>Operator Notes</span><textarea class="vsc-input" id="settings-operator-notes" placeholder="Instructions, scope notes, or review requests for this run.">{{ campaign.config.get('operator_notes', '') }}</textarea></label>
+              <label class="vsc-field"><span>Operator Instructions</span><textarea class="vsc-input" id="settings-operator-instructions" placeholder="Focus areas, review priorities, or special handling guidance.">{{ campaign.config.get('operator_instructions', '') }}</textarea></label>
+            </div>
+          </div>
+          <div class="vsc-settings-col">
+            <div class="vsc-settings-group">
+              <div class="vsc-settings-group__title">LLM Agents</div>
+              <div id="settings-agent-options" class="vsc-agent-grid"></div>
+            </div>
+            <div class="vsc-settings-group">
+              <div class="vsc-settings-group__title">Bridge Backends</div>
+              <div id="settings-bridge-options" class="vsc-agent-grid"></div>
+            </div>
+            <div class="vsc-settings-savebar">
+              <div>
+                <strong>Apply configuration changes</strong>
+                <span>Updates affect future routing, runtime, and campaign coordination.</span>
+              </div>
+              <button class="vsc-btn vsc-btn--primary" type="submit">💾 Save Settings</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- ─── PLUGINS ─── -->
+      {% for plugin in ui_plugins %}
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="plugin-{{ plugin.id }}">
+        <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>{{ plugin.name }}</span></div>
+        <div id="plugin-{{ plugin.id }}-list" class="vsc-findings-grid"></div>
+      </section>
+      {% endfor %}
+
+    </div><!-- /vsc-content -->
+
+    <!-- VS Code-style statusbar -->
+    <div class="vsc-statusbar">
+      <button class="vsc-statusbar__btn" onclick="toggleMobileSidebar()">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        emmuOEC
+      </button>
+      <span class="vsc-statusbar__item">
+        <span class="vsc-dot vsc-dot--sm vsc-dot--idle" id="sb-dot-bar"></span>
+        <span id="sb-status-bar">{{ campaign.status }}</span>
+      </span>
+      <span class="vsc-statusbar__item" id="sb-phase-bar">{{ campaign.current_phase or 'Idle' }}</span>
+      <span class="vsc-statusbar__spacer"></span>
+      <span class="vsc-statusbar__item" id="sb-pct-bar">{{ campaign.progress or 0 }}%</span>
+      <span class="vsc-statusbar__item">{{ authorized_count }} entities</span>
+    </div>
+
+  </div><!-- /vsc-main -->
+
+  <!-- Mobile backdrop -->
+  <div class="vsc-backdrop" id="vsc-backdrop" onclick="toggleMobileSidebar(false)"></div>
+
+</div><!-- /vsc-root -->
+
+<script>
+/* ══════════════════════════════════════
+   emmuOEC Campaign Detail JS
+══════════════════════════════════════ */
+let editor = null, currentFile = '', currentTreePath = '', activePane = 'overview';
+const openTabs = new Set(['overview']);
+
+const esc = v => String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+const $ = id => document.getElementById(id);
+const qs = s => document.querySelector(s);
+const qsa = s => document.querySelectorAll(s);
+const SCLS = s => s==='Completed'?'ok':s==='Running'?'run':s==='Error'?'err':'idle';
+const formatBytes = n => {
+  const size = Number(n||0);
+  if(!Number.isFinite(size) || size <= 0) return '0 B';
+  const units = ['B','KB','MB','GB'];
+  const exp = Math.min(Math.floor(Math.log(size)/Math.log(1024)), units.length-1);
+  const value = size / (1024 ** exp);
+  return `${value >= 10 || exp === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exp]}`;
+};
+let chatMarkdown = null;
+let chatMermaidStarted = false;
+let loopMermaidCounter = 0;
+const LOOP_STAGE_ORDER = ['receive','investigate','source_review','memorize_evaluations','save_new_findings','memorize','next_loop'];
+const LOOP_STAGE_LABELS = {
+  receive: 'Receive',
+  investigate: 'Investigate',
+  source_review: 'Source Review',
+  memorize_evaluations: 'Memorize / Evaluations',
+  save_new_findings: 'Save New Findings',
+  memorize: 'Memorize',
+  next_loop: 'Next Loop'
+};
+
+function getChatMarkdown() {
+  if (chatMarkdown) return chatMarkdown;
+  if (typeof window.markdownit !== 'function') return null;
+  const md = window.markdownit({
+    html: false,
+    linkify: true,
+    breaks: true,
+    typographer: true
+  });
+  if (typeof window.markdownitKatex === 'function') {
+    md.use(window.markdownitKatex);
+  }
+  const defaultFence = md.renderer.rules.fence || function(tokens, idx, options, env, self) {
+    return self.renderToken(tokens, idx, options);
+  };
+  md.renderer.rules.fence = function(tokens, idx, options, env, self) {
+    const token = tokens[idx];
+    const info = String(token.info || '').trim().toLowerCase();
+    if (['mermaid', 'uml'].includes(info)) {
+      return `<div class="mermaid">${md.utils.escapeHtml(token.content)}</div>`;
+    }
+    return defaultFence(tokens, idx, options, env, self);
+  };
+  chatMarkdown = md;
+  return chatMarkdown;
+}
+
+function renderChatMarkdown(text) {
+  const source = String(text || '');
+  const md = getChatMarkdown();
+  const raw = md ? md.render(source) : `<p>${esc(source).replace(/\n/g, '<br>')}</p>`;
+  if (window.DOMPurify) {
+    return window.DOMPurify.sanitize(raw, {
+      USE_PROFILES: { html: true },
+      ADD_TAGS: ['svg', 'path', 'line', 'marker', 'foreignObject'],
+      ADD_ATTR: ['viewBox', 'd', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'marker-end', 'transform', 'style', 'class']
+    });
+  }
+  return raw;
+}
+
+async function enhanceChatMarkdown(root) {
+  if (!root) return;
+  if (window.mermaid && !chatMermaidStarted) {
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'loose', theme: 'dark' });
+    chatMermaidStarted = true;
+  }
+  const mermaidBlocks = root.querySelectorAll('.mermaid');
+  if (window.mermaid && mermaidBlocks.length) {
+    try {
+      await window.mermaid.run({ nodes: mermaidBlocks });
+    } catch (_) {}
+  }
+}
+
+function parseLoopIndex(text) {
+  const match = /loop\s+(\d+)/i.exec(String(text || ''));
+  return match ? Number(match[1]) : 0;
+}
+
+function deriveLoopStage(data) {
+  const phase = String(data.current_phase || '').toLowerCase();
+  const step = String(data.current_step || '').toLowerCase();
+  if (phase !== 'specialist analysis') {
+    if (data.status === 'Completed' || phase === 'runtime analysis' || phase === 'consolidation' || phase === 'completed') {
+      return 'next_loop';
+    }
+    return 'receive';
+  }
+  if (step.includes('source code review')) return 'source_review';
+  if (step.includes('memorize / evaluations')) return 'memorize_evaluations';
+  if (step.includes('save new findings')) return 'save_new_findings';
+  if (step.includes('next loop')) return 'next_loop';
+  if (step.includes('investigate')) return 'investigate';
+  if (step.includes('memorize')) return 'memorize';
+  if (step.includes('receive')) return 'receive';
+  return 'receive';
+}
+
+function deriveLoopState(data) {
+  const loopTasks = (data.agent_tasks || [])
+    .filter(it => it.task_type === 'loop')
+    .sort((a, b) => Number((a.metadata || {}).loop_index || 0) - Number((b.metadata || {}).loop_index || 0));
+  const activeTask = loopTasks.find(it => ['in_progress', 'blocked'].includes(String(it.status || '').toLowerCase()));
+  const currentLoop = parseLoopIndex(data.current_step) || Number(((activeTask || {}).metadata || {}).loop_index || 0) || loopTasks.length || 0;
+  const completedLoops = loopTasks.filter(it => String(it.status || '').toLowerCase() === 'completed').length;
+  const stage = deriveLoopStage(data);
+  const stageIndex = Math.max(0, LOOP_STAGE_ORDER.indexOf(stage));
+  const loopLimitRaw = (data.config || {}).workflow_loop_max;
+  const loopLimit = Number.isFinite(Number(loopLimitRaw)) ? Number(loopLimitRaw) : 10;
+  return {
+    currentLoop,
+    completedLoops,
+    loopLimit,
+    stage,
+    stageIndex,
+    phase: data.current_phase || 'Idle',
+    step: data.current_step || 'Waiting',
+    status: data.status || 'Idle'
+  };
+}
+
+function buildLoopMermaid(state) {
+  const nodeIds = ['A','B','C','D','E','F','G'];
+  const nodeStages = ['receive','investigate','source_review','memorize_evaluations','save_new_findings','memorize','next_loop'];
+  const nodeLabels = [
+    'Receive',
+    'Investigate',
+    'Source Code<br/>Review',
+    'Memorize<br/>Evaluations',
+    'Save New<br/>Findings',
+    'Memorize',
+    'Next Loop'
+  ];
+  const lines = [
+    'flowchart LR',
+    'A["Receive"] --> B["Investigate"] --> C["Source Code<br/>Review"] --> D["Memorize<br/>Evaluations"] --> E["Save New<br/>Findings"] --> F["Memorize"] --> G["Next Loop"]',
+    'G --> A',
+    'classDef pending fill:#0f172a,stroke:#334155,color:#cbd5e1,stroke-width:1.3px;',
+    'classDef done fill:#052e2b,stroke:#10b981,color:#d1fae5,stroke-width:1.5px;',
+    'classDef active fill:#172554,stroke:#60a5fa,color:#dbeafe,stroke-width:2px;',
+    'classDef blocked fill:#3f1319,stroke:#ef4444,color:#fee2e2,stroke-width:2px;'
+  ];
+  nodeIds.forEach((id, index) => {
+    const stageKey = nodeStages[index];
+    let cls = 'pending';
+    if (state.status === 'Error') {
+      cls = index <= state.stageIndex ? 'blocked' : 'pending';
+    } else if (state.status === 'Completed' || state.phase === 'Runtime Analysis' || state.phase === 'Consolidation' || state.phase === 'Completed') {
+      cls = 'done';
+    } else if (index < state.stageIndex) {
+      cls = 'done';
+    } else if (index === state.stageIndex) {
+      cls = 'active';
+    }
+    lines.push(`class ${id} ${cls};`);
+  });
+  return lines.join('\n');
+}
+
+async function renderLoopOverview(data) {
+  const loopState = deriveLoopState(data);
+  const currentLoopLabel = loopState.currentLoop || (loopState.status === 'Idle' ? 0 : 1);
+  const loopLimitLabel = loopState.loopLimit === 0 ? '∞' : loopState.loopLimit;
+  if ($('ov-loop-current')) $('ov-loop-current').textContent = String(currentLoopLabel);
+  if ($('ov-loop-done')) $('ov-loop-done').textContent = String(loopState.completedLoops);
+  if ($('ov-loop-limit')) $('ov-loop-limit').textContent = String(loopLimitLabel);
+  if ($('ov-loop-stage')) $('ov-loop-stage').textContent = LOOP_STAGE_LABELS[loopState.stage] || 'Idle';
+  if ($('ov-loop-caption')) {
+    $('ov-loop-caption').textContent =
+      `Status: ${loopState.status}. ` +
+      `Phase: ${loopState.phase}. ` +
+      `Current step: ${loopState.step}. ` +
+      `Completed loops: ${loopState.completedLoops}.`;
+  }
+  const host = $('ov-loop-diagram');
+  if (!host) return;
+  if (!window.mermaid) {
+    host.innerHTML = `<div class="vsc-empty">Mermaid unavailable.</div>`;
+    return;
+  }
+  if (!chatMermaidStarted) {
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'loose', theme: 'dark' });
+    chatMermaidStarted = true;
+  }
+  try {
+    loopMermaidCounter += 1;
+    const renderId = `oec-loop-${loopMermaidCounter}`;
+    const rendered = await window.mermaid.render(renderId, buildLoopMermaid(loopState));
+    host.innerHTML = rendered.svg;
+  } catch (_) {
+    host.innerHTML = `<div class="vsc-empty">Loop diagram could not be rendered.</div>`;
+  }
+}
+
+/* ── Mobile sidebar ── */
+function toggleMobileSidebar(force) {
+  const open = typeof force==='boolean' ? force : !document.body.classList.contains('vsc-mob-open');
+  document.body.classList.toggle('vsc-mob-open', open);
+  $('vsc-backdrop').classList.toggle('vsc-backdrop--show', open);
+}
+window.addEventListener('resize', () => { if(window.innerWidth>=900) document.body.classList.remove('vsc-mob-open'); });
+
+/* ── Tab management ── */
+const TAB_COLORS = {overview:'#3b82f6',files:'#10b981',findings:'#ef4444',artifacts:'#f59e0b',runtime:'#a78bfa',chat:'#06b6d4',workflow:'#f97316',todos:'#14b8a6',logs:'#6b7280',agents:'#8b5cf6',settings:'#71717a'};
+const TAB_LABELS = {overview:'Overview',files:'Explorer',findings:'Findings',artifacts:'Artifacts',runtime:'Runtime',chat:'Chat',workflow:'Workflow',todos:'Todos',logs:'Logs',agents:'Entities',settings:'Settings'};
+
+function ensureTab(pane) {
+  if(openTabs.has(pane)) return;
+  openTabs.add(pane);
+  const btn = document.createElement('button');
+  btn.className = 'vsc-tab'; btn.dataset.pane = pane;
+  const label = TAB_LABELS[pane] || pane.replace('plugin-','Plugin: ');
+  const color = TAB_COLORS[pane] || '#71717a';
+  btn.innerHTML = `<span class="vsc-tab__dot" style="background:${color}"></span>${esc(label)}<span class="vsc-tab__x" onclick="event.stopPropagation();closeTab('${pane}')">×</span>`;
+  btn.addEventListener('click', () => openPane(pane));
+  $('vsc-tabs').appendChild(btn);
+}
+function closeTab(pane) {
+  if(!openTabs.has(pane)) return;
+  openTabs.delete(pane);
+  const tab = $('vsc-tabs').querySelector(`[data-pane="${pane}"]`);
+  if(tab) tab.remove();
+  if(activePane===pane){ const rem=Array.from(openTabs); openPane(rem.length?rem[rem.length-1]:'overview'); }
+}
+
+/* ── Pane navigation ── */
+function openPane(name) {
+  const el = qs(`.vsc-pane[data-pane-content="${name}"]`);
+  const use = el ? name : 'overview';
+  activePane = use; ensureTab(use);
+  qsa('.vsc-act[data-pane]').forEach(b=>b.classList.toggle('active',b.dataset.pane===use));
+  qsa('.vsc-tab[data-pane]').forEach(b=>b.classList.toggle('active',b.dataset.pane===use));
+  qsa('.vsc-pane[data-pane-content]').forEach(p=>p.classList.toggle('vsc-pane--hidden',p.dataset.paneContent!==use));
+  if(use==='files'){initMonaco();loadWorkspaceFiles();}
+  if(window.innerWidth<900) toggleMobileSidebar(false);
+}
+qsa('.vsc-act[data-pane]').forEach(b=>b.addEventListener('click',()=>openPane(b.dataset.pane)));
+qsa('.vsc-tab[data-pane]').forEach(b=>b.addEventListener('click',()=>openPane(b.dataset.pane)));
+
+/* ── List helper ── */
+function list(id, items, fn, empty) {
+  const n=$(id); if(!n) return;
+  n.innerHTML = items&&items.length ? items.map(fn).join('') : `<div class="vsc-empty">${esc(empty)}</div>`;
+}
+
+/* ── Phase renderer ── */
+function renderPhases(id, data) {
+  const ci=PHASES.indexOf(data.current_phase);
+  const html=PHASES.map((p,i)=>{
+    const st=(data.status==='Completed'||(ci!==-1&&i<ci))?'done':p===data.current_phase?'active':'pending';
+    return `<div class="vsc-phase-item vsc-phase-item--${st}"><div class="vsc-phase-item__dot">${i+1}</div><div class="vsc-phase-item__body"><strong>${esc(p)}</strong><span>${st==='done'?'✓ Complete':st==='active'?'⟳ Running':'Queued'}</span></div></div>`;
+  }).join('');
+  const el=$(id); if(el) el.innerHTML=html;
+}
+
+/* ── Agents ── */
+function renderAgents(ids) {
+  const allowedAgentIds=new Set(ids||[]);
+  const bridgeAllowed=new Set((state.config||{}).allowed_bridge_ids||[]);
+  const allow=new Set([...allowedAgentIds,...bridgeAllowed]);
+  const merged=[...(AGENTS||[]).map(a=>({...a,type:a.type||'LLM'})),...(BRIDGES||[]).map(b=>({...b,type:'Bridge'}))];
+
+  list('allowed-agents',Array.from(allow).map(id=>({id})),it=>`<span class="vsc-chip vsc-chip--active">${esc(it.id)}</span>`,'No authorized entities recorded.');
+  list('all-agents',merged,a=>`<span class="vsc-chip${allow.has(a.id)?'':' vsc-chip--muted'}">${esc(a.name||a.id)} <small>${esc(a.type)}</small></span>`,'No system agents discovered.');
+
+  const sbEnt=$('sb-entities'); if(sbEnt) sbEnt.innerHTML=Array.from(allow).map(id=>`<span class="vsc-chip">${esc(id)}</span>`).join('')||`<span class="vsc-empty">None</span>`;
+
+  const sOpts=$('settings-agent-options');
+  if(sOpts) sOpts.innerHTML=(AGENTS||[]).map(a=>`<label class="vsc-agent-card"><input type="checkbox" value="${esc(a.id)}"${allowedAgentIds.has(a.id)?' checked':''}><div><strong>${esc(a.name||a.id)}</strong><span>${esc(a.description||a.type||'LLM agent')}</span></div></label>`).join('');
+
+  const bOpts=$('settings-bridge-options');
+  if(bOpts){const sel=(state.config||{}).allowed_bridge_ids||[];bOpts.innerHTML=BRIDGES.length?BRIDGES.map(b=>`<label class="vsc-agent-card"><input type="checkbox" value="${esc(b.id)}"${sel.includes(b.id)?' checked':''}><div><strong>${esc(b.name||b.id)}</strong><span>${esc(b.description||'Bridge integration')}</span></div></label>`).join(''):`<div class="vsc-empty">No bridges available.</div>`;}
+}
+
+/* ── Plugins ── */
+function renderPlugins(data) {
+  PLUGINS.forEach(p=>{
+    const items=(data.plugin_data||{})[p.id]||[];
+    const btn=qs(`[data-plugin-id="${p.id}"]`);
+    if(btn){btn.classList.toggle('vsc-act--hidden',!items.length);const b=btn.querySelector('.vsc-act__badge');if(b)b.textContent=items.length;}
+    if(!items.length&&activePane==='plugin-'+p.id) openPane('overview');
+    let fn;try{fn=new Function('it',p.render_js);}catch(_){fn=it=>`<div class="vsc-finding-card"><pre class="vsc-evidence">${esc(JSON.stringify(it,null,2))}</pre></div>`;}
+    list('plugin-'+p.id+'-list',items,it=>{try{return fn(it);}catch(_){return `<div class="vsc-finding-card"><pre class="vsc-evidence">${esc(JSON.stringify(it,null,2))}</pre></div>`;};},'No plugin data available.');
+  });
+}
+
+function openFileRef(path){if(!path)return;openPane('files');setTimeout(()=>loadWorkspaceFile(path),200);}
+
+/* ── Main render ── */
+function render(data) {
+  state=data;
+  if($('sb-name'))$('sb-name').textContent=data.name||'Campaign';
+  if($('sb-phase'))$('sb-phase').textContent=(data.current_phase||'Idle')+' › '+(data.current_step||'Waiting');
+  if($('sb-dot'))$('sb-dot').className='vsc-dot vsc-dot--'+SCLS(data.status);
+  if($('sb-status'))$('sb-status').textContent=data.status||'Idle';
+  if($('sb-summary'))$('sb-summary').textContent=data.summary||'Open-source and executable scanning with source triage, docker runtime, and reviewer-gated findings.';
+  if($('sb-progress-fill')){$('sb-progress-fill').style.width=(data.progress||0)+'%';$('sb-progress-fill').className='vsc-sb-progress__fill'+(data.status==='Running'?' vsc-sb-progress__fill--live':'');}
+  if($('sb-progress-pct'))$('sb-progress-pct').textContent=(data.progress||0)+'%';
+  if($('sb-progress-phase'))$('sb-progress-phase').textContent=data.current_phase||'Idle';
+
+  const pill=$('hdr-status');
+  if(pill){pill.className='vsc-status-pill vsc-status-pill--'+SCLS(data.status);pill.innerHTML=(data.status==='Running'?'<span class="vsc-dot vsc-dot--run vsc-dot--sm"></span>':'')+esc(data.status||'Idle');}
+
+  if($('btn-start'))$('btn-start').disabled=data.status==='Running';
+  if($('btn-pause'))$('btn-pause').disabled=data.status!=='Running';
+  if($('btn-resume'))$('btn-resume').disabled=data.status==='Running';
+
+  if($('vsc-progress-fill')){$('vsc-progress-fill').style.width=(data.progress||0)+'%';$('vsc-progress-fill').className='vsc-progress-fill'+(data.status==='Running'?' vsc-progress-fill--live':'');}
+
+  if($('sb-dot-bar'))$('sb-dot-bar').className='vsc-dot vsc-dot--sm vsc-dot--'+SCLS(data.status);
+  if($('sb-status-bar'))$('sb-status-bar').textContent=data.status||'Idle';
+  if($('sb-phase-bar'))$('sb-phase-bar').textContent=data.current_phase||'Idle';
+  if($('sb-pct-bar'))$('sb-pct-bar').textContent=(data.progress||0)+'%';
+  if($('bc-name'))$('bc-name').textContent=data.name||'Campaign';
+  if($('bc-phase'))$('bc-phase').textContent=(data.current_phase||'Idle')+' · '+(data.current_step||'Waiting');
+
+  const counts=[['artifacts','kpi-artifacts','aact-artifacts','sbm-artifacts'],['findings','kpi-findings','aact-findings','sbm-findings'],['runtime_events','kpi-runtime','aact-runtime','sbm-runtime'],['workspace_files','kpi-files','aact-files','sbm-files'],['messages','kpi-messages','aact-chat',null]];
+  counts.forEach(([k,kid,aid,sbid])=>{const v=(data[k]||[]).length;if($(kid))$(kid).textContent=v;if($(aid))$(aid).textContent=v;if(sbid&&$(sbid))$(sbid).textContent=v;});
+  const eCnt=(data.allowed_agent_ids||[]).length+(((data.config||{}).allowed_bridge_ids||[]).length);
+  if($('aact-agents'))$('aact-agents').textContent=eCnt;
+  if($('sb-entity-count'))$('sb-entity-count').textContent=eCnt;
+
+  [['manifests','bk-manifests'],['dependencies','bk-dependencies'],['secrets','bk-secrets'],['services','bk-services'],['imports','bk-imports'],['sbom','bk-sbom']].forEach(([k,id])=>{const el=$(id);if(el)el.textContent=(data[k]||[]).length;});
+
+  if($('ov-summary'))$('ov-summary').textContent=data.summary||'Summary will appear after consolidation and reviewer confirmation.';
+  list('ov-artifacts',(data.artifacts||[]).slice(0,5),it=>`<div class="vsc-list-row"><span class="vsc-list-row__icon">📄</span><div><strong>${esc(it.artifact_kind||'artifact')}</strong><small>${esc(it.source_ref||it.local_path||it.id)}</small></div></div>`,'No artifacts ingested yet.');
+  list('ov-findings',(data.findings||[]).slice(0,5),it=>{const sev=(it.severity||'info').toLowerCase();return`<div class="vsc-list-row vsc-list-row--${sev}"><span class="vsc-sev-dot vsc-sev-dot--${sev}"></span><div><strong>${esc(it.title||'Finding')}</strong><small>${esc(it.category||'issue')} · ${esc(it.severity||'info')}</small></div></div>`;},'No findings confirmed yet.');
+
+  if($('art-count'))$('art-count').textContent=(data.artifacts||[]).length;
+  list('artifacts-list',data.artifacts||[],it=>`<div class="vsc-list-row vsc-list-row--artifact"><span class="vsc-list-row__icon">📦</span><div><strong>${esc(it.source_ref||it.local_path||it.id)}</strong><div class="vsc-chip-row"><span class="vsc-chip">${esc(it.artifact_kind||'file')}</span><span class="vsc-chip">${esc(it.status||'unknown')}</span><span class="vsc-chip">${esc(it.detected_type||'unclassified')}</span></div></div></div>`,'No artifacts attached to this campaign.');
+
+  list('findings-list',data.findings||[],it=>{
+    const sev=(it.severity||'info').toLowerCase();
+    const category=esc(it.category||'issue');
+    const fileRef=it.file_ref
+      ? `<button class="vsc-link-btn vsc-link-btn--file" type="button" onclick="openFileRef('${esc(it.file_ref)}')">${esc(it.file_ref)}</button>`
+      : '<span class="vsc-chip vsc-chip--muted">no file ref</span>';
+    return `<div class="vsc-finding-card vsc-finding-card--${sev}">
+      <div class="vsc-finding-card__head">
+        <span class="vsc-sev-badge vsc-sev-badge--${sev}">${esc((it.severity||'info').toUpperCase())}</span>
+        <strong>${esc(it.title||'Finding')}</strong>
+      </div>
+      <div class="vsc-finding-card__meta">
+        <span class="vsc-chip">${category}</span>
+        ${fileRef}
+      </div>
+      <p class="vsc-finding-card__desc">${esc(it.description||'')}</p>
+      ${it.evidence?`<pre class="vsc-evidence">${esc(it.evidence)}</pre>`:''}
+    </div>`;
+  },'No findings have been consolidated yet.');
+  const allFindings = data.findings || [];
+  const severityCounts = {high:0, medium:0, info:0};
+  allFindings.forEach(it => {
+    const sev = String(it.severity || 'info').toLowerCase();
+    if(sev === 'critical' || sev === 'high') severityCounts.high += 1;
+    else if(sev === 'medium') severityCounts.medium += 1;
+    else severityCounts.info += 1;
+  });
+  if($('findings-total')) $('findings-total').textContent = allFindings.length;
+  if($('findings-high')) $('findings-high').textContent = severityCounts.high;
+  if($('findings-medium')) $('findings-medium').textContent = severityCounts.medium;
+  if($('findings-info')) $('findings-info').textContent = severityCounts.info;
+
+  if($('rt-count'))$('rt-count').textContent=(data.runtime_events||[]).length;
+  list('runtime-list',data.runtime_events||[],it=>`<div class="vsc-list-row vsc-list-row--artifact"><span class="vsc-list-row__icon">⚙</span><div><strong>${esc(it.artifact_kind||'artifact')} / ${esc(it.status||'unknown')}</strong><p class="vsc-note">${esc(it.reason||'')}</p>${it.log_path?`<button class="vsc-link-btn" type="button" onclick="openFileRef('${esc(it.log_path)}')">Open Log →</button>`:''}</div></div>`,'No runtime decisions recorded yet.');
+
+  list('chat-log',data.messages||[],it=>`<article class="vsc-msg vsc-msg--${esc(it.role||'agent')}"><div class="vsc-msg__role">${esc(it.role||'agent')}</div><div class="vsc-msg__text vsc-msg__markdown">${renderChatMarkdown(it.text||'')}</div></article>`,'No chat history yet.');
+  const cl=$('chat-log');if(cl){ enhanceChatMarkdown(cl); cl.scrollTop=cl.scrollHeight; }
+
+  if($('logs-view'))$('logs-view').textContent=data.logs||'';
+
+  if($('settings-name'))$('settings-name').value=data.name||'';
+  try{$('settings-workflow-mode').value=(data.config||{}).workflow_mode||'standard';}catch(_){}
+  if($('settings-workflow-loop-max'))$('settings-workflow-loop-max').value=(data.config||{}).workflow_loop_max ?? 10;
+  if($('settings-runtime-command'))$('settings-runtime-command').value=(data.config||{}).runtime_command||'';
+  if($('settings-operator-notes'))$('settings-operator-notes').value=(data.config||{}).operator_notes||'';
+  if($('settings-operator-instructions'))$('settings-operator-instructions').value=(data.config||{}).operator_instructions||'';
+  if($('settings-discord-channel-id'))$('settings-discord-channel-id').value=(data.config||{}).discord_channel_id||'';
+  if($('settings-discord-threads'))$('settings-discord-threads').checked=(data.config||{}).discord_verbose_threads!==false;
+  if($('settings-enable-runtime'))$('settings-enable-runtime').checked=(data.config||{}).enable_docker_runtime!==false;
+  if($('settings-agent-count')) $('settings-agent-count').textContent = (data.allowed_agent_ids||[]).length;
+  if($('settings-bridge-count')) $('settings-bridge-count').textContent = (((data.config||{}).allowed_bridge_ids)||[]).length;
+  if($('settings-runtime-enabled')) $('settings-runtime-enabled').textContent = ((data.config||{}).enable_docker_runtime!==false) ? 'ON' : 'OFF';
+  if($('wf-task-count')) $('wf-task-count').textContent = (data.agent_tasks||[]).length;
+  if($('wf-memory-count')) $('wf-memory-count').textContent = (data.memory_items||[]).length;
+  if($('wf-snapshot-count')) $('wf-snapshot-count').textContent = (data.memory_snapshots||[]).length;
+  list('workflow-task-list',(data.agent_tasks||[]).filter(it => it.task_type !== 'todo').slice(0,8),it=>`<div class="vsc-list-row"><span class="vsc-sev-dot vsc-sev-dot--${it.status==='completed'?'low':it.status==='error'?'high':it.status==='in_progress'?'medium':'info'}"></span><div><strong>${esc(it.title||it.id||'Task')}</strong><small>${esc(it.status||'pending')} · ${esc(it.owner||'system')}</small><p>${esc(it.details||'')}</p></div></div>`,'No workflow task events recorded yet.');
+
+  const todoTasks = (data.agent_tasks||[]).filter(it => it.task_type === 'todo');
+  const openTodoTasks = todoTasks.filter(it => !['completed','closed','cancelled'].includes(String(it.status||'').toLowerCase()));
+  const doneTodoTasks = todoTasks.filter(it => ['completed','closed'].includes(String(it.status||'').toLowerCase()));
+  if($('aact-todos')) $('aact-todos').textContent = openTodoTasks.length;
+  if($('todos-total')) $('todos-total').textContent = todoTasks.length;
+  if($('todos-open')) $('todos-open').textContent = openTodoTasks.length;
+  if($('todos-done')) $('todos-done').textContent = doneTodoTasks.length;
+  if($('todos-loop-max')) $('todos-loop-max').textContent = ((data.config||{}).workflow_loop_max ?? 10);
+  list('todo-list', todoTasks, it => {
+    const status = String(it.status || 'pending').toLowerCase();
+    const loopRef = it.metadata && it.metadata.loop_index ? `Loop ${it.metadata.loop_index}` : 'Planner';
+    return `<article class="vsc-todo-card vsc-todo-card--${esc(status)}">` +
+      `<div class="vsc-todo-card__head">` +
+        `<span class="vsc-status-chip vsc-status-chip--${esc(status)}">${esc(status.replace('_',' '))}</span>` +
+        `<strong>${esc(it.title || it.id || 'Todo')}</strong>` +
+        `<span class="vsc-todo-card__meta">${esc(loopRef)} · P${esc(it.priority || 50)}</span>` +
+      `</div>` +
+      `<p class="vsc-todo-card__body">${esc(it.details || 'No details recorded.')}</p>` +
+      `<div class="vsc-todo-card__foot"><span>${esc(it.owner || 'planner')}</span><span>${esc(it.task_type || 'todo')}</span></div>` +
+    `</article>`;
+  }, 'No planner todos generated yet.');
+
+  renderAgents(data.allowed_agent_ids||[]);
+  renderPhases('sb-phases',data);
+  renderPhases('ov-phases',data);
+  renderPhases('wf-phases',data);
+  renderLoopOverview(data);
+  renderPlugins(data);
+}
+
+/* ── Monaco ── */
+function guessLang(path) {
+  const ext=(path||'').split('.').pop().toLowerCase();
+  return {py:'python',js:'javascript',ts:'typescript',json:'json',md:'markdown',html:'html',css:'css',xml:'xml',yml:'yaml',yaml:'yaml',sh:'shell',bash:'shell',rs:'rust',go:'go',rb:'ruby',php:'php',c:'c',cpp:'cpp',cs:'csharp',java:'java'}[ext]||'plaintext';
+}
+
+function initMonaco() {
+  if(editor) return;
+  require.config({paths:{vs:'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs'}});
+  require(['vs/editor/editor.main'],function(){
+    monaco.editor.defineTheme('oec',{
+      base:'vs-dark',inherit:true,
+      rules:[
+        {token:'comment',foreground:'4a5568',fontStyle:'italic'},{token:'string',foreground:'9ece6a'},
+        {token:'keyword',foreground:'7aa2f7',fontStyle:'bold'},{token:'number',foreground:'ff9e64'},
+        {token:'type',foreground:'2ac3de'},{token:'function',foreground:'e0af68'},
+      ],
+      colors:{
+        'editor.background':'#0d1117','editor.foreground':'#c9d1d9',
+        'editor.lineHighlightBackground':'#161b22','editorLineNumber.foreground':'#30363d',
+        'editorLineNumber.activeForeground':'#6e7681','editor.selectionBackground':'#1f3a5c',
+        'editorCursor.foreground':'#58a6ff','scrollbarSlider.background':'#21262d80',
+        'scrollbarSlider.hoverBackground':'#30363d','editorGutter.background':'#0d1117',
+        'editorIndentGuide.background':'#21262d','editorBracketMatch.background':'#1f3a5c',
+        'editorBracketMatch.border':'#3b82f6',
+      }
+    });
+    editor=monaco.editor.create($('oec-monaco'),{
+      value:'',language:'plaintext',theme:'oec',readOnly:true,
+      automaticLayout:true,minimap:{enabled:window.innerWidth>1200,scale:1},
+      fontSize:13,fontFamily:"'JetBrains Mono','Fira Code','Cascadia Code',monospace",
+      lineHeight:21,letterSpacing:0.3,scrollBeyondLastLine:false,
+      renderWhitespace:'selection',folding:true,bracketPairColorization:{enabled:true},
+      smoothScrolling:true,cursorBlinking:'smooth',cursorSmoothCaretAnimation:'on',
+      padding:{top:8,bottom:8},overviewRulerBorder:false,renderLineHighlight:'gutter',
+      scrollbar:{verticalScrollbarSize:6,horizontalScrollbarSize:6},
+    });
+    const welcome=$('vsc-welcome');if(welcome)welcome.style.display='none';
+    if(currentFile)loadWorkspaceFile(currentFile);
+  });
+}
+
+/* ── Explorer resize ── */
+(function(){
+  const resizer=$('vsc-resizer'),explorer=$('vsc-explorer');
+  if(!resizer||!explorer)return;
+  let sx,sw;
+  resizer.addEventListener('mousedown',e=>{sx=e.clientX;sw=explorer.offsetWidth;document.addEventListener('mousemove',onM);document.addEventListener('mouseup',onU);e.preventDefault();});
+  function onM(e){const w=Math.max(120,Math.min(500,sw+e.clientX-sx));explorer.style.width=w+'px';}
+  function onU(){document.removeEventListener('mousemove',onM);document.removeEventListener('mouseup',onU);}
+  resizer.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sw=explorer.offsetWidth;document.addEventListener('touchmove',onTM,{passive:false});document.addEventListener('touchend',onTU);},{passive:true});
+  function onTM(e){e.preventDefault();const w=Math.max(120,Math.min(500,sw+e.touches[0].clientX-sx));explorer.style.width=w+'px';}
+  function onTU(){document.removeEventListener('touchmove',onTM);document.removeEventListener('touchend',onTU);}
+})();
+
+/* ── File tree ── */
+const FILE_ICONS={py:'🐍',js:'📜',ts:'📘',json:'📋',md:'📝',html:'🌐',css:'🎨',xml:'📄',yml:'⚙',yaml:'⚙',sh:'💻',bash:'💻',log:'📃',txt:'📃',rs:'🦀',go:'🐹',rb:'💎',php:'🐘',c:'🔷',cpp:'🔷',cs:'🔹',java:'☕',zip:'📦',tar:'📦',gz:'📦',pdf:'📕'};
+function getFileIcon(path){const ext=(path||'').split('.').pop().toLowerCase();return FILE_ICONS[ext]||'📄';}
+
+async function loadWorkspaceFiles(path){
+  path=path||'';
+  currentTreePath = path;
+  try{
+    const r=await fetch('/api/oec/'+CID+'/files?path='+encodeURIComponent(path));
+    if(!r.ok)return;
+    const d=await r.json();
+    const parent=(path&&path.includes('/'))? path.split('/').slice(0,-1).join('/') :'';
+    const rows=[];
+    if(path)rows.push({type:'folder',path:parent,name:'..'});
+    for(const item of(d.files||[]))rows.push(item);
+    if($('workspace-folder-label')) $('workspace-folder-label').textContent = path ? `workspace/${path}` : 'workspace/';
+    if($('workspace-count-label')) $('workspace-count-label').textContent = `${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}`;
+    list('workspace-tree',rows,it=>{
+      const action=it.type==='folder'?`loadWorkspaceFiles('${esc(it.path)}')`:`loadWorkspaceFile('${esc(it.path)}')`;
+      const icon=it.type==='folder'?'▸':getFileIcon(it.name||it.path||'');
+      const displayName=it.name==='...'?'..':((it.path||'').split('/').pop()||it.path||'');
+      const meta=it.type==='folder' ? 'folder' : formatBytes(it.size);
+      return `<button class="vsc-tree-item vsc-tree-item--${it.type}" type="button" onclick="${action}" data-path="${esc(it.path)}" title="${esc(it.path)}"><span class="vsc-tree-item__icon">${icon}</span><span class="vsc-tree-item__text"><span class="vsc-tree-item__name">${esc(displayName)}</span><span class="vsc-tree-item__meta">${esc(meta)}</span></span></button>`;
+    },'No workspace files available yet.');
+  }catch(_){}
+}
+
+async function loadWorkspaceFile(path){
+  currentFile=path;
+  if(!editor){initMonaco();return;}
+  try{
+    const r=await fetch('/api/oec/'+CID+'/file-content?path='+encodeURIComponent(path));
+    if(!r.ok)return;
+    const d=await r.json();
+    if($('editor-path'))$('editor-path').textContent=d.path||path;
+    const lang=guessLang(path);
+    if($('ide-lang-label'))$('ide-lang-label').textContent=lang.charAt(0).toUpperCase()+lang.slice(1);
+    if($('ide-size-label'))$('ide-size-label').textContent=formatBytes(d.size);
+    qsa('.vsc-tree-item').forEach(n=>n.classList.toggle('vsc-tree-item--active',n.dataset.path===path));
+    const content=d.content||'';
+    editor.setValue(content);
+    monaco.editor.setModelLanguage(editor.getModel(),lang);
+    if($('ide-line-label'))$('ide-line-label').textContent=`${content.split('\n').length} lines`;
+    const welcome=$('vsc-welcome');if(welcome)welcome.style.display='none';
+  }catch(_){}
+}
+
+/* ── API ── */
+async function refresh(){
+  try{const r=await fetch('/api/oec/'+CID+'/refresh');if(r.ok)render(await r.json());}catch(_){}
+}
+function campaignActionConfirm(action){
+  const msgs={delete:'Permanently delete this campaign and its workspace? This cannot be undone.',relaunch:'Relaunch this campaign (clears runtime state and findings)?'};
+  if(!confirm(msgs[action]||'Proceed?'))return;
+  campaignAction(action);
+}
+async function campaignAction(action){
+  const btns=['btn-start','btn-pause','btn-resume','btn-relaunch','btn-delete'].map($);
+  btns.forEach(b=>{if(b)b.disabled=true;});
+  try{
+    const r=await fetch('/api/oec/'+CID+'/'+action,{method:'POST'});
+    if(!r.ok){let msg='Action failed';try{const j=await r.json();if(j&&j.error)msg=j.error;}catch(_){}alert(msg);}
+    if(action==='delete'){window.location.href='/emmuOEC';return;}
+    await refresh();
+  }catch(e){alert('Request failed: '+e.message);}
+  finally{btns.forEach(b=>{if(b)b.disabled=false;});}
+}
+async function sendCampaignChat(e){
+  e.preventDefault();
+  const input=$('chat-input'),text=input.value.trim();
+  if(!text)return;
+  input.value='';
+  input.style.height='auto';
+  try{const r=await fetch('/api/oec/'+CID+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});if(r.ok)await refresh();}catch(_){}
+}
+async function submitArtifacts(e){
+  e.preventDefault();
+  const f=$('artifact-form');
+  try{const r=await fetch('/api/oec/'+CID+'/artifacts',{method:'POST',body:new FormData(f)});if(r.ok){f.reset();await refresh();}}catch(_){}
+}
+async function saveSettings(e){
+  e.preventDefault();
+  const allowed=Array.from(qsa('#settings-agent-options input:checked')).map(n=>n.value);
+  const bridges=Array.from(qsa('#settings-bridge-options input:checked')).map(n=>n.value);
+  const g=id=>($(id)||{});
+  const payload={
+    name:g('settings-name').value||'',
+    workflow_mode:g('settings-workflow-mode').value||'standard',
+    workflow_loop_max:g('settings-workflow-loop-max').value||'10',
+    runtime_command:g('settings-runtime-command').value||'',
+    operator_notes:g('settings-operator-notes').value||'',
+    operator_instructions:g('settings-operator-instructions').value||'',
+    discord_channel_id:g('settings-discord-channel-id').value||'',
+    discord_verbose_threads:g('settings-discord-threads').checked!==false,
+    enable_docker_runtime:g('settings-enable-runtime').checked!==false,
+    allowed_agent_ids:allowed,allowed_bridge_ids:bridges
+  };
+  try{const r=await fetch('/api/oec/'+CID+'/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(r.ok)await refresh();}catch(_){}
+}
+
+/* ── Init ── */
+render(state);
+openPane('overview');
+const chatInput = $('chat-input');
+if (chatInput) {
+  const resizeChatInput = () => {
+    chatInput.style.height = 'auto';
+    chatInput.style.height = Math.min(chatInput.scrollHeight, 220) + 'px';
+  };
+  chatInput.addEventListener('input', resizeChatInput);
+  resizeChatInput();
+}
+setInterval(refresh, 5000);
+</script>
+
+<style>
+/* ══════════════════════════════════════════════════
+   emmuOEC — VS Code-style campaign shell
+   Only uses platform CSS variables — no color overrides
+══════════════════════════════════════════════════ */
+
+.vsc-root {
+  display: flex;
+  height: calc(100vh - 60px);
+  min-height: max(480px, calc(100vh - 60px));
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  position: relative;
+  overflow: hidden;
+}
+
+/* ── Activity Bar ── */
+.vsc-actbar {
+  width: 48px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(10,10,13,.97);
+  border-right: 1px solid var(--border-color);
+  z-index: 30;
+}
+.vsc-actbar__brand { height: 48px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-actbar__nav   { flex: 1; display: flex; flex-direction: column; padding: 4px 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.vsc-actbar__nav::-webkit-scrollbar { display: none; }
+.vsc-actbar__bottom { padding: 4px 0; border-top: 1px solid var(--border-color); }
+
+.vsc-act {
+  position: relative;
+  width: 48px; height: 44px;
+  display: flex; align-items: center; justify-content: center;
+  background: transparent; border: none; border-left: 2px solid transparent;
+  color: var(--text-secondary); cursor: pointer;
+  transition: color .14s, background .14s, border-color .14s;
+  flex-shrink: 0;
+}
+.vsc-act svg { width: 18px; height: 18px; fill: currentColor; }
+.vsc-act:hover { color: var(--text-primary); background: rgba(255,255,255,.04); }
+.vsc-act.active { color: var(--text-primary); border-left-color: var(--primary-color); background: rgba(59,130,246,.07); }
+.vsc-act--hidden { display: none; }
+.vsc-act__badge {
+  position: absolute; top: 5px; right: 5px;
+  min-width: 14px; padding: 1px 4px; border-radius: 99px;
+  background: rgba(59,130,246,.2); color: var(--primary-color);
+  font: 700 .52rem var(--font-mono); text-align: center; line-height: 1.4; pointer-events: none;
+}
+.vsc-act__badge--danger { background: rgba(239,68,68,.2); color: var(--danger-color); }
+.vsc-act__badge--warn   { background: rgba(245,158,11,.2); color: var(--warning-color); }
+
+/* ── Sidebar ── */
+.vsc-sidebar {
+  width: 240px; flex-shrink: 0;
+  display: flex; flex-direction: column;
+  background: rgba(10,10,13,.92);
+  border-right: 1px solid var(--border-color);
+  overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: thin; scrollbar-color: var(--border-color) transparent;
+  z-index: 25; transition: transform .25s var(--ease);
+}
+.vsc-sb-header { display: flex; align-items: center; justify-content: space-between; padding: 0 .75rem; height: 35px; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-sb-header__title { font: 700 .7rem var(--font-mono); letter-spacing: .06em; color: var(--text-secondary); }
+
+.vsc-sb-campaign { padding: .85rem .85rem .7rem; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-sb-campaign__name { font: 700 .88rem var(--font-ui); color: var(--text-primary); word-break: break-word; line-height: 1.35; margin-bottom: .4rem; }
+.vsc-sb-campaign__row  { display: flex; align-items: center; gap: .45rem; margin-bottom: .25rem; }
+.vsc-sb-campaign__status { font: 600 .75rem var(--font-mono); color: var(--text-primary); }
+.vsc-sb-campaign__mode   { font: 600 .58rem var(--font-mono); color: var(--text-secondary); margin-left: auto; letter-spacing: .06em; }
+.vsc-sb-campaign__phase  { font: .66rem var(--font-mono); color: var(--text-secondary); }
+
+.vsc-sb-progress { padding: .6rem .85rem .65rem; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-sb-progress__bar { height: 3px; background: rgba(255,255,255,.06); border-radius: 99px; overflow: hidden; margin-bottom: .4rem; }
+.vsc-sb-progress__fill { height: 100%; background: var(--primary-color); border-radius: 99px; transition: width .5s ease; }
+.vsc-sb-progress__fill--live { background: linear-gradient(90deg,var(--primary-color),rgba(59,130,246,.5),var(--primary-color)); background-size:200%; animation: shimmer 2s linear infinite; }
+@keyframes shimmer { 0%{background-position:200% 0}100%{background-position:-200% 0} }
+.vsc-sb-progress__label { display: flex; justify-content: space-between; font: .6rem var(--font-mono); color: var(--text-secondary); }
+
+.vsc-sb-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-color); border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-sb-metric { padding: .55rem .65rem; background: rgba(255,255,255,.01); position: relative; overflow: hidden; }
+.vsc-sb-metric::after { content:''; position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--mc,var(--primary-color));opacity:.7; }
+.vsc-sb-metric strong { display:block; font:700 1.1rem var(--font-mono); color:var(--text-primary); line-height:1.1; }
+.vsc-sb-metric small  { font:.57rem var(--font-mono); color:var(--text-secondary); letter-spacing:.06em; text-transform:uppercase; }
+
+.vsc-sb-section { padding: .65rem .85rem; border-bottom: 1px solid var(--border-color); flex-shrink: 0; }
+.vsc-sb-section--grow { flex-shrink: 1; }
+.vsc-sb-section__label { font: 700 .58rem var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: .5rem; display: flex; align-items: center; gap: .4rem; }
+.vsc-sb-note { font: .74rem/1.55 var(--font-ui); color: var(--text-secondary); margin: 0; }
+.vsc-sb-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+
+.vsc-sb-phases { display: flex; flex-direction: column; gap: .3rem; }
+.vsc-phase-item { display: flex; align-items: center; gap: .6rem; padding: .42rem .5rem; border-radius: 6px; border: 1px solid transparent; }
+.vsc-phase-item--done    { border-color: rgba(16,185,129,.15); background: rgba(16,185,129,.04); }
+.vsc-phase-item--active  { border-color: rgba(245,158,11,.2);  background: rgba(245,158,11,.05); }
+.vsc-phase-item--pending { border-color: var(--border-color); }
+.vsc-phase-item__dot { width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center;font:700 .6rem var(--font-mono);flex-shrink:0;background:rgba(59,130,246,.1);color:var(--primary-color); }
+.vsc-phase-item--done  .vsc-phase-item__dot { background: rgba(16,185,129,.12); color: var(--success-color); }
+.vsc-phase-item--active .vsc-phase-item__dot { background: rgba(245,158,11,.12); color: var(--warning-color); }
+.vsc-phase-item__body { flex:1;min-width:0; }
+.vsc-phase-item__body strong { display:block;font:600 .72rem var(--font-ui);color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.vsc-phase-item__body span   { font:.6rem var(--font-mono);color:var(--text-secondary); }
+.vsc-phase-item--done  .vsc-phase-item__body span { color:var(--success-color); }
+.vsc-phase-item--active .vsc-phase-item__body span { color:var(--warning-color); }
+
+/* ── Main ── */
+.vsc-main { flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden; }
+
+.vsc-tabbar { display:flex;align-items:center;background:rgba(8,8,12,.98);border-bottom:1px solid var(--border-color);height:35px;flex-shrink:0;overflow:hidden; }
+.vsc-tabs { display:flex;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;height:100%; }
+.vsc-tabs::-webkit-scrollbar { display:none; }
+.vsc-tab { display:flex;align-items:center;gap:.4rem;padding:0 .75rem;height:100%;border:none;border-right:1px solid var(--border-color);background:transparent;color:var(--text-secondary);font:500 .75rem var(--font-ui);cursor:pointer;white-space:nowrap;transition:color .14s,background .14s;flex-shrink:0; }
+.vsc-tab:hover { color:var(--text-primary);background:rgba(255,255,255,.03); }
+.vsc-tab.active { color:var(--text-primary);background:var(--bg-secondary);border-bottom:1px solid var(--bg-secondary);margin-bottom:-1px; }
+.vsc-tab__dot { width:7px;height:7px;border-radius:50%;flex-shrink:0; }
+.vsc-tab__x { margin-left:.2rem;width:16px;height:16px;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:.85rem;opacity:0;transition:opacity .14s,background .14s;line-height:1; }
+.vsc-tab:hover .vsc-tab__x { opacity:.6; }
+.vsc-tab__x:hover { opacity:1!important;background:rgba(255,255,255,.1); }
+
+.vsc-tabbar__controls { display:flex;align-items:center;gap:.3rem;padding:0 .6rem;flex-shrink:0;border-left:1px solid var(--border-color); }
+.vsc-tabbar__sep { width:1px;height:18px;background:var(--border-color);margin:0 .2rem; }
+.vsc-ctrl-btn { height:26px;padding:0 .6rem;border-radius:5px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.03);color:var(--text-secondary);font:600 .72rem var(--font-ui);cursor:pointer;transition:color .14s,background .14s;white-space:nowrap; }
+.vsc-ctrl-btn:hover { color:var(--text-primary);background:rgba(255,255,255,.07); }
+.vsc-ctrl-btn:disabled { opacity:.35;cursor:not-allowed; }
+.vsc-ctrl-btn--ghost  { border-color:transparent;background:transparent; }
+.vsc-ctrl-btn--danger { color:var(--danger-color);border-color:rgba(239,68,68,.2);background:rgba(239,68,68,.06); }
+.vsc-ctrl-btn--danger:hover { background:rgba(239,68,68,.14); }
+.vsc-mobile-toggle { display:none;width:30px;height:26px;border-radius:5px;border:1px solid var(--border-color);background:transparent;color:var(--text-secondary);cursor:pointer;align-items:center;justify-content:center; }
+
+.vsc-status-pill { display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .55rem;border-radius:99px;font:700 .6rem var(--font-mono);letter-spacing:.06em;white-space:nowrap; }
+.vsc-status-pill--ok   { background:rgba(16,185,129,.1);color:var(--success-color);border:1px solid rgba(16,185,129,.2); }
+.vsc-status-pill--run  { background:rgba(245,158,11,.1);color:var(--warning-color);border:1px solid rgba(245,158,11,.2); }
+.vsc-status-pill--err  { background:rgba(239,68,68,.1);color:var(--danger-color);border:1px solid rgba(239,68,68,.2); }
+.vsc-status-pill--idle { background:rgba(255,255,255,.04);color:var(--text-secondary);border:1px solid var(--border-color); }
+
+.vsc-progress-track { height:2px;background:rgba(255,255,255,.04);flex-shrink:0; }
+.vsc-progress-fill { height:100%;background:var(--primary-color);transition:width .5s ease; }
+.vsc-progress-fill--live { background:linear-gradient(90deg,var(--primary-color),#60a5fa,var(--primary-color));background-size:200%;animation:shimmer 2s linear infinite; }
+
+.vsc-content { flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--border-color) transparent;background:var(--bg-secondary); }
+
+/* ── Panes ── */
+.vsc-pane { padding:1rem 1.25rem 3rem;display:flex;flex-direction:column;gap:1rem;min-height:100%;box-sizing:border-box; }
+.vsc-pane--hidden { display:none; }
+.vsc-pane--ide,.vsc-pane--chat,.vsc-pane--logs { padding:0;overflow:hidden; }
+
+.vsc-breadcrumb { display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;padding:.55rem 0 .2rem; }
+.vsc-breadcrumb__root { font:600 .78rem var(--font-mono);color:var(--text-secondary); }
+.vsc-breadcrumb span  { font:600 .78rem var(--font-mono);color:var(--text-primary); }
+.vsc-breadcrumb__phase { font:.66rem var(--font-mono);color:var(--text-secondary);margin-left:.5rem; }
+.vsc-breadcrumb__sub   { font:.68rem var(--font-mono);color:var(--text-secondary);margin-left:.5rem; }
+
+.vsc-pane-hero {
+  display:flex;
+  flex-direction:column;
+  gap:.7rem;
+  padding:.95rem 1rem;
+  border:1px solid var(--border-color);
+  border-radius:var(--radius-sm);
+  background:linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,.01));
+  backdrop-filter:blur(8px);
+}
+.vsc-pane-hero__main {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:1rem;
+  flex-wrap:wrap;
+}
+.vsc-pane-hero__title {
+  margin:0 0 .25rem;
+  font:800 1.05rem var(--font-ui);
+  color:var(--text-primary);
+  letter-spacing:-.02em;
+}
+.vsc-pane-hero__text {
+  margin:0;
+  max-width:760px;
+  font:.82rem/1.6 var(--font-ui);
+  color:var(--text-secondary);
+}
+.vsc-pane-hero__stats {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(92px,1fr));
+  gap:.55rem;
+  width:min(100%, 360px);
+}
+.vsc-pane-stat {
+  padding:.7rem .75rem;
+  border:1px solid var(--border-color);
+  border-radius:8px;
+  background:rgba(255,255,255,.02);
+}
+.vsc-pane-stat strong {
+  display:block;
+  font:800 1.05rem var(--font-mono);
+  color:var(--text-primary);
+  line-height:1.05;
+}
+.vsc-pane-stat span {
+  display:block;
+  margin-top:.25rem;
+  font:.58rem var(--font-mono);
+  color:var(--text-secondary);
+  letter-spacing:.08em;
+  text-transform:uppercase;
+}
+
+.vsc-loop-shell { display:grid; gap:.85rem; padding:.85rem .95rem 1rem; }
+.vsc-loop-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.55rem; }
+.vsc-loop-stat { padding:.7rem .75rem; border:1px solid var(--border-color); border-radius:8px; background:rgba(255,255,255,.02); min-width:0; }
+.vsc-loop-stat strong { display:block; font:800 1rem var(--font-mono); color:var(--text-primary); line-height:1.05; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.vsc-loop-stat span { display:block; margin-top:.25rem; font:.58rem var(--font-mono); color:var(--text-secondary); letter-spacing:.08em; text-transform:uppercase; }
+.vsc-loop-diagram-wrap { padding:.65rem; border:1px solid var(--border-color); border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.01)); overflow:auto; max-width: 90vh; max-height: 15vh;}
+.vsc-loop-diagram { min-height:180px; min-width:540px; }
+.vsc-loop-diagram svg { width:100%; height:auto; display:block; }
+.vsc-loop-diagram .node.active rect,
+.vsc-loop-diagram .node.active polygon,
+.vsc-loop-diagram .node.active path { filter: drop-shadow(0 0 10px rgba(96,165,250,.28)); animation: vscLoopPulse 1.8s ease-in-out infinite; }
+.vsc-loop-diagram .edgePath path.path { stroke-dasharray: 6 5; animation: vscLoopDash 12s linear infinite; }
+.vsc-loop-caption { font:.74rem/1.55 var(--font-ui); color:var(--text-secondary); }
+
+.vsc-kpi-row { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.65rem; }
+.vsc-kpi { padding:.85rem .9rem .7rem;background:var(--card-bg);border:1px solid var(--border-color);border-radius:var(--radius-sm);position:relative;overflow:hidden;backdrop-filter:blur(8px); }
+.vsc-kpi::after { content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--kc,var(--primary-color)); }
+.vsc-kpi strong { display:block;font:800 1.5rem var(--font-mono);color:var(--text-primary);line-height:1; }
+.vsc-kpi span   { display:block;margin-top:.2rem;font:.58rem var(--font-mono);color:var(--text-secondary);letter-spacing:.08em;text-transform:uppercase; }
+
+.vsc-two-col { display:grid;grid-template-columns:1fr 1fr;gap:1rem;min-width:0; }
+.vsc-stack   { display:flex;flex-direction:column;gap:1rem; }
+
+.vsc-card { background:var(--card-bg);border:1px solid var(--border-color);border-radius:var(--radius-sm);overflow:hidden;backdrop-filter:blur(8px);min-width:0; }
+.vsc-card__head { display:flex;align-items:center;gap:.5rem;padding:.55rem 1rem;border-bottom:1px solid var(--border-color);font:700 .6rem var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary);background:rgba(255,255,255,.015); }
+
+.vsc-buckets { display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border-color); }
+.vsc-bucket  { padding:.8rem .7rem;text-align:center;background:var(--bg-secondary); }
+.vsc-bucket strong { display:block;font:800 1.3rem var(--font-mono);color:var(--text-primary); }
+.vsc-bucket small  { font:.57rem var(--font-mono);color:var(--text-secondary);letter-spacing:.08em;text-transform:uppercase; }
+
+.vsc-item-list { display:flex;flex-direction:column;gap:.5rem;padding:.65rem .85rem;min-width:0; }
+.vsc-list-row { display:flex;align-items:flex-start;gap:.6rem;padding:.5rem .6rem;border-radius:6px;border:1px solid var(--border-color);background:rgba(255,255,255,.015);transition:border-color .14s;min-width:0; }
+.vsc-list-row:hover { border-color:rgba(255,255,255,.1); }
+.vsc-list-row--critical,.vsc-list-row--high { border-color:rgba(239,68,68,.2); }
+.vsc-list-row--medium { border-color:rgba(245,158,11,.2); }
+.vsc-list-row__icon { font-size:.9rem;flex-shrink:0;margin-top:.05rem; }
+.vsc-list-row div { min-width:0; flex:1; }
+.vsc-list-row strong { display:block;font:600 .8rem var(--font-ui);color:var(--text-primary);word-break:break-word; }
+.vsc-list-row small  { font:.68rem var(--font-mono);color:var(--text-secondary);word-break:break-all; }
+.vsc-list-row p      { margin:.25rem 0 0;font:.75rem/1.5 var(--font-ui);color:var(--text-secondary);overflow-wrap:anywhere; }
+.vsc-sev-dot { width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:.35rem; }
+.vsc-sev-dot--critical,.vsc-sev-dot--high { background:var(--danger-color); }
+.vsc-sev-dot--medium { background:var(--warning-color); }
+.vsc-sev-dot--low,.vsc-sev-dot--info { background:var(--success-color); }
+.vsc-chip-row { display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.3rem; }
+.vsc-note { margin:0;font:.75rem var(--font-ui);color:var(--text-secondary); }
+
+.vsc-findings-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:.75rem;padding:.75rem 1rem;min-width:0; }
+.vsc-finding-card,
+.finding-card { background:var(--card-bg);border:1px solid var(--border-color);border-radius:var(--radius-sm);padding:.85rem .95rem;display:flex;flex-direction:column;gap:.5rem;transition:border-color .14s;min-width:0;overflow:hidden; }
+.vsc-finding-card:hover { border-color:rgba(255,255,255,.1); }
+.finding-card:hover { border-color:rgba(255,255,255,.1); }
+.vsc-finding-card--critical,.vsc-finding-card--high { border-left:3px solid var(--danger-color); }
+.vsc-finding-card--medium { border-left:3px solid var(--warning-color); }
+.vsc-finding-card--low,.vsc-finding-card--info { border-left:3px solid var(--success-color); }
+.finding-card--critical,.finding-card--high { border-left:3px solid var(--danger-color); }
+.finding-card--medium { border-left:3px solid var(--warning-color); }
+.finding-card--low,.finding-card--info { border-left:3px solid var(--success-color); }
+.vsc-finding-card__head { display:flex;align-items:flex-start;gap:.55rem;min-width:0; }
+.vsc-finding-card__head strong { font:700 .86rem/1.4 var(--font-ui);color:var(--text-primary);flex:1;min-width:0;overflow-wrap:anywhere; }
+.vsc-finding-card__meta { display:flex;align-items:flex-start;gap:.45rem;flex-wrap:wrap;min-width:0; }
+.vsc-finding-card__desc { margin:0;font:.8rem/1.55 var(--font-ui);color:var(--text-secondary);overflow-wrap:anywhere; }
+.vsc-sev-badge { display:inline-flex;align-items:center;padding:.2rem .45rem;border-radius:4px;font:800 .58rem var(--font-mono);letter-spacing:.06em;white-space:nowrap;flex-shrink:0; }
+.vsc-sev-badge--critical,.vsc-sev-badge--high { background:rgba(239,68,68,.12);color:var(--danger-color); }
+.vsc-sev-badge--medium { background:rgba(245,158,11,.12);color:var(--warning-color); }
+.vsc-sev-badge--low,.vsc-sev-badge--info { background:rgba(16,185,129,.1);color:var(--success-color); }
+.vsc-evidence,
+.finding-card code,
+.finding-card pre { margin:0;padding:.5rem .65rem;border-radius:5px;background:rgba(0,0,0,.3);color:#8fd5ff;font:.68rem/1.6 var(--font-mono);white-space:pre-wrap;word-break:break-word;overflow-x:auto;max-height:180px;overflow-y:auto;max-width:100%; }
+.finding-card strong { font:700 .86rem var(--font-ui);color:var(--text-primary);word-break:break-word; }
+.finding-card div,
+.finding-card span,
+.finding-card p { color:var(--text-secondary);overflow-wrap:anywhere; }
+
+.vsc-todo-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:.75rem;padding:.85rem 1rem; }
+.vsc-todo-card { display:flex;flex-direction:column;gap:.7rem;padding:.85rem .9rem;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:rgba(255,255,255,.018);min-width:0; }
+.vsc-todo-card--in_progress { border-left:3px solid var(--warning-color); }
+.vsc-todo-card--completed { border-left:3px solid var(--success-color); }
+.vsc-todo-card--blocked,
+.vsc-todo-card--error { border-left:3px solid var(--danger-color); }
+.vsc-todo-card__head { display:grid;gap:.35rem;min-width:0; }
+.vsc-todo-card__head strong { font:700 .86rem var(--font-ui);color:var(--text-primary);word-break:break-word; }
+.vsc-todo-card__meta { font:.66rem var(--font-mono);color:var(--text-secondary); }
+.vsc-todo-card__body { margin:0;font:.78rem/1.6 var(--font-ui);color:var(--text-secondary);overflow-wrap:anywhere; }
+.vsc-todo-card__foot { display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;font:.62rem var(--font-mono);color:var(--text-secondary);text-transform:uppercase;letter-spacing:.06em; }
+.vsc-status-chip { display:inline-flex;align-items:center;width:max-content;padding:.22rem .48rem;border-radius:999px;border:1px solid var(--border-color);background:rgba(255,255,255,.04);font:700 .56rem var(--font-mono);letter-spacing:.06em;text-transform:uppercase; }
+.vsc-status-chip--pending { color:var(--text-secondary); }
+.vsc-status-chip--in_progress { color:var(--warning-color); border-color:rgba(245,158,11,.25); background:rgba(245,158,11,.08); }
+.vsc-status-chip--completed,
+.vsc-status-chip--closed { color:var(--success-color); border-color:rgba(16,185,129,.25); background:rgba(16,185,129,.08); }
+.vsc-status-chip--blocked,
+.vsc-status-chip--error { color:var(--danger-color); border-color:rgba(239,68,68,.25); background:rgba(239,68,68,.08); }
+
+.vsc-wf-steps { display:flex;flex-direction:column;gap:.55rem;padding:.75rem; }
+.vsc-wf-step  { display:flex;gap:.7rem;align-items:flex-start; }
+.vsc-wf-step__n { width:24px;height:24px;flex-shrink:0;border-radius:6px;background:rgba(59,130,246,.1);color:var(--primary-color);font:800 .7rem var(--font-mono);display:flex;align-items:center;justify-content:center;margin-top:.05rem; }
+.vsc-wf-step div { flex:1;min-width:0; }
+.vsc-wf-step strong { display:block;font:700 .84rem var(--font-ui);color:var(--text-primary);margin-bottom:.25rem; }
+.vsc-wf-step p { margin:0;font:.78rem/1.55 var(--font-ui);color:var(--text-secondary); }
+
+.vsc-body-text { font:.82rem/1.65 var(--font-ui);color:var(--text-secondary);margin:0; }
+.vsc-empty { font:.74rem var(--font-mono);color:var(--text-secondary);opacity:.55;padding:.5rem 0; }
+.vsc-chip { display:inline-flex;align-items:center;padding:.22rem .5rem;border-radius:99px;background:var(--glass-bg);border:1px solid var(--glass-border);color:#c4d4e8;font:700 .58rem var(--font-mono);letter-spacing:.04em;white-space:nowrap; }
+.vsc-chip--active { background:rgba(59,130,246,.1);border-color:rgba(59,130,246,.2);color:var(--primary-color); }
+.vsc-chip--muted  { opacity:.35; }
+.vsc-chip small   { font:.55rem var(--font-mono);color:var(--text-secondary);margin-left:.3rem; }
+.vsc-chip-cloud   { display:flex;flex-wrap:wrap;gap:.35rem; }
+.vsc-pill { display:inline-flex;align-items:center;padding:.18rem .45rem;border-radius:99px;background:rgba(59,130,246,.1);color:var(--primary-color);font:700 .58rem var(--font-mono);border:1px solid rgba(59,130,246,.15); }
+.vsc-pill--warn { background:rgba(245,158,11,.1);color:var(--warning-color);border-color:rgba(245,158,11,.15); }
+.vsc-link-btn { display:inline-flex;align-items:center;padding:.2rem .45rem;border-radius:4px;background:transparent;border:1px solid var(--border-color);color:var(--primary-color);font:.68rem var(--font-mono);cursor:pointer;transition:background .14s;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.vsc-link-btn:hover { background:rgba(59,130,246,.08); }
+.vsc-link-btn--file { max-width:100%; }
+.vsc-icon-btn { width:24px;height:24px;display:flex;align-items:center;justify-content:center;background:transparent;border:none;border-radius:4px;color:var(--text-secondary);cursor:pointer;transition:color .14s,background .14s; }
+.vsc-icon-btn:hover { color:var(--text-primary);background:rgba(255,255,255,.06); }
+.vsc-dot { width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0; }
+.vsc-dot--sm  { width:6px;height:6px; }
+.vsc-dot--idle { background:var(--text-secondary); }
+.vsc-dot--ok   { background:var(--success-color); }
+.vsc-dot--run  { background:var(--warning-color);animation:dotBlink 1.4s infinite; }
+.vsc-dot--err  { background:var(--danger-color); }
+@keyframes dotBlink { 0%,100%{opacity:1}50%{opacity:.3} }
+@keyframes vscLoopPulse { 0%,100%{opacity:1} 50%{opacity:.7} }
+@keyframes vscLoopDash { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -220; } }
+
+.vsc-policy-banner { display:inline-flex;align-items:center;gap:.5rem;padding:.5rem .75rem;border-radius:6px;background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.12);font:600 .78rem var(--font-ui);color:var(--text-primary);margin-bottom:.75rem; }
+
+.vsc-form { display:flex;flex-direction:column;gap:.8rem; }
+.vsc-field { display:flex;flex-direction:column;gap:.35rem; }
+.vsc-field span { font:700 .6rem var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary); }
+.vsc-input { width:100%;box-sizing:border-box;padding:.7rem .85rem;background:rgba(0,0,0,.2);border:1px solid var(--border-color);border-radius:var(--radius-sm);color:var(--text-primary);font:.86rem var(--font-ui);outline:none;transition:border-color .15s,box-shadow .15s; }
+.vsc-input:focus { border-color:rgba(59,130,246,.4);box-shadow:0 0 0 3px rgba(59,130,246,.08); }
+.vsc-input--select { cursor:pointer;appearance:none; }
+.vsc-input--code   { min-height:90px;resize:vertical;font:.78rem var(--font-mono); }
+textarea.vsc-input { min-height:90px;resize:vertical; }
+.vsc-hint { margin:0;font:.76rem/1.55 var(--font-ui);color:var(--text-secondary); }
+.vsc-toggle-field { display:flex;align-items:center;gap:.6rem;font:.82rem var(--font-ui);color:var(--text-secondary);cursor:pointer; }
+.vsc-toggle-field input { accent-color:var(--primary-color); }
+.vsc-btn { display:inline-flex;align-items:center;gap:.35rem;padding:.6rem .95rem;border-radius:var(--radius-sm);border:1px solid transparent;font:700 .78rem var(--font-ui);cursor:pointer;transition:background .15s,border-color .15s,transform .15s;white-space:nowrap; }
+.vsc-btn:disabled { opacity:.4;cursor:not-allowed; }
+.vsc-btn--primary { background:rgba(59,130,246,.15);border-color:rgba(59,130,246,.3);color:var(--text-primary); }
+.vsc-btn--primary:hover:not(:disabled) { background:rgba(59,130,246,.24);border-color:rgba(59,130,246,.5);transform:translateY(-1px); }
+.vsc-btn--ghost { background:transparent;border-color:var(--border-color);color:var(--text-secondary); }
+.vsc-btn--ghost:hover:not(:disabled) { color:var(--text-primary);background:rgba(255,255,255,.04); }
+
+.vsc-settings-layout { display:grid;grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr);gap:1.25rem;padding:.25rem 0 2rem;align-items:start; }
+.vsc-settings-col { display:flex;flex-direction:column;gap:1rem;min-width:0; }
+.vsc-settings-group { background:var(--card-bg);border:1px solid var(--border-color);border-radius:var(--radius-sm);overflow:hidden; }
+.vsc-settings-group__title { padding:.55rem 1rem;border-bottom:1px solid var(--border-color);font:700 .62rem var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary);background:rgba(255,255,255,.015); }
+.vsc-settings-group .vsc-field,
+.vsc-settings-group .vsc-toggle-field { padding:.65rem 1rem;border-bottom:1px solid var(--border-color);margin:0; }
+.vsc-settings-group .vsc-field:last-child,
+.vsc-settings-group .vsc-toggle-field:last-child { border-bottom:none; }
+.vsc-settings-savebar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:1rem;
+  padding:.9rem 1rem;
+  margin-top:.5rem;
+  border:1px solid var(--border-color);
+  border-radius:var(--radius-sm);
+  background:rgba(255,255,255,.02);
+}
+
+/* Agent grid and cards for settings (show horizontally instead of vertical list) */
+.vsc-agent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: .6rem;
+  padding: .6rem;
+}
+.vsc-agent-card {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .6rem .75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.015);
+  cursor: pointer;
+}
+.vsc-agent-card input { margin: 0; width:18px; height:18px; flex-shrink:0; }
+.vsc-agent-card div { min-width: 0; }
+.vsc-agent-card strong { display:block; font:700 .86rem var(--font-ui); color:var(--text-primary); }
+.vsc-agent-card span { display:block; font:.78rem var(--font-ui); color:var(--text-secondary); margin-top:.12rem; }
+.vsc-settings-savebar strong {
+  display:block;
+  margin-bottom:.15rem;
+  font:700 .82rem var(--font-ui);
+  color:var(--text-primary);
+}
+.vsc-settings-savebar span {
+  display:block;
+  font:.72rem/1.5 var(--font-ui);
+  color:var(--text-secondary);
+}
+.vsc-agent-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.55rem;padding:.65rem 1rem;align-items:start; }
+.vsc-agent-card { display:flex;gap:.6rem;align-items:flex-start;padding:.75rem .8rem;border-radius:8px;border:1px solid var(--border-color);background:rgba(255,255,255,.015);cursor:pointer;transition:border-color .14s, background .14s;min-width:0; }
+.vsc-agent-card:hover { border-color:rgba(255,255,255,.1); }
+.vsc-agent-card input { margin-top:.15rem;accent-color:var(--primary-color);flex-shrink:0; }
+.vsc-agent-card div { flex:1;min-width:0; }
+.vsc-agent-card strong { display:block;font:700 .8rem/1.35 var(--font-ui);color:var(--text-primary);margin-bottom:.2rem;white-space:normal;overflow-wrap:anywhere;word-break:normal; }
+.vsc-agent-card span  { display:block;font:.7rem/1.45 var(--font-mono);color:var(--text-secondary);white-space:normal;overflow-wrap:anywhere;word-break:normal; }
+
+.vsc-chat-shell { display:flex;flex-direction:column;height:100%;min-height:calc(100vh - 170px);padding:.75rem 1rem 0;box-sizing:border-box;background:radial-gradient(circle at top right, rgba(59,130,246,.08), transparent 28%),linear-gradient(180deg, rgba(255,255,255,.015), rgba(255,255,255,.005)); }
+.vsc-chat-head { position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;padding:.15rem 0 .75rem;background:linear-gradient(180deg, rgba(13,17,23,.96), rgba(13,17,23,.7), rgba(13,17,23,0));backdrop-filter:blur(10px); }
+.vsc-chat-head__meta { display:flex;flex-wrap:wrap;gap:.4rem;justify-content:flex-end; }
+.vsc-chat-chip { display:inline-flex;align-items:center;padding:.24rem .55rem;border-radius:999px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);font:700 .6rem var(--font-mono);letter-spacing:.04em;color:var(--text-secondary);white-space:nowrap; }
+.vsc-chat-log { flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:.8rem;padding:.35rem 0 7.5rem;scrollbar-width:thin;scrollbar-color:var(--border-color) transparent; }
+.vsc-msg { max-width:min(100%, 920px);padding:.9rem 1rem;border-radius:1rem;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02);box-shadow:0 14px 28px rgba(0,0,0,.14); }
+.vsc-msg--user  { margin-left:auto;border-color:rgba(59,130,246,.22);background:linear-gradient(180deg, rgba(59,130,246,.08), rgba(59,130,246,.03)); }
+.vsc-msg--agent { margin-right:auto;border-color:rgba(16,185,129,.18);background:linear-gradient(180deg, rgba(16,185,129,.06), rgba(255,255,255,.02)); }
+.vsc-msg__role  { font:800 .58rem var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary);margin-bottom:.45rem; }
+.vsc-msg__text  { font:.82rem/1.7 var(--font-ui);color:#d6e3ef;word-break:break-word; }
+.vsc-msg__markdown > :first-child { margin-top:0; }
+.vsc-msg__markdown > :last-child { margin-bottom:0; }
+.vsc-msg__markdown p,
+.vsc-msg__markdown ul,
+.vsc-msg__markdown ol,
+.vsc-msg__markdown blockquote,
+.vsc-msg__markdown pre,
+.vsc-msg__markdown table { margin:.7rem 0; }
+.vsc-msg__markdown h1,
+.vsc-msg__markdown h2,
+.vsc-msg__markdown h3,
+.vsc-msg__markdown h4 { margin:.95rem 0 .5rem; color:var(--text-primary); line-height:1.25; }
+.vsc-msg__markdown ul,
+.vsc-msg__markdown ol { padding-left:1.2rem; }
+.vsc-msg__markdown li { margin:.2rem 0; }
+.vsc-msg__markdown a { color:#8fd5ff; text-decoration:none; }
+.vsc-msg__markdown a:hover { text-decoration:underline; }
+.vsc-msg__markdown code { padding:.12rem .34rem;border-radius:5px;background:rgba(255,255,255,.06);font:.72rem var(--font-mono);color:#9fe5ff; }
+.vsc-msg__markdown pre { overflow:auto;padding:.8rem .9rem;border-radius:.85rem;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.06); }
+.vsc-msg__markdown pre code { padding:0;background:transparent;color:#bfdcff; }
+.vsc-msg__markdown blockquote { padding:.7rem .85rem;border-left:3px solid rgba(59,130,246,.5);background:rgba(59,130,246,.06);border-radius:.7rem;color:#d9e9ff; }
+.vsc-msg__markdown table { width:100%;border-collapse:collapse;display:block;overflow:auto; }
+.vsc-msg__markdown th,
+.vsc-msg__markdown td { padding:.5rem .65rem;border:1px solid rgba(255,255,255,.08);text-align:left; }
+.vsc-msg__markdown th { background:rgba(255,255,255,.04);color:var(--text-primary); }
+.vsc-msg__markdown .katex-display { overflow:auto hidden;padding:.2rem 0; }
+.vsc-msg__markdown .mermaid { display:block;overflow:auto;padding:.8rem;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.06);border-radius:.85rem; }
+.vsc-chat-dock { position:sticky;bottom:0;z-index:3;margin-top:auto;padding:.75rem 0 1rem;background:linear-gradient(180deg, rgba(13,17,23,0), rgba(13,17,23,.9) 18%, rgba(13,17,23,.98));backdrop-filter:blur(12px); }
+.vsc-chat-form  { display:grid;gap:.65rem;padding:.85rem;border:1px solid rgba(255,255,255,.08);border-radius:1rem;background:rgba(8,12,18,.9);box-shadow:0 16px 38px rgba(0,0,0,.22);flex-shrink:0; }
+.vsc-chat-input { width:100%;resize:none;min-height:52px;max-height:220px;padding:.85rem .95rem;background:rgba(0,0,0,.22);border:1px solid var(--border-color);border-radius:.9rem;color:var(--text-primary);font:.88rem/1.6 var(--font-ui);outline:none;transition:border-color .15s, box-shadow .15s;scrollbar-width:thin; }
+.vsc-chat-input:focus { border-color:rgba(59,130,246,.4); box-shadow:0 0 0 3px rgba(59,130,246,.08); }
+.vsc-chat-actions { display:flex;align-items:center;justify-content:space-between;gap:.75rem; }
+.vsc-chat-hint { font:.68rem/1.5 var(--font-mono);color:var(--text-secondary); }
+.vsc-chat-send { width:44px;height:44px;border-radius:.9rem;flex-shrink:0;border:1px solid rgba(59,130,246,.3);background:linear-gradient(180deg, rgba(59,130,246,.18), rgba(59,130,246,.08));color:var(--primary-color);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .15s, background .15s, border-color .15s; }
+.vsc-chat-send:hover { background:rgba(59,130,246,.24);border-color:rgba(59,130,246,.45);transform:translateY(-1px); }
+
+.vsc-log-shell { display:flex;flex-direction:column;height:100%; }
+.vsc-log-toolbar { display:flex;align-items:center;justify-content:space-between;padding:.5rem 1rem;border-bottom:1px solid var(--border-color);font:700 .62rem var(--font-mono);letter-spacing:.08em;color:var(--text-secondary);text-transform:uppercase;flex-shrink:0; }
+.vsc-logs { flex:1;margin:0;padding:1rem;overflow-y:auto;overflow-x:auto;background:rgba(0,0,0,.25);color:#bfd3e7;font:.7rem/1.75 var(--font-mono);white-space:pre;scrollbar-width:thin;scrollbar-color:var(--border-color) transparent; }
+
+.vsc-ide { display:flex;height:100%;overflow:hidden;min-height:clamp(460px,calc(100vh - 180px),960px); min-height: 100vh; }
+.vsc-ide__explorer { width:260px;min-width:200px;max-width:420px;flex-shrink:0;display:flex;flex-direction:column;background:rgba(10,10,13,.8);border-right:1px solid var(--border-color);overflow:hidden; }
+.vsc-ide__explorer-head { display:flex;justify-content:space-between;align-items:flex-start;gap:.6rem;padding:.55rem .75rem;border-bottom:1px solid var(--border-color);font:700 .58rem var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-secondary);flex-shrink:0; }
+.vsc-ide__explorer-head-main { display:flex;flex-direction:column;gap:.2rem;min-width:0; }
+.vsc-ide__explorer-head-main small { font:.6rem var(--font-mono);letter-spacing:0;color:var(--text-secondary);text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.8; }
+.vsc-ide__explorer-head-actions { display:flex;align-items:center;gap:.45rem;flex-shrink:0; }
+.vsc-ide__tree { flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--border-color) transparent;padding:.4rem .25rem; }
+.vsc-ide__resizer { width:4px;flex-shrink:0;background:transparent;cursor:col-resize;transition:background .15s; }
+.vsc-ide__resizer:hover { background:rgba(59,130,246,.3); }
+.vsc-ide__editor { flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden; }
+.vsc-ide__editor-tabs { display:flex;align-items:center;background:rgba(8,8,12,.95);border-bottom:1px solid var(--border-color);height:32px;flex-shrink:0;overflow:hidden; }
+.vsc-ide__editor-tab { display:flex;align-items:center;gap:.45rem;padding:0 .9rem;height:100%;border-right:1px solid var(--border-color);background:var(--bg-secondary);font:.72rem var(--font-mono);color:var(--text-primary);min-width:0;max-width:260px; }
+.vsc-ide__editor-tab span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0; }
+.vsc-ide__tab-ro { margin-left:auto;font:.55rem var(--font-mono);padding:.15rem .4rem;border-radius:3px;background:rgba(255,255,255,.05);color:var(--text-secondary);white-space:nowrap;flex-shrink:0; }
+.vsc-ide__monaco-wrap { position:relative;flex:1;min-height:280px;background:#0d1117; }
+.vsc-ide__welcome { position:absolute;inset:0;display:flex;align-items:center;justify-content:center; }
+.vsc-ide__welcome-inner { text-align:center;display:flex;flex-direction:column;align-items:center;gap:.9rem; }
+.vsc-ide__welcome-inner p { font:.82rem/1.55 var(--font-ui);color:var(--text-secondary);margin:0; }
+.vsc-ide__statusbar { display:flex;align-items:center;gap:.75rem;padding:0 .85rem;height:22px;background:rgba(59,130,246,.12);border-top:1px solid rgba(59,130,246,.15);flex-shrink:0;font:.62rem var(--font-mono);color:rgba(200,220,255,.6);overflow:hidden; }
+
+.vsc-tree-item { display:flex;align-items:flex-start;gap:.55rem;width:100%;padding:.42rem .6rem;background:transparent;border:none;border-radius:6px;color:#b8c4d0;font:.72rem var(--font-mono);cursor:pointer;text-align:left;transition:background .1s,color .1s,border-color .1s;overflow:hidden;min-width:0; }
+.vsc-tree-item:hover { background:rgba(255,255,255,.04);color:var(--text-primary); }
+.vsc-tree-item--active { background:rgba(59,130,246,.1)!important;color:var(--text-primary)!important;border:1px solid rgba(59,130,246,.18); }
+.vsc-tree-item--folder { font-weight:700;color:#d4dde8; }
+.vsc-tree-item__icon { flex-shrink:0;font-size:.8rem;width:16px;text-align:center;line-height:1.2;padding-top:.05rem; }
+.vsc-tree-item__text { display:flex;flex-direction:column;gap:.15rem;min-width:0;flex:1; }
+.vsc-tree-item__name { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.vsc-tree-item__meta { font:.6rem var(--font-mono);color:var(--text-secondary);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+
+.vsc-statusbar { display:flex;align-items:center;height:22px;background:rgba(59,130,246,.18);border-top:1px solid rgba(59,130,246,.2);flex-shrink:0;font:.62rem var(--font-mono);color:rgba(200,220,255,.75);overflow:hidden; }
+.vsc-statusbar__btn { display:flex;align-items:center;gap:.4rem;padding:0 .75rem;height:100%;background:rgba(59,130,246,.25);border:none;border-right:1px solid rgba(59,130,246,.2);color:#fff;font:.62rem var(--font-mono);cursor:pointer;flex-shrink:0;transition:background .14s; }
+.vsc-statusbar__btn:hover { background:rgba(59,130,246,.4); }
+.vsc-statusbar__item { display:flex;align-items:center;gap:.35rem;padding:0 .6rem;height:100%;flex-shrink:0;cursor:default; }
+.vsc-statusbar__item:hover { background:rgba(255,255,255,.06); }
+.vsc-statusbar__spacer { flex:1; }
+
+.vsc-backdrop { display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;backdrop-filter:blur(2px); }
+.vsc-backdrop--show { display:block; }
+body.vsc-mob-open { overflow:hidden; }
+
+/* ══ RESPONSIVE ══ */
+@media (max-width:1200px) {
+  .vsc-kpi-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .vsc-settings-layout { grid-template-columns:1fr; }
+  .vsc-ide__explorer { width:230px; }
+  .vsc-loop-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:960px) {
+  .vsc-root { height:auto; min-height:calc(100vh - 60px); }
+  .vsc-two-col { grid-template-columns:1fr; }
+  .vsc-kpi-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .vsc-findings-grid { grid-template-columns:1fr; }
+  .vsc-pane-hero__stats { width:100%; max-width:none; }
+  .vsc-loop-diagram { min-width:480px; }
+  .vsc-tabbar { height:auto; min-height:35px; align-items:stretch; flex-wrap:wrap; }
+  .vsc-tabs { width:100%; order:1; }
+  .vsc-tabbar__controls { width:100%; order:2; justify-content:flex-end; border-left:none; border-top:1px solid var(--border-color); padding:.35rem .55rem; }
+  .vsc-sidebar { position:fixed;left:48px;top:0;bottom:0;width:min(280px,80vw);transform:translateX(-110%);z-index:100;box-shadow:4px 0 32px rgba(0,0,0,.7); }
+  body.vsc-mob-open .vsc-sidebar { transform:translateX(0); }
+  body.vsc-mob-open .vsc-backdrop { display:block; }
+  .vsc-mobile-toggle { display:flex; }
+  .vsc-statusbar { flex-wrap:wrap; height:auto; min-height:24px; }
+  .vsc-statusbar__btn,.vsc-statusbar__item { height:24px; }
+}
+@media (max-width:640px) {
+  .vsc-root { height:auto; min-height:calc(100vh - 48px); }
+  .vsc-actbar { width:44px; }
+  .vsc-act { width:44px; }
+  .vsc-kpi-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vsc-kpi:first-child { grid-column:1/-1; }
+  .vsc-buckets { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vsc-pane { padding:.75rem .85rem 3rem; }
+  .vsc-pane-hero { padding:.8rem .85rem; }
+  .vsc-pane-hero__stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vsc-loop-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vsc-loop-diagram { min-width:420px; min-height:160px; }
+  .vsc-pane--ide { overflow:visible; }
+  .vsc-ide { flex-direction:column; min-height:calc(100vh - 220px); }
+  .vsc-ide__explorer { width:100%!important; max-width:none; min-width:0; height:220px; border-right:none; border-bottom:1px solid var(--border-color); flex-shrink:0; }
+  .vsc-ide__resizer { display:none; }
+  .vsc-ide__explorer-head { padding:.6rem .7rem; }
+  .vsc-ide__explorer-head-actions .vsc-pill { display:none; }
+  .vsc-ide__editor-tabs { height:auto; min-height:36px; }
+  .vsc-ide__editor-tab { width:100%; max-width:none; padding:.55rem .7rem; }
+  .vsc-ide__monaco-wrap { min-height:340px; }
+  .vsc-ide__statusbar { flex-wrap:wrap; gap:.45rem; height:auto; min-height:28px; padding:.35rem .7rem; }
+  .vsc-ctrl-btn { padding:0 .4rem;font-size:.65rem; }
+  .vsc-tabbar__controls { gap:.2rem;padding:0 .35rem; }
+  .vsc-chat-shell { min-height:calc(100vh - 150px); padding:.5rem .75rem 0; }
+  .vsc-chat-head { gap:.65rem; padding-bottom:.6rem; }
+  .vsc-chat-head__meta { justify-content:flex-start; }
+  .vsc-chat-log { padding-bottom:8.2rem; }
+  .vsc-chat-dock { padding:.6rem 0 .85rem; }
+  .vsc-chat-form { padding:.7rem; }
+  .vsc-chat-actions { flex-direction:column; align-items:stretch; }
+  .vsc-chat-hint { order:2; }
+  .vsc-chat-send { width:100%; height:42px; }
+  .vsc-settings-savebar { flex-direction:column; align-items:stretch; }
+  .vsc-agent-grid { grid-template-columns:1fr; }
+  .vsc-list-row,
+  .vsc-finding-card,
+  .finding-card { padding:.75rem .8rem; min-width:0; }
+}
+@media (max-width:400px) {
+  .vsc-actbar { display:none; }
+  .vsc-sidebar { left:0; }
+  .vsc-mobile-toggle { display:flex; }
+  .vsc-kpi-row { grid-template-columns:1fr; }
+  .vsc-buckets { grid-template-columns:1fr 1fr; }
+  .vsc-pane-hero__stats { grid-template-columns:1fr; }
+  .vsc-loop-stats { grid-template-columns:1fr; }
+  .vsc-loop-diagram { min-width:360px; }
+}
+</style>
+{% endblock %}

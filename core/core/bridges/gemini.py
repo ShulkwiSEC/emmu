@@ -45,7 +45,7 @@ class GeminiCLIBridge(BaseBridge):
 
     def __init__(self):
         super().__init__(
-            bridge_id="gemini-cli",
+            bridge_id="gemini",
             name="Gemini CLI Bridge (Master)",
             env_key="GEMINI_BRIDGE_ENABLED",
             description="Google Gemini CLI using native auth and emmu MCP integration.",
@@ -53,7 +53,7 @@ class GeminiCLIBridge(BaseBridge):
         self._installed = False
         self.log_file = os.path.join(Config.LOGS_DIR, "gemini.log")
         self.model = (
-            os.getenv("GEMINI_BRIDGE_MODEL","gemini-3-flash-preview")
+            os.getenv("GEMINI_BRIDGE_MODEL", "")
             or getattr(Config, "GEMINI_MODEL", "")
             or ""
         )
@@ -62,6 +62,7 @@ class GeminiCLIBridge(BaseBridge):
             or getattr(Config, "GEMINI_ENABLE_INTERNAL_AGENTS", "false")
         ).lower() == "true"
         self._bootstrap_attempted = False
+        self._settings_synced = False
 
     def _log(self, message: str):
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -73,7 +74,7 @@ class GeminiCLIBridge(BaseBridge):
         return build_cli_env()
 
     def _resolve_binary(self) -> Optional[str]:
-        return resolve_cli_binary(["gemini-cli", "gemini"], env_var="GEMINI_CLI_BIN")
+        return resolve_cli_binary(["gemini", "gemini"], env_var="GEMINI_CLI_BIN")
 
     def _apply_settings_overrides(self, settings_data: dict) -> dict:
         mcp_script = os.path.join(Config.BASE_DIR, "scripts", "mcp_emmu_server.py")
@@ -106,6 +107,27 @@ class GeminiCLIBridge(BaseBridge):
         general["sessionRetention"] = {"enabled": True}
         settings_data["general"] = general
         return settings_data
+
+    def _ensure_settings_file(self) -> None:
+        if self._settings_synced:
+            return
+        home = os.path.expanduser("~")
+        gemini_dir = os.path.join(home, ".gemini")
+        os.makedirs(gemini_dir, exist_ok=True)
+        settings_path = os.path.join(gemini_dir, "settings.json")
+
+        settings_data = {}
+        if os.path.exists(settings_path):
+            try:
+                with open(settings_path, "r", encoding="utf-8") as handle:
+                    settings_data = json.load(handle) or {}
+            except Exception:
+                settings_data = {}
+
+        settings_data = self._apply_settings_overrides(settings_data)
+        with open(settings_path, "w", encoding="utf-8") as handle:
+            json.dump(settings_data, handle, indent=2)
+        self._settings_synced = True
 
     @classmethod
     def _extract_text(cls, payload: Any) -> str:
@@ -235,43 +257,25 @@ class GeminiCLIBridge(BaseBridge):
             binary = self._resolve_binary()
             if binary is None and not self._bootstrap_attempted and os.getenv("EMMU_AUTO_BOOTSTRAP_BRIDGES", "true").lower() == "true":
                 self._bootstrap_attempted = True
-                ok, detail = await asyncio.to_thread(install_npm_package, "@google/gemini-cli", self._build_env())
+                ok, detail = await asyncio.to_thread(install_npm_package, "@google/gemini", self._build_env())
                 self._log(f"BOOTSTRAP: success={ok} detail={detail[:300]}")
                 binary = self._resolve_binary()
             if binary is None:
-                self._log("ERROR: gemini-cli not found in PATH.")
+                self._log("ERROR: gemini not found in PATH.")
                 raise FileNotFoundError(
-                    "gemini-cli not found. Emmu attempted npm bootstrap for @google/gemini-cli "
+                    "gemini not found. Emmu attempted npm bootstrap for @google/gemini "
                     "but could not resolve the CLI. Install it or set GEMINI_CLI_BIN."
                 )
 
-            # User is already configured/authenticated on the device,
-            # so we'll skip forcefully overriding their local ~/.gemini/settings.json
-            '''
-            home = os.path.expanduser("~")
-            gemini_dir = os.path.join(home, ".gemini")
-            os.makedirs(gemini_dir, exist_ok=True)
-            settings_path = os.path.join(gemini_dir, "settings.json")
-
-            settings_data = {}
-            if os.path.exists(settings_path):
-                try:
-                    with open(settings_path, "r", encoding="utf-8") as f:
-                        settings_data = json.load(f) or {}
-                except Exception:
-                    settings_data = {}
-
-            settings_data = self._apply_settings_overrides(settings_data)
-
-            with open(settings_path, "w", encoding="utf-8") as f:
-                json.dump(settings_data, f, indent=2)
-            '''
+            # Preserve user auth/session config, but always refresh the emmu MCP wiring
+            # so stale host-specific paths do not break Gemini CLI under WSL/Linux.
+            self._ensure_settings_file()
 
             self._installed = True
 
     def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
         cmd = [
-            binary or self._resolve_binary() or "gemini-cli",
+            binary or self._resolve_binary() or "gemini",
             "--yolo",
             "--allowed-mcp-server-names",
             "emmu-core",
@@ -283,6 +287,13 @@ class GeminiCLIBridge(BaseBridge):
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.append(prompt)
+        return cmd
+
+    def _build_command_without_model(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+        cmd = self._build_command(prompt, binary=binary)
+        if "--model" in cmd:
+            model_index = cmd.index("--model")
+            del cmd[model_index:model_index + 2]
         return cmd
 
     async def run(
@@ -317,15 +328,17 @@ class GeminiCLIBridge(BaseBridge):
             binary = self._resolve_binary()
             if not binary:
                 msg = (
-                    "gemini-cli not found in Kali Linux. Install Gemini CLI inside Kali "
+                    "gemini not found in Kali Linux. Install Gemini CLI inside Kali "
                     "or set GEMINI_CLI_BIN to the native Linux binary path."
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
             cmd = self._build_command(full_prompt, binary=binary)
+            fallback_cmd = self._build_command_without_model(full_prompt, binary=binary)
 
             max_retries = 6
             backoff = 2
+            tried_model_fallback = False
 
             for attempt in range(max_retries):
                 try:
@@ -344,6 +357,14 @@ class GeminiCLIBridge(BaseBridge):
                     is_api_error = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "429" in out_str or "RESOURCE_EXHAUSTED" in out_str
 
                     if proc.returncode != 0:
+                        model_missing = "ModelNotFoundError" in err_str or "Requested entity was not found" in err_str
+                        if model_missing and self.model and not tried_model_fallback:
+                            self._log(
+                                f"RETRY: configured model '{self.model}' was rejected; retrying with Gemini CLI default model."
+                            )
+                            cmd = fallback_cmd
+                            tried_model_fallback = True
+                            continue
                         if is_api_error:
                             self._log(f"RETRY: Attempt {attempt + 1} hit 429. Backing off {backoff}s...")
                             if attempt < max_retries - 1:
@@ -353,8 +374,8 @@ class GeminiCLIBridge(BaseBridge):
                             else:
                                 return False, f"Maximum retries exceeded (429).\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
-                        self._log(f"ERROR: gemini-cli failed ({proc.returncode}): {err_str[:300]}")
-                        return False, f"gemini-cli failed (rc={proc.returncode})\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
+                        self._log(f"ERROR: gemini failed ({proc.returncode}): {err_str[:300]}")
+                        return False, f"gemini failed (rc={proc.returncode})\n--- STDOUT ---\n{out_str[:2000]}\n--- STDERR ---\n{err_str[:2000]}"
 
                     payloads = self._parse_json_payloads(out_str)
                     api_error_summary = self._extract_api_error_summary(payloads)
@@ -378,7 +399,7 @@ class GeminiCLIBridge(BaseBridge):
 
                     response_text = self._extract_response_text(out_str)
                     if not response_text:
-                        self._log(f"RETRY: gemini-cli returned an empty response body. Attempt {attempt + 1}. Backing off {backoff}s...")
+                        self._log(f"RETRY: gemini returned an empty response body. Attempt {attempt + 1}. Backing off {backoff}s...")
                         if attempt < max_retries - 1:
                             await asyncio.sleep(backoff)
                             backoff *= 2

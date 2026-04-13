@@ -5,6 +5,7 @@ Forwards Discord messages to the EMMU CLI webhook listener
 """
 
 import glob
+import json
 import logging
 import os
 import threading
@@ -47,6 +48,7 @@ COMMAND_TEMPLATES = {}
 DISCORD_APP = None # Will be set to the bot instance
 PING_PORT = int(os.getenv("PING_PORT", 5001))
 CHAT_ID_FILE = os.path.join(os.path.dirname(__file__), "last_chat_id.txt")
+CAMPAIGN_THREADS_FILE = os.path.join(os.path.dirname(__file__), "campaign_threads.json")
 
 
 def get_active_chat_id():
@@ -72,6 +74,28 @@ def save_active_chat_id(chat_id):
 
 
 ACTIVE_CHAT_ID = get_active_chat_id()
+
+
+def load_campaign_threads():
+    if not os.path.exists(CAMPAIGN_THREADS_FILE):
+        return {}
+    try:
+        with open(CAMPAIGN_THREADS_FILE, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        return payload if isinstance(payload, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_campaign_threads(mapping):
+    try:
+        with open(CAMPAIGN_THREADS_FILE, "w", encoding="utf-8") as handle:
+            json.dump(mapping, handle, indent=2)
+    except Exception as exc:
+        logger.error(f"❌ Failed to save campaign thread mapping: {exc}")
+
+
+CAMPAIGN_THREADS = load_campaign_threads()
 
 
 def register_listener():
@@ -191,7 +215,46 @@ async def extract_attachments(message):
                 logger.error(f"❌ Failed to download attachment {attachment.filename}: {e}")
     return files
 
-async def process_message(ctx, text: str, files: list = None):
+def get_campaign_id_for_channel(channel_id: int):
+    for campaign_id, thread_id in CAMPAIGN_THREADS.items():
+        if int(thread_id) == int(channel_id):
+            return campaign_id
+    return None
+
+
+async def ensure_campaign_thread(ctx, campaign_id: str):
+    existing_id = CAMPAIGN_THREADS.get(campaign_id)
+    if existing_id and DISCORD_APP:
+        existing = DISCORD_APP.get_channel(int(existing_id))
+        if existing:
+            return existing
+
+    channel = ctx.channel
+    if isinstance(channel, discord.Thread):
+        CAMPAIGN_THREADS[campaign_id] = channel.id
+        save_campaign_threads(CAMPAIGN_THREADS)
+        return channel
+
+    if not isinstance(channel, discord.TextChannel):
+        return channel
+
+    starter = getattr(ctx, "message", None)
+    if starter:
+        thread = await starter.create_thread(
+            name=f"analysis-{campaign_id[:8]}",
+            auto_archive_duration=1440,
+        )
+    else:
+        thread = await channel.create_thread(
+            name=f"analysis-{campaign_id[:8]}",
+            type=discord.ChannelType.public_thread,
+        )
+    CAMPAIGN_THREADS[campaign_id] = thread.id
+    save_campaign_threads(CAMPAIGN_THREADS)
+    return thread
+
+
+async def process_message(ctx, text: str, files: list = None, campaign_id: str = None):
     """Process message by sending to EMMU endpoint"""
     user = ctx.author
     channel = ctx.channel
@@ -208,6 +271,8 @@ async def process_message(ctx, text: str, files: list = None):
             "chat_id": channel.id, # Use channel.id as chat_id for Discord
             "files": files or [],
         }
+        if campaign_id:
+            payload["campaign_id"] = campaign_id
 
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -223,15 +288,21 @@ async def process_message(ctx, text: str, files: list = None):
                     if not isinstance(reply, str):
                         reply = str(reply)
 
+                    target_ctx = ctx
+                    if campaign_id:
+                        target_channel = await ensure_campaign_thread(ctx, campaign_id)
+                        if target_channel:
+                            target_ctx = target_channel
+
                     # Split long messages (Discord limit: 2000 chars)
                     if len(reply) > 2000:
                         chunks = [
                             reply[i : i + 2000] for i in range(0, len(reply), 2000)
                         ]
                         for chunk in chunks:
-                            await ctx.send(chunk)
+                            await target_ctx.send(chunk)
                     else:
-                        await ctx.send(reply)
+                        await target_ctx.send(reply)
                 else:
                     await ctx.send(f"❌ Bridge Error ({response.status})")
     except aiohttp.ClientError as e:
@@ -265,6 +336,26 @@ async def ask_command(ctx, *, question: str = None):
     async with ctx.typing():
         await process_message(ctx, question_text, files)
 
+@bot.command(name="campaign")
+async def campaign_command(ctx, campaign_id: str = None, *, question: str = None):
+    """Continue or start a campaign-scoped Discord thread."""
+    user = ctx.author
+    if not is_user_allowed(user.id):
+        await ctx.send("⛔ You are not authorized to use this bot.")
+        return
+    if not campaign_id:
+        await ctx.send(f"❓ Usage: `{COMMAND_PREFIX}campaign <campaign_id> <question>`")
+        return
+
+    files = await extract_attachments(ctx.message)
+    text = question or ""
+    if not text and not files:
+        await ctx.send("❓ Provide a question or attachment for the campaign thread.")
+        return
+
+    async with ctx.typing():
+        await process_message(ctx, text, files, campaign_id=campaign_id.strip())
+
 @bot.command(name="start")
 async def start_command(ctx):
     """Handle /start command"""
@@ -287,6 +378,7 @@ async def help_command(ctx):
         "**📚 EMMU Command Suite**\n",
         "**Core:**",
         f"`{COMMAND_PREFIX}ask <text>` - General AI query (supports attachments)",
+        f"`{COMMAND_PREFIX}campaign <id> <text>` - Campaign-scoped query with thread logging",
         f"`{COMMAND_PREFIX}health` - Check Bridge state\n",
         "**🎯 Specialized Templates:**",
     ]
@@ -369,6 +461,7 @@ async def handle_message(message):
 
     text = message.content
     files = await extract_attachments(message)
+    inferred_campaign_id = get_campaign_id_for_channel(message.channel.id)
 
     # Process if not a command and (text or files)
     if not text.startswith(COMMAND_PREFIX) and (text or files):
@@ -381,7 +474,7 @@ async def handle_message(message):
                     .replace(f"<@!{bot.user.id}>", "")
                     .strip()
                 )
-            await process_message(ctx, text, files)
+            await process_message(ctx, text, files, campaign_id=inferred_campaign_id)
 
 async def error_handler(ctx, error):
     """Handle errors"""

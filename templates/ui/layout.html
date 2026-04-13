@@ -94,7 +94,10 @@
           <span class="nav-icon">◈</span><span class="nav-label">Web</span>
         </a>
         <a href="{{ url_for('mobile_view') }}"  class="nav-link {{ 'active' if active_page == 'mobile' }}">
-          <span class="nav-icon">◻</span><span class="nav-label">Mobile</span>
+          <span class="nav-icon">⌘</span><span class="nav-label">Mobile</span>
+        </a>
+        <a href="{{ url_for('analysis_view') }}" class="nav-link {{ 'active' if active_page == 'oec' or active_page == 'analysis' }}">
+          <span class="nav-icon">☍</span><span class="nav-label">emmuOEC</span>
         </a>
         <a href="{{ url_for('mission_list') }}" class="nav-link {{ 'active' if active_page == 'missions' }}">
           <span class="nav-icon">◎</span><span class="nav-label">Missions</span>

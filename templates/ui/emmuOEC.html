@@ -1,0 +1,1238 @@
+{% extends "ui/layout.html" %}
+{% block title %}emmuOEC Campaigns{% endblock %}
+
+{% block content %}
+{% set running = campaigns|selectattr('status', 'equalto', 'Running')|list|length %}
+{% set paused = campaigns|selectattr('status', 'equalto', 'Paused')|list|length %}
+{% set completed = campaigns|selectattr('status', 'equalto', 'Completed')|list|length %}
+{% set total_findings = campaigns|map(attribute='findings')|map('length')|sum %}
+
+
+
+<div class="oec-root">
+
+  <!-- ░░ HERO ░░ -->
+  <header class="oec-hero">
+    <div class="oec-hero__content">
+      <div class="oec-hero__left">
+        <div class="oec-eyebrow">
+          <span class="oec-eyebrow__dot"></span>
+          Autonomous White-Box Review
+        </div>
+        <h1 class="oec-hero__title">emmu<span class="oec-hero__accent">OEC</span> Campaigns</h1>
+        <p class="oec-hero__desc">Run source-aware security analysis across repositories, archives, binaries, mobile apps, and mixed artifact bundles with looped investigation, bridge-backed review, runtime validation, and operator-visible evidence.</p>
+      </div>
+      <div class="oec-hero__right">
+        <a class="oec-btn oec-btn--ghost" href="#campaign-list">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><rect x="1.5" y="1.5" width="10" height="10" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 5h5M4 7.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          Browse Campaigns
+        </a>
+        <button class="oec-btn oec-btn--launch" type="button" onclick="toggleCreate(true)">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          New Campaign
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ░░ METRICS ░░ -->
+  <div class="oec-metrics">
+    <div class="oec-metric" style="--accent:#3b82f6;">
+      <span class="oec-metric__icon">◈</span>
+      <strong class="oec-metric__val">{{ campaigns|length }}</strong>
+      <span class="oec-metric__lbl">Total</span>
+    </div>
+    <div class="oec-metric" style="--accent:#f59e0b;">
+      <span class="oec-metric__icon">◉</span>
+      <strong class="oec-metric__val">{{ running }}</strong>
+      <span class="oec-metric__lbl">Running</span>
+    </div>
+    <div class="oec-metric" style="--accent:#10b981;">
+      <span class="oec-metric__icon">◎</span>
+      <strong class="oec-metric__val">{{ completed }}</strong>
+      <span class="oec-metric__lbl">Completed</span>
+    </div>
+    <div class="oec-metric" style="--accent:#ef4444;">
+      <span class="oec-metric__icon">◌</span>
+      <strong class="oec-metric__val">{{ paused }}</strong>
+      <span class="oec-metric__lbl">Paused</span>
+    </div>
+    <div class="oec-metric" style="--accent:#a78bfa;">
+      <span class="oec-metric__icon">◆</span>
+      <strong class="oec-metric__val">{{ total_findings }}</strong>
+      <span class="oec-metric__lbl">Findings</span>
+    </div>
+  </div>
+
+  <!-- ░░ CREATE PANEL ░░ -->
+  <section class="oec-drawer" id="oec-create-panel" hidden>
+    <div class="oec-drawer__inner">
+      <div class="oec-drawer__header">
+        <div>
+          <h2 class="oec-drawer__title">Launch Campaign</h2>
+          <p class="oec-drawer__sub">Attach one repository URL or one or more uploaded artifacts. Both are supported.</p>
+        </div>
+        <button class="oec-icon-btn" type="button" onclick="toggleCreate(false)" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 2l12 12M14 2L2 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <form method="POST" action="/emmuOEC/create" enctype="multipart/form-data" class="oec-form" onsubmit="return validateIntakeForm(event)">
+
+        <div class="oec-form__grid">
+          <label class="oec-field">
+            <span class="oec-field__lbl">Campaign Name</span>
+            <input class="oec-input" type="text" name="name" placeholder="Desktop client source-aware review" required>
+          </label>
+
+          <label class="oec-field">
+            <span class="oec-field__lbl">Git Repository</span>
+            <input class="oec-input" type="url" name="repo_url" id="repo-url" placeholder="https://github.com/org/repo">
+          </label>
+
+          <label class="oec-field oec-field--span">
+            <span class="oec-field__lbl">Artifact Uploads</span>
+            <div class="oec-drop" id="artifact-dropzone">
+              <input class="oec-drop__input" type="file" name="artifacts" id="artifact-input" multiple onchange="syncUploadState()">
+              <div class="oec-drop__icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div>
+                <strong id="artifact-label">Drop files or click to browse</strong>
+                <span>ZIPs · APKs · Scripts · Executables · Shared Libraries</span>
+              </div>
+              <button class="oec-btn oec-btn--outline oec-btn--sm" type="button" onclick="document.getElementById('artifact-input').click()">Browse</button>
+            </div>
+          </label>
+
+          <label class="oec-field oec-field--span">
+            <span class="oec-field__lbl">Operator Notes</span>
+            <textarea class="oec-input oec-input--area" name="operator_notes" placeholder="Optional scope notes, context, or reminders for this campaign."></textarea>
+          </label>
+
+          <label class="oec-field oec-field--span">
+            <span class="oec-field__lbl">Operator Instructions</span>
+            <textarea class="oec-input oec-input--area" name="operator_instructions" placeholder="Focus areas, review priorities, or special handling guidance."></textarea>
+          </label>
+
+          <label class="oec-field">
+            <span class="oec-field__lbl">Discord Channel ID</span>
+            <input class="oec-input" type="text" name="discord_channel_id" placeholder="Optional channel ID">
+          </label>
+
+          <label class="oec-field oec-field--check">
+            <span class="oec-field__lbl">Discord Thread Mode</span>
+            <label class="oec-toggle">
+              <input type="checkbox" name="discord_verbose_threads" value="1" checked>
+              <span class="oec-toggle__track">
+                <span class="oec-toggle__thumb"></span>
+              </span>
+              <span>Create a dedicated Discord thread for this campaign</span>
+            </label>
+          </label>
+
+          <label class="oec-field">
+            <span class="oec-field__lbl">Workflow Mode</span>
+            <select class="oec-input" name="workflow_mode">
+              <option value="standard">Standard (default) — Full intake, triage, specialist review, and runtime</option>
+              <option value="collaborative_swarm">Collaborative Swarm — Multiple agents collaborate on tasks</option>
+              <option value="single_bridge">Single Bridge — Use a single external bridge per artifact</option>
+              <option value="emmuaterasu">Emmuaterasu Multi-Agent — advanced multi-agent orchestration</option>
+            </select>
+            <div class="oec-field__help">Choose how agents and bridges are coordinated for this campaign. Hover for details.</div>
+          </label>
+
+          <label class="oec-field">
+            <span class="oec-field__lbl">Workflow Loop Max</span>
+            <input class="oec-input" type="number" name="workflow_loop_max" min="0" step="1" value="10" placeholder="10">
+            <div class="oec-field__help">Set the maximum specialist loop count. Use <code>0</code> for an infinite loop.</div>
+          </label>
+        </div>
+
+        <div class="oec-form__cols">
+          <section class="oec-pane">
+            <div class="oec-pane__head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="1.5"/><path d="M4 20c0-4 3.582-7 8-7s8 3 8 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              Authorized LLM Agents
+            </div>
+            <div class="oec-choices">
+              {% for agent in available_agents %}
+              <label class="oec-choice">
+                <input type="checkbox" name="allowed_agent_ids" value="{{ agent.id }}" {% if agent.id in default_allowed_ids %}checked{% endif %}>
+                <span class="oec-choice__box">
+                  <strong>{{ agent.name }}</strong>
+                  <span>{{ agent.description or 'LLM execution backend' }}</span>
+                </span>
+              </label>
+              {% endfor %}
+            </div>
+          </section>
+
+          <section class="oec-pane">
+            <div class="oec-pane__head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M8 21h8M12 17v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              Bridge Backends
+            </div>
+            <div class="oec-choices">
+              {% for bridge in available_bridges %}
+              <label class="oec-choice {% if not bridge.enabled %}oec-choice--off{% endif %}">
+                <input type="checkbox" name="allowed_bridge_ids" value="{{ bridge.id }}" {% if bridge.id in default_allowed_bridge_ids %}checked{% endif %} {% if not bridge.enabled %}disabled{% endif %}>
+                <span class="oec-choice__box">
+                  <strong>{{ bridge.name }}</strong>
+                  <span>{{ bridge.description or 'External bridge backend' }}{% if bridge.backend_label %} · {{ bridge.backend_label }}{% endif %}</span>
+                </span>
+              </label>
+              {% endfor %}
+              {% if not available_bridges %}
+              <div class="oec-empty-sm">No bridge backends available.</div>
+              {% endif %}
+            </div>
+          </section>
+        </div>
+
+        <label class="oec-authorize">
+          <input type="checkbox" name="authorization_confirmed" value="1" required>
+          <span>
+            <strong>Authorization confirmed</strong> — the provided repositories and artifacts are internal or explicitly authorized for white-box review.
+          </span>
+        </label>
+
+        <div class="oec-form__foot">
+          <span class="oec-form__hint">One intake source is required: repository URL or uploaded artifacts.</span>
+          <div class="oec-form__actions">
+            <button class="oec-btn oec-btn--ghost" type="button" onclick="toggleCreate(false)">Cancel</button>
+            <button class="oec-btn oec-btn--launch" type="submit">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M5 12l14 0M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Launch emmuOEC
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ░░ TOOLBAR ░░ -->
+  <div class="oec-toolbar" id="campaign-list">
+    <div class="oec-search-wrap">
+      <svg class="oec-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input class="oec-search" type="text" id="campaign-search" placeholder="Search campaigns…" oninput="filterCampaigns()">
+    </div>
+    <div class="oec-filters" id="status-filters">
+      <button class="oec-pill is-active" type="button" data-status="all" onclick="setStatusFilter(this)">All</button>
+      <button class="oec-pill oec-pill--run" type="button" data-status="Running" onclick="setStatusFilter(this)">Running</button>
+      <button class="oec-pill oec-pill--pause" type="button" data-status="Paused" onclick="setStatusFilter(this)">Paused</button>
+      <button class="oec-pill oec-pill--done" type="button" data-status="Completed" onclick="setStatusFilter(this)">Completed</button>
+      <button class="oec-pill oec-pill--err" type="button" data-status="Error" onclick="setStatusFilter(this)">Error</button>
+    </div>
+  </div>
+
+  <!-- ░░ CAMPAIGN GRID ░░ -->
+  {% if campaigns %}
+  <div class="oec-results-head">
+    <h2 class="oec-results-head__title">Campaign Runs</h2>
+    <span class="oec-results-head__count">{{ campaigns|length }} Active</span>
+  </div>
+  <div class="oec-grid" id="campaign-grid">
+    {% for campaign in campaigns %}
+    {% set bridge_count = campaign.config.get('allowed_bridge_ids', [])|length %}
+    {% set entity_count = campaign.allowed_agent_ids|length + bridge_count %}
+    <article class="oec-card" data-name="{{ campaign.name|lower }}" data-status="{{ campaign.status }}">
+      <a class="oec-card__overlay" href="/emmuOEC/{{ campaign.id }}" aria-label="Open {{ campaign.name }}"></a>
+
+      <div class="oec-card__lead">
+        <div class="oec-card__info">
+          <h3 class="oec-card__name">{{ campaign.name }}</h3>
+          <div class="oec-card__meta">
+            <span>{{ campaign.intake_mode|upper }}</span>
+            <span>{{ campaign.artifacts|length }} intake</span>
+            <span>{{ entity_count }} entities</span>
+          </div>
+          <p class="oec-card__summary">{{ campaign.summary or 'Campaign summary will be written after triage, review, and runtime evidence collection.' }}</p>
+        </div>
+      </div>
+
+      <div class="oec-card__progress">
+        <span class="oec-card__block-label">Pipeline</span>
+        <div class="oec-prog">
+          <div class="oec-prog__row">
+            <span>{{ campaign.current_phase or 'Waiting' }}</span>
+            <span class="oec-prog__pct">{{ campaign.progress or 0 }}%</span>
+          </div>
+          <div class="oec-prog__bar">
+            <div class="oec-prog__fill {% if campaign.status == 'Running' %}is-live{% endif %}" style="width:{{ campaign.progress or 0 }}%"></div>
+          </div>
+          <div class="oec-prog__step">{{ campaign.current_step or 'Idle' }}</div>
+        </div>
+        <div class="oec-tags">
+          {% for artifact in campaign.artifacts[:3] %}
+          <span class="oec-tag">{{ artifact.artifact_kind }}</span>
+          {% endfor %}
+          {% if bridge_count %}
+          <span class="oec-tag oec-tag--bridge">{{ bridge_count }} bridges</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="oec-card__side">
+        <span class="oec-badge oec-badge--{{ (campaign.status or 'idle')|lower|replace(' ', '-') }}">
+          <span class="oec-badge__dot"></span>
+          {{ campaign.status or 'Idle' }}
+        </span>
+        <div class="oec-stats">
+          <div class="oec-stat">
+            <strong>{{ campaign.findings|length }}</strong>
+            <span>Findings</span>
+          </div>
+          <div class="oec-stat">
+            <strong>{{ campaign.workspace_files|length }}</strong>
+            <span>Files</span>
+          </div>
+          <div class="oec-stat">
+            <strong>{{ campaign.runtime_events|length }}</strong>
+            <span>Runtime</span>
+          </div>
+          <div class="oec-stat">
+            <strong>{{ campaign.messages|length }}</strong>
+            <span>Chat</span>
+          </div>
+        </div>
+        <div class="oec-card__acts">
+          <button class="oec-act-btn" type="button" onclick="event.preventDefault();runAction('{{ campaign.id }}','relaunch')">Relaunch</button>
+          <button class="oec-act-btn oec-act-btn--del" type="button" onclick="event.preventDefault();runAction('{{ campaign.id }}','delete')">Delete</button>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  <div class="oec-zero">
+    <div class="oec-zero__icon">
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h2>No campaigns yet</h2>
+    <p>Create a campaign to begin white-box review of an authorized repository or artifact with source-aware triage, bridge-assisted execution, and workspace reports.</p>
+    <button class="oec-btn oec-btn--launch" type="button" onclick="toggleCreate(true)">Create First Campaign</button>
+  </div>
+  {% endif %}
+
+</div>
+
+<script>
+function toggleCreate(open) {
+  const panel = document.getElementById('oec-create-panel');
+  panel.hidden = !open;
+  if (open) {
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => panel.querySelector('input[name="name"]')?.focus(), 140);
+  }
+}
+
+function syncUploadState() {
+  const input = document.getElementById('artifact-input');
+  const label = document.getElementById('artifact-label');
+  const files = Array.from(input.files || []);
+  label.textContent = !files.length ? 'Drop files or click to browse'
+    : files.length === 1 ? files[0].name
+    : `${files.length} files selected`;
+}
+
+function validateIntakeForm(e) {
+  const repo = (document.getElementById('repo-url').value || '').trim();
+  const files = document.getElementById('artifact-input').files || [];
+  if (!repo && !files.length) {
+    e.preventDefault();
+    alert('Provide a repository URL or at least one uploaded artifact.');
+    return false;
+  }
+  return true;
+}
+
+const dz = document.getElementById('artifact-dropzone');
+if (dz) {
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('is-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('is-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('is-over');
+    document.getElementById('artifact-input').files = e.dataTransfer.files;
+    syncUploadState();
+  });
+  dz.addEventListener('click', e => {
+    if (e.target.tagName !== 'BUTTON') document.getElementById('artifact-input').click();
+  });
+}
+
+function setStatusFilter(btn) {
+  document.querySelectorAll('#status-filters .oec-pill').forEach(n => n.classList.remove('is-active'));
+  btn.classList.add('is-active');
+  filterCampaigns();
+}
+
+function filterCampaigns() {
+  const term = (document.getElementById('campaign-search').value || '').toLowerCase();
+  const active = document.querySelector('#status-filters .oec-pill.is-active')?.dataset.status || 'all';
+  document.querySelectorAll('#campaign-grid .oec-card').forEach(card => {
+    const ok = (card.dataset.name || '').includes(term) && (active === 'all' || card.dataset.status === active);
+    card.style.display = ok ? '' : 'none';
+  });
+}
+
+async function runAction(id, action) {
+  const msgs = { delete: 'Permanently delete this campaign and its workspace?', relaunch: 'Relaunch and clear runtime state and findings?' };
+  if (!confirm(msgs[action] || 'Proceed?')) return;
+  try {
+    const r = await fetch(`/api/oec/${id}/${action}`, { method: 'POST' });
+    if (!r.ok) {
+      let msg = 'Action failed';
+      try { const p = await r.json(); if (p?.error) msg = p.error; } catch(_) {}
+      alert(msg); return;
+    }
+    window.location.reload();
+  } catch (err) { alert(`Request failed: ${err.message}`); }
+}
+</script>
+
+<style>
+/* ── FOUNDATION ─────────────────────────────────────────── */
+:root {
+  --oec-bg:       var(--bg-primary);
+  --oec-surface:  var(--card-bg);
+  --oec-surface2: var(--bg-secondary);
+  --oec-border:   var(--border-color);
+  --oec-border2:  var(--gt-border-mid);
+  --oec-blue:     var(--primary-color);
+  --oec-blue-dim: rgba(59,130,246,0.12);
+  --oec-blue-glow:var(--accent-glow);
+  --oec-text:     var(--text-primary);
+  --oec-muted:    var(--text-secondary);
+  --oec-faint:    var(--glass-bg);
+  --oec-radius:   var(--radius);
+  --oec-radius-sm:var(--radius-sm);
+  --oec-amber:    var(--warning-color);
+  --oec-green:    var(--success-color);
+  --oec-red:      var(--danger-color);
+  --oec-purple:   var(--gt-purple);
+}
+
+.oec-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  font-family: var(--font-ui);
+  color: var(--oec-text);
+}
+
+/* ── HERO ───────────────────────────────────────────────── */
+.oec-hero {
+  border-radius: var(--oec-radius);
+  border: 1px solid var(--oec-border2);
+  background: linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,.01));
+  padding: 0 0 1.5rem;
+  border-top: none;
+}
+
+.oec-hero__content {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  flex-wrap: wrap;
+  padding: 2rem;
+  border-bottom: 1px solid var(--oec-border);
+}
+
+.oec-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--oec-green);
+  margin-bottom: 0.9rem;
+  padding: 0.35rem 0.85rem;
+  width: max-content;
+  border-radius: 999px;
+  background: rgba(16,185,129,.08);
+  border: 1px solid rgba(16,185,129,.2);
+}
+
+.oec-eyebrow__dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--oec-green);
+  box-shadow: 0 0 8px var(--oec-green);
+}
+
+.oec-hero__title {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-ui);
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--oec-text);
+  letter-spacing: -0.04em;
+}
+
+.oec-hero__accent {
+  color: var(--oec-blue);
+  text-shadow: 0 0 24px rgba(59,130,246,.28);
+}
+
+.oec-hero__desc {
+  margin: 0;
+  max-width: 60rem;
+  color: var(--oec-muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.oec-hero__right {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+/* ── BUTTONS ────────────────────────────────────────────── */
+.oec-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 1.2rem;
+  border-radius: var(--oec-radius-sm);
+  border: 1px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.oec-btn--launch {
+  background: var(--oec-blue);
+  color: #fff;
+  border-color: var(--oec-blue);
+  box-shadow: 0 0 18px rgba(59,130,246,0.3);
+}
+.oec-btn--launch:hover {
+  background: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 0 28px rgba(59,130,246,0.45);
+}
+
+.oec-btn--ghost {
+  background: transparent;
+  border-color: var(--oec-border2);
+  color: var(--oec-text);
+}
+.oec-btn--ghost:hover {
+  background: var(--oec-faint);
+  border-color: var(--oec-border2);
+}
+
+.oec-btn--outline {
+  background: transparent;
+  border-color: var(--oec-border2);
+  color: var(--oec-muted);
+}
+.oec-btn--outline:hover { background: var(--oec-faint); color: var(--oec-text); }
+
+.oec-btn--sm { padding: 0.45rem 0.85rem; font-size: 0.74rem; }
+
+.oec-icon-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px;
+  border: 1px solid var(--oec-border2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--oec-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.18s;
+}
+.oec-icon-btn:hover { background: var(--oec-faint); color: var(--oec-text); }
+
+/* ── METRICS ────────────────────────────────────────────── */
+.oec-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.75rem;
+}
+
+.oec-metric {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 1.1rem 0.75rem;
+  background: var(--oec-surface);
+  border: 1px solid var(--oec-border);
+  border-radius: var(--oec-radius);
+  text-align: center;
+  overflow: hidden;
+  transition: border-color 0.2s, transform 0.18s;
+}
+.oec-metric:hover {
+  border-color: var(--accent, var(--oec-blue));
+  transform: translateY(-2px);
+}
+.oec-metric::after {
+  content: '';
+  position: absolute; bottom: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--accent, var(--oec-blue));
+  opacity: 0.6;
+}
+
+.oec-metric__icon {
+  font-size: 1.1rem;
+  color: var(--accent);
+  line-height: 1;
+  margin-bottom: 0.15rem;
+  opacity: 0.8;
+}
+
+.oec-metric__val {
+  font-family: var(--font-ui);
+  font-size: 1.9rem;
+  font-weight: 800;
+  color: var(--oec-text);
+  line-height: 1;
+}
+
+.oec-metric__lbl {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--oec-muted);
+}
+
+/* ── DRAWER ─────────────────────────────────────────────── */
+.oec-drawer {
+  border-radius: var(--oec-radius);
+  border: 1px solid var(--oec-blue);
+  background: var(--oec-surface);
+  box-shadow: 0 0 40px rgba(59,130,246,0.08);
+  overflow: hidden;
+}
+
+.oec-drawer__inner { padding: 1.5rem; }
+
+.oec-drawer__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--oec-border);
+}
+
+.oec-drawer__title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--oec-text);
+}
+.oec-drawer__sub {
+  margin: 0.3rem 0 0;
+  color: var(--oec-muted);
+  font-size: 0.85rem;
+}
+
+/* ── FORM ───────────────────────────────────────────────── */
+.oec-form { display: flex; flex-direction: column; gap: 1.25rem; }
+
+.oec-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.oec-field { display: flex; flex-direction: column; gap: 0.45rem; }
+.oec-field--span { grid-column: 1 / -1; }
+.oec-field--check { grid-column: 1 / -1; }
+
+.oec-field__lbl {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--oec-muted);
+}
+
+.oec-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--oec-radius-sm);
+  border: 1px solid var(--oec-border2);
+  background: rgba(255,255,255,0.025);
+  color: var(--oec-text);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  box-sizing: border-box;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.oec-input:focus {
+  outline: none;
+  border-color: var(--oec-blue);
+  box-shadow: 0 0 0 3px rgba(59,130,246,0.12);
+}
+.oec-input::placeholder { color: var(--oec-muted); opacity: 0.6; }
+
+.oec-input--area { min-height: 100px; resize: vertical; }
+
+/* drop zone */
+.oec-drop {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 90px;
+  padding: 1rem 1.1rem;
+  border: 1px dashed rgba(59,130,246,0.3);
+  border-radius: var(--oec-radius-sm);
+  background: rgba(59,130,246,0.04);
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.oec-drop:hover, .oec-drop.is-over {
+  border-color: var(--oec-blue);
+  background: rgba(59,130,246,0.08);
+}
+.oec-drop__input { display: none; }
+.oec-drop__icon { color: var(--oec-blue); opacity: 0.65; flex-shrink: 0; }
+.oec-drop > div:not(.oec-drop__icon) {
+  display: flex; flex-direction: column; gap: 0.2rem; flex: 1;
+}
+.oec-drop > div strong { font-size: 0.88rem; color: var(--oec-text); }
+.oec-drop > div span { font-size: 0.78rem; color: var(--oec-muted); }
+
+/* toggle */
+.oec-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  cursor: pointer;
+  color: var(--oec-muted);
+  font-size: 0.88rem;
+  min-height: 44px;
+}
+.oec-toggle input { display: none; }
+.oec-toggle__track {
+  flex-shrink: 0;
+  width: 40px; height: 22px;
+  border-radius: 999px;
+  background: var(--oec-faint);
+  border: 1px solid var(--oec-border2);
+  position: relative;
+  transition: background 0.22s, border-color 0.22s;
+}
+.oec-toggle__thumb {
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--oec-muted);
+  transition: transform 0.22s, background 0.22s;
+}
+.oec-toggle input:checked ~ .oec-toggle__track { background: var(--oec-blue-dim); border-color: var(--oec-blue); }
+.oec-toggle input:checked ~ .oec-toggle__track .oec-toggle__thumb { transform: translateX(18px); background: var(--oec-blue); }
+
+/* panes */
+.oec-form__cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.oec-pane {
+  border: 1px solid var(--oec-border);
+  border-radius: var(--oec-radius-sm);
+  padding: 1rem;
+  background: rgba(255,255,255,0.02);
+}
+
+.oec-pane__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--oec-muted);
+  margin-bottom: 0.85rem;
+}
+
+.oec-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.6rem;
+  align-items: start;
+}
+
+.oec-choice { display: flex; gap: 0.7rem; cursor: pointer; align-items: center; width: 100%; }
+.oec-choice input { display: none; }
+
+.oec-choice__box {
+  display: flex; flex-direction: column; gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--oec-radius-sm);
+  border: 1px solid var(--oec-border);
+  background: var(--oec-faint);
+  flex: 1;
+  transition: 200ms ease;
+}
+.oec-choice:hover .oec-choice__box { background: rgba(255,255,255,0.04); border-color: var(--oec-border2); }
+.oec-choice input:checked ~ .oec-choice__box {
+  background: rgba(59,130,246,.1);
+  border-color: rgba(59,130,246,.35);
+}
+.oec-choice__box strong { font-size: 0.85rem; font-weight: 700; color: var(--oec-text); }
+.oec-choice__box span { font-size: 0.76rem; color: var(--oec-muted); line-height: 1.45; }
+.oec-choice--off { opacity: 0.45; pointer-events: none; }
+
+.oec-empty-sm { color: var(--oec-muted); font-size: 0.82rem; padding: 0.5rem; }
+
+.oec-authorize {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--oec-radius-sm);
+  border: 1px solid rgba(59,130,246,0.2);
+  background: rgba(59,130,246,0.05);
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--oec-muted);
+}
+.oec-authorize input { margin: 0; width: 18px; height: 18px; accent-color: var(--oec-blue); flex-shrink: 0; }
+.oec-authorize strong { color: var(--oec-text); display: block; margin-bottom: 0.1rem; font-size: 0.88rem; }
+
+.oec-form__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--oec-border);
+  flex-wrap: wrap;
+}
+.oec-form__hint { font-size: 0.82rem; color: var(--oec-muted); }
+.oec-form__actions { display: flex; gap: 0.6rem; }
+
+/* ── TOOLBAR ────────────────────────────────────────────── */
+.oec-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.85rem 1.1rem;
+  background: var(--oec-surface);
+  border: 1px solid var(--oec-border);
+  border-radius: var(--oec-radius);
+  flex-wrap: wrap;
+}
+
+.oec-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 160px;
+}
+.oec-search-icon {
+  position: absolute;
+  left: 0.85rem; top: 50%; transform: translateY(-50%);
+  color: var(--oec-muted); pointer-events: none;
+}
+.oec-search {
+  width: 100%;
+  padding: 0.6rem 0.85rem 0.6rem 2.5rem;
+  border-radius: var(--oec-radius-sm);
+  border: 1px solid var(--oec-border2);
+  background: rgba(255,255,255,0.025);
+  color: var(--oec-text);
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
+  box-sizing: border-box;
+  transition: border-color 0.18s;
+}
+.oec-search:focus { outline: none; border-color: var(--oec-blue); }
+.oec-search::placeholder { color: var(--oec-muted); opacity: 0.6; }
+
+.oec-filters { display: flex; gap: 0.45rem; flex-wrap: wrap; }
+
+.oec-pill {
+  padding: 0.42rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--oec-border2);
+  background: transparent;
+  color: var(--oec-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.oec-pill:hover { color: var(--oec-text); border-color: var(--oec-text); }
+.oec-pill.is-active { background: var(--oec-blue-dim); border-color: rgba(59,130,246,0.35); color: #60a5fa; }
+.oec-pill--run.is-active   { background: rgba(245,158,11,0.1); border-color: rgba(245,158,11,0.35); color: var(--oec-amber); }
+.oec-pill--pause.is-active { background: rgba(100,116,139,0.1); border-color: rgba(100,116,139,0.35); color: #94a3b8; }
+.oec-pill--done.is-active  { background: rgba(16,185,129,0.1); border-color: rgba(16,185,129,0.35); color: var(--oec-green); }
+.oec-pill--err.is-active   { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.35); color: var(--oec-red); }
+
+.oec-results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.1rem;
+}
+
+.oec-results-head__title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--oec-text);
+}
+
+.oec-results-head__count {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--oec-muted);
+}
+
+/* ── CAMPAIGN GRID ──────────────────────────────────────── */
+.oec-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.oec-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, .95fr) minmax(240px, .9fr);
+  align-items: center;
+  gap: 1rem 1.2rem;
+  padding: 1.2rem 1.35rem;
+  background: var(--oec-surface);
+  border: 1px solid var(--oec-border);
+  border-radius: var(--oec-radius);
+  overflow: hidden;
+  transition: border-color 0.22s, transform 0.2s, box-shadow 0.2s;
+}
+.oec-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(59,130,246,0.3), transparent);
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+.oec-card:hover {
+  border-color: rgba(59,130,246,0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+}
+.oec-card:hover::before { opacity: 1; }
+
+.oec-card__overlay {
+  position: absolute; inset: 0; z-index: 1;
+}
+
+.oec-card__lead,
+.oec-card__progress,
+.oec-card__side {
+  position: relative; z-index: 2;
+}
+
+.oec-card__lead,
+.oec-card__progress,
+.oec-card__side {
+  min-width: 0;
+}
+
+.oec-card__lead {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.oec-card__name {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--oec-text);
+  line-height: 1.3;
+}
+
+.oec-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
+  margin-top: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--oec-muted);
+}
+
+.oec-card__summary {
+  margin: 0.55rem 0 0;
+  font-size: 0.81rem;
+  color: var(--oec-muted);
+  line-height: 1.6;
+}
+
+.oec-card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.oec-card__block-label {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--oec-muted);
+}
+
+/* badges */
+.oec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.oec-badge__dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.oec-badge--running {
+  color: var(--oec-amber);
+  background: rgba(245,158,11,0.1);
+  border-color: rgba(245,158,11,0.2);
+}
+.oec-badge--running .oec-badge__dot { box-shadow: 0 0 8px currentColor; }
+.oec-badge--completed {
+  color: var(--oec-green);
+  background: rgba(16,185,129,0.1);
+  border-color: rgba(16,185,129,0.2);
+}
+.oec-badge--paused, .oec-badge--idle {
+  color: var(--oec-muted);
+  background: rgba(100,116,139,0.1);
+  border-color: rgba(100,116,139,0.15);
+}
+.oec-badge--error {
+  color: var(--oec-red);
+  background: rgba(239,68,68,0.1);
+  border-color: rgba(239,68,68,0.2);
+}
+
+/* progress */
+.oec-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.oec-prog__row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.77rem;
+  color: var(--oec-muted);
+  margin-bottom: 0.45rem;
+}
+.oec-prog__pct {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--oec-blue);
+}
+.oec-prog__bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.05);
+  overflow: hidden;
+}
+.oec-prog__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--oec-blue), #60a5fa);
+  transition: width 0.4s ease;
+}
+.oec-prog__fill.is-live { box-shadow: 0 0 12px rgba(59,130,246,0.4); }
+.oec-prog__step {
+  margin-top: 0.38rem;
+  font-size: 0.74rem;
+  color: var(--oec-muted);
+  font-family: var(--font-mono);
+}
+
+/* stats */
+.oec-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  border: 1px solid var(--oec-border);
+  border-radius: var(--oec-radius-sm);
+  overflow: hidden;
+  background: rgba(255,255,255,0.02);
+}
+.oec-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.65rem 0.5rem;
+  gap: 0.15rem;
+  border-right: 1px solid var(--oec-border);
+}
+.oec-stat:last-child { border-right: none; }
+.oec-stat strong {
+  font-family: var(--font-ui);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--oec-text);
+}
+.oec-stat span {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--oec-muted);
+}
+
+.oec-card__side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.8rem;
+}
+
+.oec-tags { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.oec-tag {
+  padding: 0.28rem 0.55rem;
+  border-radius: 5px;
+  background: rgba(59,130,246,0.1);
+  color: #60a5fa;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 500;
+  border: 1px solid rgba(59,130,246,0.15);
+}
+.oec-tag--bridge {
+  background: rgba(167,139,250,0.1);
+  color: var(--oec-purple);
+  border-color: rgba(167,139,250,0.2);
+}
+
+.oec-card__acts {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.oec-act-btn {
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--oec-border2);
+  background: transparent;
+  color: var(--oec-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.oec-act-btn:hover { background: var(--oec-faint); color: var(--oec-text); }
+.oec-act-btn--del {
+  border-color: rgba(239,68,68,0.2);
+  color: rgba(239,68,68,0.7);
+}
+.oec-act-btn--del:hover { background: rgba(239,68,68,0.08); color: var(--oec-red); }
+
+/* ── EMPTY STATE ────────────────────────────────────────── */
+.oec-zero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1rem;
+  padding: 4rem 2rem;
+  background: var(--oec-surface);
+  border: 1px dashed var(--oec-border2);
+  border-radius: var(--oec-radius);
+}
+.oec-zero__icon { color: var(--oec-muted); opacity: 0.4; margin-bottom: 0.5rem; }
+.oec-zero h2 { margin: 0; font-family: var(--font-ui); font-size: 1.4rem; font-weight: 700; color: var(--oec-text); }
+.oec-zero p { margin: 0; max-width: 42rem; color: var(--oec-muted); font-size: 0.9rem; line-height: 1.65; }
+
+/* ── RESPONSIVE ─────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .oec-metrics { grid-template-columns: repeat(3, 1fr); }
+  .oec-form__cols { grid-template-columns: 1fr; }
+  .oec-card { grid-template-columns: minmax(0, 1fr); }
+  .oec-card__side {
+    border-top: 1px solid var(--oec-border);
+    padding-top: 0.85rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .oec-hero { padding: 0 0 1.1rem; }
+  .oec-hero__content { flex-direction: column; align-items: flex-start; gap: 0.85rem; padding: 0 0 1.35rem; }
+  .oec-hero__right { width: 100%; }
+  .oec-hero__right .oec-btn { flex: 1; justify-content: center; }
+  .oec-metrics { grid-template-columns: repeat(2, 1fr); }
+  .oec-metrics .oec-metric:last-child { grid-column: 1 / -1; }
+  .oec-drawer__inner { padding: 1rem; }
+  .oec-form__grid { grid-template-columns: 1fr; }
+  .oec-field--span { grid-column: unset; }
+  .oec-toolbar { flex-direction: column; align-items: stretch; }
+  .oec-results-head { flex-direction: column; align-items: flex-start; }
+  .oec-drop { flex-direction: column; align-items: flex-start; }
+  .oec-form__foot { flex-direction: column; align-items: stretch; }
+  .oec-form__actions { flex-direction: column; }
+  .oec-card { padding: 1rem; gap: 0.85rem; }
+  .oec-card__acts { flex-direction: column; justify-content: stretch; }
+  .oec-stats { grid-template-columns: repeat(2, 1fr); }
+  .oec-stat:nth-child(2) { border-right: none; }
+  .oec-stat:nth-child(1),
+  .oec-stat:nth-child(2) { border-bottom: 1px solid var(--oec-border); }
+}
+
+@media (max-width: 420px) {
+  .oec-metrics { grid-template-columns: 1fr 1fr; }
+  .oec-metric:nth-child(5) { grid-column: 1 / -1; }
+}
+</style>
+{% endblock %}

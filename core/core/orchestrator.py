@@ -3,15 +3,15 @@ import json
 import logging
 import os
 import re
-from typing import Tuple, Optional, List, Dict
+from typing import Dict, List, Optional, Tuple
 
 from cai.sdk.agents import Runner
 from cai.sdk.agents.items import ItemHelpers
 
-from core.core.manager import EMMU_MANAGER
-from core.core.router import SpecialistRouter
 from core.core.bridges.manager import BRIDGE_MANAGER
+from core.core.manager import EMMU_MANAGER
 from core.core.prompt_utils import compress_task_prompt
+from core.core.router import SpecialistRouter
 
 logger = logging.getLogger("emmu-orchestrator")
 
@@ -73,84 +73,110 @@ def normalize_agent_reply(raw_output) -> str:
     return text
 
 
-async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agent_ids: Optional[List[str]] = None) -> Tuple[bool, str, Optional[str]]:
+async def run_prompt_with_fallback(
+    prompt: str,
+    original_text: str,
+    allowed_agent_ids: Optional[List[str]] = None,
+    allowed_bridge_ids: Optional[List[str]] = None,
+) -> Tuple[bool, str, Optional[str]]:
     """
-    Runs a prompt through the agent orchestrator, using the new BridgeManager
-    to communicate with external agents (Gemini, Codex, Claude) with fallback.
+    Run a prompt through selected bridges first, then selected in-process agents.
+    Empty explicit allowlists are respected as hard restrictions.
     """
-    # Determine specialist routing
     specialist_key = SpecialistRouter.find_best_specialist_key(original_text)
-    
-    # Compute allowed set early for consistent filtering
-    allowed_set = None
-    if allowed_agent_ids:
-        allowed_set = {str(a).strip() for a in allowed_agent_ids if str(a).strip()}
+    agent_allowlist_is_explicit = allowed_agent_ids is not None
+    bridge_allowlist_is_explicit = allowed_bridge_ids is not None
+    allowed_agent_set = {str(item).strip() for item in (allowed_agent_ids or []) if str(item).strip()}
+    allowed_bridge_set = {str(item).strip() for item in (allowed_bridge_ids or []) if str(item).strip()}
 
-    # 1. Primary: Use the master bridge from BRIDGE_MANAGER
-    bridge = BRIDGE_MANAGER.master_bridge
-    if bridge and bridge.is_enabled:
-        if allowed_set and bridge.bridge_id not in allowed_set and bridge.name not in allowed_set:
-            logger.info(f"Master bridge '{bridge.bridge_id}' not allowed by event selection; skipping master bridge.")
-        else:
-            logger.info(f"🧠 Routing to {bridge.name} (Specialist: {specialist_key or 'None'})")
-        try:
-            sent_prompt = compress_task_prompt(prompt)
-            if sent_prompt != prompt:
-                logger.info("Prompt compressed before sending to bridge to preserve critical structure.")
-            success, result = await bridge.run(sent_prompt, specialist_key)
-            if success and result:
-                normalized = normalize_agent_reply(result)
-                return True, normalized or result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
-            else:
-                logger.warning(f"⚠️ {bridge.name} returned failure or empty: {result}")
-        except Exception as e:
-            logger.error(f"❌ {bridge.name} Exception in Orchestrator: {e}")
+    bridges = BRIDGE_MANAGER.get_preferred_bridges_for_ids(
+        allowed_bridge_ids if bridge_allowlist_is_explicit else None
+    )
+    if bridges:
+        for bridge in bridges:
+            logger.info("Routing to %s (Specialist: %s)", bridge.name, specialist_key or "None")
+            try:
+                sent_prompt = compress_task_prompt(prompt)
+                if sent_prompt != prompt:
+                    logger.info("Prompt compressed before sending to bridge to preserve critical structure.")
+                success, result = await bridge.run(sent_prompt, specialist_key)
+                if success and result:
+                    normalized = normalize_agent_reply(result)
+                    return True, normalized or result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"
+                logger.warning("%s returned failure or empty: %s", bridge.name, result)
+            except Exception as exc:
+                logger.error("%s exception in orchestrator: %s", bridge.name, exc)
+    elif bridge_allowlist_is_explicit:
+        logger.info("Bridge allowlist resolved to no usable bridges; skipping bridge execution.")
     else:
-        logger.info("⏭️ Master bridge is disabled or unavailable. Skipping to fallback agents.")
+        logger.info("No enabled bridges available. Skipping to in-process agents.")
 
-    # 2. Fallback: Original Agent Orchestrator
-    logger.warning("🔄 FALLBACK: Activating original specialist agents...")
-    
+    if agent_allowlist_is_explicit and not allowed_agent_set:
+        if bridge_allowlist_is_explicit:
+            return False, "No allowed agents or bridges were available for this task.", None
+        return False, "No allowed agents were available for this task.", None
+
+    logger.warning("FALLBACK: activating in-process specialist agents...")
+
     specialist = await SpecialistRouter.route_query(original_text, EMMU_MANAGER.mcp_servers)
-    # Build execution list: include specialist only if allowed, then the allowed internal agents.
-    agents_pool = EMMU_MANAGER.agents
-    if allowed_agent_ids:
-        allowed_set = {str(a).strip() for a in allowed_agent_ids if str(a).strip()}
-        # Filter internal agents by their id attribute if present, else by name
-        filtered = [a for a in agents_pool if (getattr(a, "id", None) in allowed_set) or (getattr(a, "name", None) in allowed_set) or (a.name in allowed_set) or (getattr(a, "bridge_id", None) in allowed_set)]
-        agents_pool = filtered
+    agents_pool = list(EMMU_MANAGER.agents)
+    if agent_allowlist_is_explicit:
+        agents_pool = [
+            agent
+            for agent in agents_pool
+            if (getattr(agent, "id", None) and str(getattr(agent, "id", None)) in allowed_agent_set)
+            or (getattr(agent, "name", None) and str(getattr(agent, "name", None)) in allowed_agent_set)
+            or (getattr(agent, "bridge_id", None) and str(getattr(agent, "bridge_id", None)) in allowed_agent_set)
+            or (getattr(agent, "name", None) and agent.name in allowed_agent_set)
+        ]
 
-    logger.info(f"Orchestrator allowed_set={allowed_set} available_agents={[getattr(a,'name',None) for a in EMMU_MANAGER.agents]} filtered_agents={[getattr(a,'name',None) for a in agents_pool]}")
+    logger.info(
+        "Orchestrator allowed_agents=%s allowed_bridges=%s available_agents=%s filtered_agents=%s",
+        sorted(allowed_agent_set),
+        sorted(allowed_bridge_set),
+        [getattr(agent, "name", None) for agent in EMMU_MANAGER.agents],
+        [getattr(agent, "name", None) for agent in agents_pool],
+    )
 
-    # Enforce a maximum number of fallback agents to avoid cascading load
     try:
         max_fallback = int(os.getenv("EMMU_MAX_FALLBACK_AGENTS", "3"))
     except Exception:
         max_fallback = 3
 
-    # Only prepend the specialist if it exists and is allowed (or no explicit allowed set provided)
     include_specialist = False
     if specialist:
-        if not allowed_set:
+        if not agent_allowlist_is_explicit:
             include_specialist = True
         else:
             spec_id = getattr(specialist, "id", None)
             spec_name = getattr(specialist, "name", None)
-            if (spec_id and str(spec_id) in allowed_set) or (spec_name and str(spec_name) in allowed_set) or (specialist.name and specialist.name in allowed_set):
+            if (
+                (spec_id and str(spec_id) in allowed_agent_set)
+                or (spec_name and str(spec_name) in allowed_agent_set)
+                or (getattr(specialist, "name", None) and specialist.name in allowed_agent_set)
+            ):
                 include_specialist = True
 
-    # Build the final execution list and truncate if necessary
     execution_list = ([specialist] + agents_pool) if include_specialist and specialist else agents_pool
     if max_fallback and len(execution_list) > max_fallback:
-        logger.warning(f"Orchestrator truncating execution_list from {len(execution_list)} to {max_fallback} due to EMMU_MAX_FALLBACK_AGENTS={max_fallback}")
+        logger.warning(
+            "Orchestrator truncating execution_list from %s to %s due to EMMU_MAX_FALLBACK_AGENTS=%s",
+            len(execution_list),
+            max_fallback,
+            max_fallback,
+        )
         execution_list = execution_list[:max_fallback]
 
     for agent in execution_list:
         if not agent:
             continue
-        logger.info(f"Orchestrator executing agent: id={getattr(agent,'id',None)} name={getattr(agent,'name',None)} bridge_id={getattr(agent,'bridge_id',None)}")
+        logger.info(
+            "Orchestrator executing agent: id=%s name=%s bridge_id=%s",
+            getattr(agent, "id", None),
+            getattr(agent, "name", None),
+            getattr(agent, "bridge_id", None),
+        )
         try:
-            # Compress prompt for agent-run if it would otherwise be large
             try:
                 sent_prompt = compress_task_prompt(prompt)
                 if sent_prompt != prompt:
@@ -163,20 +189,19 @@ async def run_prompt_with_fallback(prompt: str, original_text: str, allowed_agen
                 raw_output = str(result.final_output)
                 normalized = normalize_agent_reply(raw_output)
                 return True, normalized or raw_output, agent.name
-        except Exception as e:
-            logger.error(f"❌ {getattr(agent,'name',str(agent))} failed: {e}")
+        except Exception as exc:
+            logger.error("%s failed: %s", getattr(agent, "name", str(agent)), exc)
             continue
 
-    return False, "⚠️ All agents failed to respond.", None
+    return False, "All allowed agents and bridges failed to respond.", None
 
 
 async def run_swarm(tasks: Dict[str, str]) -> Dict[str, str]:
     """
-    Runs multiple different tasks in PARALLEL using the Master Bridge.
+    Runs multiple different tasks in PARALLEL using the preferred enabled bridges.
     """
-    bridge = BRIDGE_MANAGER.master_bridge
-    if bridge and bridge.is_enabled:
-        logger.info(f"🚀 Launching swarm for {len(tasks)} parallel tasks through {bridge.name}...")
-        return await bridge.run_swarm(tasks)
-    return {tid: "Bridge disabled" for tid in tasks}
-
+    bridges = BRIDGE_MANAGER.get_preferred_bridges()
+    if bridges:
+        logger.info("Launching swarm for %s parallel tasks through %s bridge(s)...", len(tasks), len(bridges))
+        return await BRIDGE_MANAGER.run_swarm_with_bridges(tasks, bridges)
+    return {task_id: "Bridge disabled" for task_id in tasks}

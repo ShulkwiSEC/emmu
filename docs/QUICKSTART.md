@@ -1,18 +1,59 @@
 # emmu Quick Start
 
-Deploy `emmu` in minutes. Ensure you have Python 3.9+ and pip installed. WSL2 is highly recommended if you plan to use Linux-based security specialists.
+Deploy `emmu` in minutes. Ensure you have Python 3.11+ and pip installed. WSL2 is highly recommended if you plan to use Linux-based security specialists or docker-backed analysis workflows.
 
-### 📦 Installation
-Install the core lifecycle dependencies using `pip install -r requirements.txt`. This includes the FastAPI bridge, the specialist management layer, and all required communication libraries.
+### Installation
 
-### 🔧 Configuration
-Set up your environment by creating a `.env` file from the provided example. You'll need at least one primary LLM key (Groq, OpenAI, or Gemini) to power the reasoning engine and specialist orchestration.
+Install the core dependencies:
 
-### 🚀 Launch
-Run the bridge with `python run.py --web`. The `--web` flag activates the management dashboard and public writeups portal. The system is ready when you see the "Manager ready" notification in your terminal.
+```bash
+pip install -r requirements.txt
+```
 
-### 🎯 Interaction
-The bridge listens on port 8765 by default. Connect your Telegram bot or custom integration to the `/event` endpoint. Technical queries will automatically trigger the underlying specialist orchestrator, ensuring every prompt is handled synchronously by the right AI agent.
+### Configuration
+
+Create your local configuration from the provided examples:
+
+```bash
+cp .env.example .env
+cp mcp.example.json mcp.json
+```
+
+Add at least one active model provider key in `.env`, then update `mcp.json` if you use MCP-backed tools.
+
+### Launch
+
+Run the full web-enabled stack with:
+
+```bash
+python run.py --web
+```
+
+This starts:
+
+- the main web management UI on `http://localhost:5000`
+- the emmu API/orchestrator service on port `8765`
+- the emmuOEC campaign surface at `http://localhost:5000/emmuOEC`
+
+### Interaction
+
+The bridge API listens on port `8765`. Connect your Telegram bot or custom integration to the `/event` endpoint when you want conversational mission routing.
+
+### emmuOEC
+
+Use emmuOEC when you want campaign-based white-box analysis for repositories or uploaded artifacts.
+
+emmuOEC adds:
+
+- campaign launch and tracking
+- workflow-loop execution
+- planner-generated todos
+- reviewer-gated findings
+- runtime visibility
+- workspace browsing and persisted reports
+
+Read the full feature guide here: [`docs/EMMU_OEC.md`](EMMU_OEC.md)
 
 ---
-**Tip**: Check the Dashboard at `http://localhost:8765` for real-time operation tracking and logs.
+
+**Tip**: Use `http://localhost:5000` for the web dashboards and `http://localhost:5000/emmuOEC` specifically for the emmuOEC campaign workflow.

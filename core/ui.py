@@ -9,6 +9,7 @@ import uuid
 import asyncio
 from datetime import datetime, timedelta
 import base64
+from typing import Any, Dict
 from urllib.parse import quote
 import yaml
 
@@ -28,6 +29,7 @@ from core.bugbounty.web.scanner import PIPELINE
 from core.bugbounty.mobile import MOBILE_PIPELINE
 from core.bugbounty.web.scanner.plugin_registry import PLUGIN_REGISTRY
 from core.bugbounty.mobile.patterns import CATEGORIES
+from core.emmuOEC import ANALYSIS_MANAGER, ANALYSIS_PIPELINE, ANALYSIS_PLUGIN_REGISTRY
 from core.core.missions import MISSION_MANAGER
 from core.core.manager import EMMU_MANAGER
 from integrations import INTEGRATIONS
@@ -136,6 +138,123 @@ def _start_target_scan(target):
         )
     else:
         PIPELINE.start_scan(target["id"], target["domain"])
+
+
+def _get_analysis_agent_choices():
+    choices = []
+    seen = set()
+    for agent in AgentFactory.get_available_agents_metadata():
+        item = {
+            "id": agent.get("id"),
+            "name": agent.get("name"),
+            "type": "LLM",
+            "description": agent.get("description") or "",
+        }
+        if item["id"] and item["id"] not in seen:
+            choices.append(item)
+            seen.add(item["id"])
+    return choices
+
+
+def _get_oec_bridge_choices():
+    choices = []
+    seen = set()
+    for bridge in BridgeRegistry.get_all_bridges():
+        bridge_id = str(bridge.get("id") or "").strip()
+        if not bridge_id or bridge_id in seen:
+            continue
+        seen.add(bridge_id)
+        choices.append(
+            {
+                "id": bridge_id,
+                "name": bridge.get("name") or bridge_id,
+                "description": bridge.get("description") or "",
+                "enabled": bool(bridge.get("enabled")),
+                "active": bool(bridge.get("active")),
+                "backend_label": bridge.get("backend_label") or "",
+            }
+        )
+    return choices
+
+
+def _get_default_oec_bridge_ids():
+    return [item["id"] for item in _get_oec_bridge_choices() if item.get("enabled")]
+
+
+def _coerce_oec_loop_max(raw_value, default=10):
+    if raw_value in (None, ""):
+        return default
+    try:
+        value = int(raw_value)
+    except (TypeError, ValueError):
+        return default
+    if value < 0:
+        return default
+    return min(value, 1000)
+
+
+def _severity_rank(value: str) -> int:
+    ordering = {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1}
+    return ordering.get(str(value or "info").lower(), 1)
+
+
+def _build_oec_dashboard_highlights():
+    campaigns = ANALYSIS_MANAGER.list_campaigns()
+    file_rows: Dict[tuple[str, str], Dict[str, Any]] = {}
+    issue_rows: Dict[tuple[str, str], Dict[str, Any]] = {}
+
+    for campaign in campaigns:
+        for finding in campaign.get("findings") or []:
+            severity = str(finding.get("severity") or "info").lower()
+            severity_score = _severity_rank(severity)
+            file_ref = str(finding.get("file_ref") or "").strip()
+            if file_ref:
+                key = (campaign["id"], file_ref)
+                row = file_rows.setdefault(
+                    key,
+                    {
+                        "campaign_id": campaign["id"],
+                        "campaign_name": campaign["name"],
+                        "file_ref": file_ref,
+                        "severity": severity,
+                        "severity_score": severity_score,
+                        "count": 0,
+                    },
+                )
+                row["count"] += 1
+                if severity_score > row["severity_score"]:
+                    row["severity"] = severity
+                    row["severity_score"] = severity_score
+
+            title = str(finding.get("title") or "Unnamed issue").strip()
+            key = (campaign["id"], title)
+            row = issue_rows.setdefault(
+                key,
+                {
+                    "campaign_id": campaign["id"],
+                    "campaign_name": campaign["name"],
+                    "title": title,
+                    "summary": str(finding.get("description") or title).strip(),
+                    "severity": severity,
+                    "severity_score": severity_score,
+                    "count": 0,
+                },
+            )
+            row["count"] += 1
+            if severity_score > row["severity_score"]:
+                row["severity"] = severity
+                row["severity_score"] = severity_score
+                row["summary"] = str(finding.get("description") or row["summary"]).strip()
+
+    top_files = sorted(
+        file_rows.values(),
+        key=lambda item: (-item["severity_score"], -item["count"], item["campaign_name"], item["file_ref"]),
+    )[:3]
+    top_issues = sorted(
+        issue_rows.values(),
+        key=lambda item: (-item["severity_score"], -item["count"], item["campaign_name"], item["title"]),
+    )[:3]
+    return top_files, top_issues
 
 
 # --- Public Route ---
@@ -266,13 +385,16 @@ def check_auth():
 @app.route("/dashboard")
 def dashboard():
     ctf_stats = CTF_MANAGER.get_global_stats()
+    top_oec_files, top_oec_issues = _build_oec_dashboard_highlights()
     return render_template(
         "ui/dashboard.html",
         active_page="dashboard",
         agents_count=len(SpecialistRegistry.get_all()),
         mcp_count=get_mcp_count(),
         emmu_stats=TARGET_MANAGER.get_global_stats(),
-        ctf_stats=ctf_stats
+        ctf_stats=ctf_stats,
+        top_oec_files=top_oec_files,
+        top_oec_issues=top_oec_issues,
     )
 
 
@@ -437,6 +559,357 @@ def mobile_view():
         target_type="mobile",
         categories=safe_categories,
     )
+
+
+@app.route("/oec")
+@app.route("/emmuOEC")
+def analysis_view():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    campaigns = ANALYSIS_MANAGER.list_campaigns()
+    available_bridges = _get_oec_bridge_choices()
+    return render_template(
+        "ui/emmuOEC.html",
+        active_page="oec",
+        campaigns=campaigns,
+        ui_plugins=ANALYSIS_PLUGIN_REGISTRY.get_ui_plugins(),
+        available_agents=_get_analysis_agent_choices(),
+        default_allowed_ids=ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
+        available_bridges=available_bridges,
+        default_allowed_bridge_ids=_get_default_oec_bridge_ids(),
+    )
+
+
+@app.route("/oec/create", methods=["POST"])
+@app.route("/emmuOEC/create", methods=["POST"])
+def analysis_create():
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+
+    if not request.form.get("authorization_confirmed"):
+        flash("Authorization confirmation is required for internal/private asset analysis.", "error")
+        return redirect(url_for("analysis_view"))
+
+    uploads = [upload for upload in request.files.getlist("artifacts") if upload and upload.filename]
+    repo_url = (request.form.get("repo_url") or "").strip()
+    if not uploads and not repo_url:
+        flash("Attach at least one repository URL or one uploaded artifact to start emmuOEC.", "error")
+        return redirect(url_for("analysis_view"))
+
+    name = (request.form.get("name") or "").strip() or "emmuOEC Campaign"
+    repo_url = (request.form.get("repo_url") or "").strip()
+    allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
+    allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
+    workflow_mode = (request.form.get("workflow_mode") or "standard").strip()
+    workflow_loop_max = _coerce_oec_loop_max(request.form.get("workflow_loop_max"), default=10)
+    campaign = ANALYSIS_MANAGER.create_campaign(
+        name,
+        repo_url=repo_url,
+        allowed_agent_ids=allowed_agent_ids,
+        config={
+            "authorization_confirmed": True,
+            "source_policy": "internal",
+            "workflow_mode": workflow_mode,
+            "workflow_loop_max": workflow_loop_max,
+            "enable_docker_runtime": True,
+            "runtime_command": "",
+            "operator_notes": str(request.form.get("operator_notes") or ""),
+            "operator_instructions": str(request.form.get("operator_instructions") or ""),
+            "discord_channel_id": str(request.form.get("discord_channel_id") or "").strip(),
+            "discord_verbose_threads": bool(request.form.get("discord_verbose_threads")),
+        },
+    )
+
+    try:
+        ANALYSIS_MANAGER.update_campaign_settings(
+            campaign["id"],
+            allowed_agent_ids=allowed_agent_ids,
+            config_patch={"allowed_bridge_ids": list(allowed_bridge_ids)},
+        )
+    except Exception:
+        pass
+
+    added = 0
+    for upload in uploads:
+        if ANALYSIS_MANAGER.add_upload_artifact(campaign["id"], upload):
+            added += 1
+    if repo_url:
+        if ANALYSIS_MANAGER.add_repo_artifact(campaign["id"], repo_url):
+            added += 1
+
+    ANALYSIS_PIPELINE.start_campaign(campaign["id"])
+    if campaign.get("config", {}).get("discord_channel_id"):
+        ANALYSIS_MANAGER.send_discord_campaign_message_sync(
+            campaign["id"],
+            f"emmuOEC campaign created: {campaign['name']}\nCampaign ID: {campaign['id']}\nArtifacts queued: {added}",
+        )
+    flash(f"emmuOEC campaign '{campaign['name']}' created with {added} intake item(s).", "success")
+    return redirect(url_for("analysis_detail", campaign_id=campaign["id"]))
+
+
+@app.route("/oec/<campaign_id>")
+@app.route("/emmuOEC/<campaign_id>")
+def analysis_detail(campaign_id):
+    if not session.get("authed"):
+        return redirect(url_for("login"))
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        flash("emmuOEC campaign not found.", "error")
+        return redirect(url_for("analysis_view"))
+    return render_template(
+        "ui/emmuOEC_dashboard.html",
+        active_page="oec",
+        campaign=campaign,
+        ui_plugins=ANALYSIS_PLUGIN_REGISTRY.get_ui_plugins(),
+        available_agents=_get_analysis_agent_choices(),
+        available_bridges=_get_oec_bridge_choices(),
+    )
+
+
+@app.route("/api/oec/<campaign_id>/artifacts", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/artifacts", methods=["POST"])
+def api_analysis_artifacts(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        return jsonify({"error": "Not found"}), 404
+
+    added = 0
+    for upload in request.files.getlist("artifacts"):
+        if upload and upload.filename:
+            if ANALYSIS_MANAGER.add_upload_artifact(campaign_id, upload):
+                added += 1
+    repo_url = (request.form.get("repo_url") or "").strip()
+    if repo_url and ANALYSIS_MANAGER.add_repo_artifact(campaign_id, repo_url):
+        added += 1
+    if added:
+        ANALYSIS_PIPELINE.start_campaign(campaign_id)
+    return jsonify({"ok": True, "added": added})
+
+
+@app.route("/api/oec/<campaign_id>/start", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/start", methods=["POST"])
+def api_analysis_start(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    ANALYSIS_PIPELINE.start_campaign(campaign_id)
+    return jsonify({"ok": True, "status": "started"})
+
+
+@app.route("/api/oec/<campaign_id>/pause", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/pause", methods=["POST"])
+def api_analysis_pause(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    ANALYSIS_PIPELINE.pause_campaign(campaign_id)
+    return jsonify({"ok": True, "status": "paused"})
+
+
+@app.route("/api/oec/<campaign_id>/resume", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/resume", methods=["POST"])
+def api_analysis_resume(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    ANALYSIS_PIPELINE.resume_campaign(campaign_id)
+    return jsonify({"ok": True, "status": "resumed"})
+
+
+@app.route("/api/oec/<campaign_id>/delete", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/delete", methods=["POST"])
+def api_analysis_delete(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    deleted = ANALYSIS_MANAGER.delete_campaign(campaign_id)
+    if not deleted:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"ok": True, "status": "deleted"})
+
+
+@app.route("/api/oec/<campaign_id>/relaunch", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/relaunch", methods=["POST"])
+def api_analysis_relaunch(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    full = request.args.get("full") == "true"
+    ok = ANALYSIS_MANAGER.relaunch_campaign(campaign_id, full_relaunch=full)
+    if not ok:
+        return jsonify({"error": "Not found"}), 404
+    # Start pipeline after reset
+    try:
+        ANALYSIS_PIPELINE.start_campaign(campaign_id)
+    except Exception:
+        pass
+    return jsonify({"ok": True, "status": "relaunched"})
+
+
+@app.route("/api/oec/<campaign_id>/chat", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/chat", methods=["POST"])
+def api_analysis_chat(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        return jsonify({"error": "Not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Message text is required"}), 400
+
+    ANALYSIS_MANAGER.add_message(campaign_id, "user", text, files=[])
+    recent_messages = (campaign.get("messages") or [])[-8:]
+    history_lines = []
+    for item in recent_messages:
+        role = str(item.get("role") or "agent").strip().lower()
+        role_label = "Operator" if role == "user" else "emmuOEC"
+        message_text = str(item.get("text") or "").strip()
+        if message_text:
+            history_lines.append(f"{role_label}: {message_text}")
+
+    prompt = (
+        "You are emmuOEC, the operator-facing AI for a live internal white-box analysis campaign.\n"
+        "You must answer from campaign context, findings, task flow, logs, memory, and workspace evidence.\n"
+        "Do not answer like a generic shell or generic agent bridge.\n"
+        "If the operator greets you, respond naturally and briefly mention the current campaign state.\n"
+        "When asked about findings or progress, reference the actual campaign evidence and be explicit about uncertainty.\n"
+        "If specialist analysis failed or did not run, say that directly.\n\n"
+        f"{ANALYSIS_MANAGER.get_workspace_context(campaign_id)}"
+        f"### Recent Campaign Chat:\n{chr(10).join(history_lines) if history_lines else 'No prior chat.'}\n\n"
+        f"### Operator Message:\n{text}\n"
+    )
+    ok, reply, provider = asyncio.run(
+        run_prompt_with_fallback(
+            prompt,
+            text,
+            allowed_agent_ids=campaign.get("allowed_agent_ids") or [],
+            allowed_bridge_ids=(campaign.get("config") or {}).get("allowed_bridge_ids") or [],
+        )
+    )
+    resp_json = {"ok": ok, "reply": reply, "provider": provider}
+    response_code = 200 if ok else 502
+    if resp_json.get("ok"):
+        ANALYSIS_MANAGER.add_message(campaign_id, "agent", resp_json.get("reply", ""), files=[])
+        ANALYSIS_MANAGER.send_discord_campaign_message_sync(
+            campaign_id,
+            f"Operator: {text}\n\nemmuOEC: {resp_json.get('reply', '')}",
+        )
+    else:
+        ANALYSIS_MANAGER.add_message(
+            campaign_id,
+            "agent",
+            f"Campaign assistant failed to produce a usable reply. {resp_json.get('reply', '')}",
+            files=[],
+        )
+        ANALYSIS_MANAGER.append_log(
+            campaign_id,
+            f"[chat] failure provider={provider or 'none'} detail={str(reply or '')[:1200]}",
+        )
+    return jsonify(resp_json), response_code
+
+
+@app.route("/api/oec/<campaign_id>/refresh")
+@app.route("/api/emmuOEC/<campaign_id>/refresh")
+def api_analysis_refresh(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify(campaign)
+
+
+@app.route("/api/oec/<campaign_id>/wiki", methods=["GET"])
+@app.route("/api/emmuOEC/<campaign_id>/wiki", methods=["GET"])
+def api_analysis_wiki_get(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        return jsonify({"error": "Not found"}), 404
+    wiki = ANALYSIS_MANAGER.get_wiki_note(campaign_id)
+    return jsonify({"wiki": wiki})
+
+
+@app.route("/api/oec/<campaign_id>/wiki", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/wiki", methods=["POST"])
+def api_analysis_wiki_post(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if not campaign:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True) or {}
+    text = data.get("text")
+    if text is None:
+        return jsonify({"error": "Text required"}), 400
+    append = data.get("append", True)
+    if append:
+        ANALYSIS_MANAGER.append_wiki_note(campaign_id, text)
+    else:
+        ANALYSIS_MANAGER.set_wiki_note(campaign_id, text)
+    wiki = ANALYSIS_MANAGER.get_wiki_note(campaign_id)
+    return jsonify({"ok": True, "wiki": wiki})
+
+
+@app.route("/api/oec/<campaign_id>/settings", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/settings", methods=["POST"])
+def api_analysis_settings(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    allowed_agent_ids = [item for item in payload.get("allowed_agent_ids", []) if str(item).strip()]
+    allowed_bridge_ids = [item for item in payload.get("allowed_bridge_ids", []) if str(item).strip()]
+    config_patch = {
+        "workflow_mode": str(payload.get("workflow_mode") or "standard"),
+        "workflow_loop_max": _coerce_oec_loop_max(payload.get("workflow_loop_max"), default=10),
+        "enable_docker_runtime": bool(payload.get("enable_docker_runtime", True)),
+        "runtime_command": str(payload.get("runtime_command") or ""),
+        "operator_notes": str(payload.get("operator_notes") or ""),
+        "operator_instructions": str(payload.get("operator_instructions") or ""),
+        "discord_channel_id": str(payload.get("discord_channel_id") or "").strip(),
+        "discord_verbose_threads": bool(payload.get("discord_verbose_threads", True)),
+        "allowed_bridge_ids": list(allowed_bridge_ids),
+    }
+    updated = ANALYSIS_MANAGER.update_campaign_settings(
+        campaign_id,
+        name=payload.get("name"),
+        allowed_agent_ids=allowed_agent_ids,
+        config_patch=config_patch,
+    )
+    if not updated:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"ok": True, "campaign": updated})
+
+
+@app.route("/api/oec/<campaign_id>/files")
+@app.route("/api/emmuOEC/<campaign_id>/files")
+def api_analysis_files(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        entries = ANALYSIS_MANAGER.list_workspace_entries(campaign_id, request.args.get("path", ""))
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
+    return jsonify({"files": entries})
+
+
+@app.route("/api/oec/<campaign_id>/file-content")
+@app.route("/api/emmuOEC/<campaign_id>/file-content")
+def api_analysis_file_content(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    rel_path = request.args.get("path", "")
+    if not rel_path:
+        return jsonify({"error": "Path required"}), 400
+    try:
+        payload = ANALYSIS_MANAGER.get_workspace_file_content(campaign_id, rel_path)
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
+    except FileNotFoundError:
+        return jsonify({"error": "File not found"}), 404
+    return jsonify(payload)
 
 @app.route("/targets/add", methods=["POST"])
 def target_add():
@@ -1388,13 +1861,21 @@ def proxy_event():
         data = request.json
         text = data.get("text", "")
         files = data.get("files_metadata", [])
+        campaign_id = data.get("campaign_id")
 
         # 1. Save User Message
         db_text = text
         if "[SYSTEM CONTEXT]" in db_text:
             db_text = db_text.split("[SYSTEM CONTEXT]")[0].strip()
-        
-        CHAT_MANAGER.add_message("user", db_text, files=files)
+
+        if campaign_id:
+            ANALYSIS_MANAGER.add_message(campaign_id, "user", db_text, files=files)
+            campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+            if campaign:
+                data.setdefault("allowed_agent_ids", campaign.get("allowed_agent_ids") or [])
+                data.setdefault("allowed_bridge_ids", (campaign.get("config") or {}).get("allowed_bridge_ids") or [])
+        else:
+            CHAT_MANAGER.add_message("user", db_text, files=files)
 
         bridge_url = f"http://127.0.0.1:{Config.get('LISTEN_PORT', 8765)}/event"
         response = requests.post(bridge_url, json=data, timeout=None)
@@ -1402,7 +1883,10 @@ def proxy_event():
 
         # 2. Save Agent Message
         if resp_json.get("ok"):
-            CHAT_MANAGER.add_message("agent", resp_json.get("reply", ""))
+            if campaign_id:
+                ANALYSIS_MANAGER.add_message(campaign_id, "agent", resp_json.get("reply", ""))
+            else:
+                CHAT_MANAGER.add_message("agent", resp_json.get("reply", ""))
 
         return jsonify(resp_json), response.status_code
     except Exception as e:
