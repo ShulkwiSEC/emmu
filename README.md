@@ -36,6 +36,7 @@ The table below previews emmu's key demonstrations. Click the videos to play the
 | **Emmu Integration<br>Interaction** | <a href="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459"><img src="https://github.com/user-attachments/assets/00a57b04-18f1-4185-b92c-ed93612e8459" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | emmu interacts with enabled integrations to publish reports or trigger workflows. |
 | **Mobile Apps Bug Bounty<br>Automation (Web IDE 🏌️)** | <a href="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612"><img src="https://github.com/user-attachments/assets/c5e561e6-d771-48fd-bbd5-c4f65849f612" style="width:420px;height:240px;object-fit:cover;border-radius:8px;"></a> | Automated mobile security analysis inside the web-based IDE. |
 | **Integrated Chatbot<br>(Web Interface)** | <video src="https://github.com/user-attachments/assets/e6d00dc0-ee1e-42cc-a14d-0cf4a6a7bf32" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | Interactive chatbot interface to control missions and retrieve results. |
+| **Interactive emmu<br>CLI Chat** | <img width="945" height="695" alt="Interactive emmu CLI chat" src="https://github.com/user-attachments/assets/8e5d1176-3a60-4398-991e-4434785dba24" style="width:420px;height:240px;object-fit:cover;border-radius:8px;" /> | Default terminal-first emmu workflow with slash commands, local plan and todo tracking, MCP status inspection, and in-chat web launch via `/web start`. |
 | **POC: Emmu Integrated<br>to Discord** | <img width="1917" height="1017" alt="Image" src="https://github.com/user-attachments/assets/f8509d14-9b0a-471f-aec4-1b0d87d133d8" /> | Emmu integrated to Discord — interact with emmu and automate all your tasks and CTF challenges (supports uploading any files 🏌️). See `docs/DISCORD_BOT_INTEGRATION.md` for setup/run instructions. |
 | **How Easily to Add<br>an LLM Agent to Emmu** | <video src="https://github.com/user-attachments/assets/b6ee465c-c109-4c21-ab4a-81d5bbe781c2" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | See how easily to add a new LLM AI agent to Emmu as you wish 🏌️😋 |
 | **Bug Bounty Program<br>Suggestions from<br>Platform Integrations** | <video src="https://github.com/user-attachments/assets/2e81e4bc-6bc7-497a-be5b-c681b80c9352" controls width="420" height="240" style="border-radius:8px;object-fit:cover;"></video> | See how emmu fetches, analyzes, and suggests bug bounty programs from bug bounty platform integrations 🏌️ |
@@ -274,13 +275,33 @@ cp mcp.example.json mcp.json
 
 ### 3. Launch
 
-Start **emmu** with the built-in management interface:
+Start **emmu** in its new default interactive CLI mode:
 
 ```bash
-python run.py --web
+python run.py
 ````
 
-Once running, the dashboard will be available at:
+Launch modes:
+
+```bash
+python run.py                  # Interactive CLI chat (default)
+python run.py --prompt "hello" # One-shot CLI prompt
+python run.py --server         # API server only
+python run.py --web            # API server + Web Management UI
+```
+
+Useful interactive CLI commands:
+
+```text
+/help
+/status
+/model
+/web start
+/web status
+/web stop
+```
+
+When running with `--web`, the dashboard will be available at:
 
 ```
 http://localhost:5000

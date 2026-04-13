@@ -2,6 +2,7 @@ import os
 import sys
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -84,6 +85,18 @@ class _FakeBridge:
         return True, self.response
 
 
+class _FakeAgent:
+    def __init__(self, name, agent_id="agent-1"):
+        self.name = name
+        self.id = agent_id
+        self.bridge_id = None
+
+
+class _FakeRunnerResult:
+    def __init__(self, final_output):
+        self.final_output = final_output
+
+
 class TestOrchestratorRouting(unittest.IsolatedAsyncioTestCase):
     async def test_selected_bridge_is_used_instead_of_global_master_preference(self):
         gemini = _FakeBridge("gemini-cli", "Gemini", "[SUMMARY] gemini")
@@ -96,11 +109,11 @@ class TestOrchestratorRouting(unittest.IsolatedAsyncioTestCase):
 
         fake_router = types.SimpleNamespace(
             find_best_specialist_key=lambda *_args, **_kwargs: "rce",
-            route_query=unittest.mock.AsyncMock(return_value=None),
+            route_query=mock.AsyncMock(return_value=None),
         )
-        with unittest.mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
-             unittest.mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
-             unittest.mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
+        with mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
+             mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
+             mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
             ok, reply, provider = await run_prompt_with_fallback(
                 "prompt",
                 "prompt",
@@ -124,11 +137,11 @@ class TestOrchestratorRouting(unittest.IsolatedAsyncioTestCase):
 
         fake_router = types.SimpleNamespace(
             find_best_specialist_key=lambda *_args, **_kwargs: None,
-            route_query=unittest.mock.AsyncMock(return_value=None),
+            route_query=mock.AsyncMock(return_value=None),
         )
-        with unittest.mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
-             unittest.mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
-             unittest.mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
+        with mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
+             mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
+             mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True):
             ok, reply, provider = await run_prompt_with_fallback(
                 "prompt",
                 "prompt",
@@ -140,6 +153,38 @@ class TestOrchestratorRouting(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No allowed agents or bridges", reply)
         self.assertIsNone(provider)
         self.assertEqual(gemini.calls, 0)
+
+    async def test_prefer_internal_agents_uses_agent_before_bridge(self):
+        codex = _FakeBridge("codex-bridge", "Codex", "[SUMMARY] codex")
+        local_agent = _FakeAgent("Local Agent", "local-agent")
+        fake_bridge_manager = types.SimpleNamespace(
+            get_preferred_bridges=lambda: [codex],
+            get_preferred_bridges_for_ids=lambda allowed_ids=None: [codex],
+        )
+        fake_manager = types.SimpleNamespace(agents=[local_agent], mcp_servers=[])
+        fake_router = types.SimpleNamespace(
+            find_best_specialist_key=lambda *_args, **_kwargs: None,
+            route_query=mock.AsyncMock(return_value=None),
+        )
+        fake_runner = types.SimpleNamespace(
+            run=mock.AsyncMock(return_value=_FakeRunnerResult("[SUMMARY] internal"))
+        )
+
+        with mock.patch.object(orchestrator_module, "BRIDGE_MANAGER", new=fake_bridge_manager, create=True), \
+             mock.patch.object(orchestrator_module, "EMMU_MANAGER", new=fake_manager, create=True), \
+             mock.patch.object(orchestrator_module, "SpecialistRouter", new=fake_router, create=True), \
+             mock.patch.object(agents_mock, "Runner", new=fake_runner, create=True):
+            ok, reply, provider = await run_prompt_with_fallback(
+                "prompt",
+                "prompt",
+                prefer_internal_agents=True,
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(reply, "[SUMMARY] internal")
+        self.assertEqual(provider, "Local Agent")
+        self.assertEqual(codex.calls, 0)
+        fake_runner.run.assert_awaited_once()
 
 
 if __name__ == "__main__":

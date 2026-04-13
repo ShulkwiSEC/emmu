@@ -23,13 +23,29 @@ Add at least one active model provider key in `.env`, then update `mcp.json` if 
 
 ### Launch
 
-Run the full web-enabled stack with:
+Start emmu in its new default interactive CLI mode with:
 
 ```bash
-python run.py --web
+python run.py
 ```
 
-This starts:
+Other launch modes:
+
+```bash
+python run.py --prompt "hello" # one-shot CLI prompt
+python run.py --server         # API server only
+python run.py --web            # API server + Web UI + emmuOEC
+```
+
+Inside the interactive CLI, you can launch the web stack without leaving chat:
+
+```text
+/web start
+/web status
+/web stop
+```
+
+When you use `--web`, this starts:
 
 - the main web management UI on `http://localhost:5000`
 - the emmu API/orchestrator service on port `8765`

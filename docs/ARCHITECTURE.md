@@ -6,6 +6,10 @@ The `emmu` bridge is a Python orchestration layer built around FastAPI, long-run
 
 `EmmuManager` governs startup, backend discovery, bridge registration, and shared execution services. It initializes reasoning agents, refreshes available backends, and exposes the core operational state used by the web interfaces.
 
+### Interactive CLI Surface
+
+The default operator entrypoint is now the interactive CLI launched by `python run.py`. It maintains local session history, plan items, todo items, routing state, and background web-runtime state. The CLI can also spawn and manage the web stack from inside the same session through `/web start`, `/web status`, and `/web stop`, instead of forcing the operator to leave the active terminal conversation.
+
 ### Specialist Routing
 
 The specialist router classifies tasks and forwards them to the best available internal agent or external bridge. This is the main routing path for chat-style mission work and also feeds campaign review workflows that need specialist analysis.

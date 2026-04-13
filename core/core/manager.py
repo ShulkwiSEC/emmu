@@ -16,6 +16,11 @@ class EmmuManager:
     def __init__(self):
         self.agents = []
         self.mcp_servers = []
+        self.mcp_loading = False
+        self.mcp_config_path = ""
+        self.mcp_configured_servers = []
+        self.mcp_server_status = {}
+        self.mcp_load_error = ""
 
     def get_active_agent_names(self) -> List[str]:
         return [agent.name for agent in self.agents if getattr(agent, "name", None)]
@@ -38,12 +43,31 @@ class EmmuManager:
     def has_available_execution_backend(self) -> bool:
         return bool(self.agents) or bool(self.get_enabled_bridges())
 
+    def get_mcp_status_snapshot(self) -> dict:
+        bridge_server_path = os.path.join(Config.BASE_DIR, "scripts", "mcp_emmu_server.py")
+        configured = list(self.mcp_configured_servers)
+        connected = [server.name for server in self.mcp_servers if getattr(server, "name", None)]
+        return {
+            "config_path": self.mcp_config_path,
+            "loading": bool(self.mcp_loading),
+            "configured_servers": configured,
+            "configured_count": len(configured),
+            "connected_servers": connected,
+            "connected_count": len(connected),
+            "status_by_server": dict(self.mcp_server_status),
+            "load_error": self.mcp_load_error,
+            "empty_config": bool(self.mcp_config_path and not configured),
+            "bridge_stdio_server_path": bridge_server_path,
+            "bridge_stdio_server_available": os.path.exists(bridge_server_path),
+        }
+
     async def initialize(self):
         """Initialize all resources: MCP servers and Agents"""
         logger.info("Initializing Emmu Manager...")
         Config.ensure_dirs()
 
         # Start loading MCP servers in the background so the engine can answer sooner.
+        self.mcp_loading = True
         asyncio.create_task(self._load_mcp_servers_task())
 
         # Create the initial in-process agent set immediately.
@@ -55,11 +79,14 @@ class EmmuManager:
 
     async def _load_mcp_servers_task(self):
         """Background task to load MCP servers without blocking the main event loop"""
-        await self._load_mcp_servers()
-        await self.refresh_agents()
-        logger.info(
-            f"Background MCP loading complete. Total active MCP servers: {len(self.mcp_servers)}"
-        )
+        try:
+            await self._load_mcp_servers()
+            await self.refresh_agents()
+            logger.info(
+                f"Background MCP loading complete. Total active MCP servers: {len(self.mcp_servers)}"
+            )
+        finally:
+            self.mcp_loading = False
 
     async def refresh_agents(self):
         """Dynamically reload agents based on current config and MCP servers"""
@@ -78,9 +105,14 @@ class EmmuManager:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         )
         mcp_config_path = os.path.join(project_root, "mcp.json")
+        self.mcp_config_path = mcp_config_path
+        self.mcp_configured_servers = []
+        self.mcp_server_status = {}
+        self.mcp_load_error = ""
 
         if not os.path.exists(mcp_config_path):
-            logger.warning(f"mcp.json not found at {mcp_config_path}")
+            self.mcp_load_error = f"mcp.json not found at {mcp_config_path}"
+            logger.info(f"mcp.json not found at {mcp_config_path}")
             return
 
         try:
@@ -88,8 +120,11 @@ class EmmuManager:
                 config = json.load(f)
 
             servers_config = config.get("mcpServers", {})
+            self.mcp_configured_servers = list(servers_config.keys())
+            self.mcp_server_status = {name: "configured" for name in self.mcp_configured_servers}
             if not servers_config:
-                logger.warning("Empty mcpServers in mcp.json")
+                self.mcp_load_error = "mcp.json contains no configured MCP servers"
+                logger.info("Empty mcpServers in mcp.json")
                 return
 
             semaphore = asyncio.Semaphore(Config.get("MCP_LOAD_CONCURRENCY", 4))
@@ -108,15 +143,18 @@ class EmmuManager:
             await asyncio.gather(*tasks)
 
         except Exception as e:
+            self.mcp_load_error = str(e)
             logger.error(f"Error loading mcp.json: {e}")
 
     async def _load_single_mcp_server(self, name, params):
         """Helper to load a single MCP server with transport detection and timeout"""
         try:
             if params.get("enabled") is False:
+                self.mcp_server_status[name] = "disabled"
                 logger.info(f"Skipping disabled MCP server: {name}")
                 return
 
+            self.mcp_server_status[name] = "connecting"
             logger.info(f"Connecting MCP Server: {name}...")
 
             env = os.environ.copy()
@@ -168,22 +206,27 @@ class EmmuManager:
                 try:
                     tools = await asyncio.wait_for(server.list_tools(), timeout=30)
                     self.mcp_servers.append(server)
+                    self.mcp_server_status[name] = f"connected ({len(tools)} tools)"
                     logger.info(
                         f"Connected and verified {name} ({len(tools)} tools found)"
                     )
                 except Exception as tool_err:
+                    self.mcp_server_status[name] = f"tool-list failed: {tool_err}"
                     logger.error(
                         f"{name} connected but failed to list tools: {tool_err}"
                     )
                     await server.cleanup()
             except asyncio.TimeoutError:
+                self.mcp_server_status[name] = "timeout"
                 logger.error(f"Timeout connecting to MCP server {name} after 120s")
                 await server.cleanup()
             except Exception as e:
+                self.mcp_server_status[name] = f"connect failed: {e}"
                 logger.error(f"Failed to connect to MCP server {name}: {e}")
                 await server.cleanup()
 
         except Exception as e:
+            self.mcp_server_status[name] = f"error: {e}"
             logger.error(f"Unexpected error loading MCP server {name}: {e}")
 
     def get_mcp_server(self, name: str):

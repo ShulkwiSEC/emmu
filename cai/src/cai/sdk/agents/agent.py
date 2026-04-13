@@ -12,7 +12,6 @@ from .guardrail import InputGuardrail, OutputGuardrail
 from .handoffs import Handoff
 from .items import ItemHelpers
 from .logger import logger
-from .mcp import MCPUtil
 from .model_settings import ModelSettings
 from .models.interface import Model
 from .run_context import RunContextWrapper, TContext
@@ -227,6 +226,9 @@ class Agent(Generic[TContext]):
 
     async def get_mcp_tools(self) -> list[Tool]:
         """Fetches the available tools from the MCP servers."""
+        # Import here to avoid circular import between agents and mcp/util
+        from .mcp import MCPUtil
+
         return await MCPUtil.get_all_function_tools(self.mcp_servers)
 
     async def get_all_tools(self) -> list[Tool]:

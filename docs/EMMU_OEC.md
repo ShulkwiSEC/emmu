@@ -16,10 +16,18 @@ This is the published release of emmuOEC. The current feature set is centered on
 
 ## Access
 
-Start emmu with:
+Start emmu with the web surface enabled:
 
 ```bash
 python run.py --web
+```
+
+For terminal-first usage, `python run.py` now starts the default interactive CLI chat, while emmuOEC itself remains available through `--web`.
+
+If you are already inside the interactive CLI, you can launch the web surface without leaving the session:
+
+```text
+/web start
 ```
 
 Then open:

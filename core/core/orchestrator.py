@@ -5,8 +5,7 @@ import os
 import re
 from typing import Dict, List, Optional, Tuple
 
-from cai.sdk.agents import Runner
-from cai.sdk.agents.items import ItemHelpers
+# Defer importing heavy CAI SDK modules to runtime to avoid circular import issues
 
 from core.core.bridges.manager import BRIDGE_MANAGER
 from core.core.manager import EMMU_MANAGER
@@ -78,6 +77,7 @@ async def run_prompt_with_fallback(
     original_text: str,
     allowed_agent_ids: Optional[List[str]] = None,
     allowed_bridge_ids: Optional[List[str]] = None,
+    prefer_internal_agents: bool = False,
 ) -> Tuple[bool, str, Optional[str]]:
     """
     Run a prompt through selected bridges first, then selected in-process agents.
@@ -92,7 +92,22 @@ async def run_prompt_with_fallback(
     bridges = BRIDGE_MANAGER.get_preferred_bridges_for_ids(
         allowed_bridge_ids if bridge_allowlist_is_explicit else None
     )
-    if bridges:
+    agents_permitted = (not agent_allowlist_is_explicit) or bool(allowed_agent_set)
+    bridges_permitted = (not bridge_allowlist_is_explicit) or bool(allowed_bridge_set)
+
+    if not agents_permitted and not bridges_permitted:
+        return False, "No allowed agents or bridges were available for this task.", None
+
+    async def _run_bridges() -> Optional[Tuple[bool, str, Optional[str]]]:
+        if not bridges_permitted:
+            return None
+        if not bridges:
+            if bridge_allowlist_is_explicit:
+                logger.info("Bridge allowlist resolved to no usable bridges; skipping bridge execution.")
+            else:
+                logger.info("No enabled bridges available. Skipping bridge execution.")
+            return None
+
         for bridge in bridges:
             logger.info("Routing to %s (Specialist: %s)", bridge.name, specialist_key or "None")
             try:
@@ -106,92 +121,97 @@ async def run_prompt_with_fallback(
                 logger.warning("%s returned failure or empty: %s", bridge.name, result)
             except Exception as exc:
                 logger.error("%s exception in orchestrator: %s", bridge.name, exc)
-    elif bridge_allowlist_is_explicit:
-        logger.info("Bridge allowlist resolved to no usable bridges; skipping bridge execution.")
-    else:
-        logger.info("No enabled bridges available. Skipping to in-process agents.")
+        return None
 
-    if agent_allowlist_is_explicit and not allowed_agent_set:
-        if bridge_allowlist_is_explicit:
-            return False, "No allowed agents or bridges were available for this task.", None
-        return False, "No allowed agents were available for this task.", None
+    async def _run_agents() -> Optional[Tuple[bool, str, Optional[str]]]:
+        if not agents_permitted:
+            return None
 
-    logger.warning("FALLBACK: activating in-process specialist agents...")
+        logger.info("Fallback: activating in-process specialist agents.")
 
-    specialist = await SpecialistRouter.route_query(original_text, EMMU_MANAGER.mcp_servers)
-    agents_pool = list(EMMU_MANAGER.agents)
-    if agent_allowlist_is_explicit:
-        agents_pool = [
-            agent
-            for agent in agents_pool
-            if (getattr(agent, "id", None) and str(getattr(agent, "id", None)) in allowed_agent_set)
-            or (getattr(agent, "name", None) and str(getattr(agent, "name", None)) in allowed_agent_set)
-            or (getattr(agent, "bridge_id", None) and str(getattr(agent, "bridge_id", None)) in allowed_agent_set)
-            or (getattr(agent, "name", None) and agent.name in allowed_agent_set)
-        ]
+        specialist = await SpecialistRouter.route_query(original_text, EMMU_MANAGER.mcp_servers)
+        agents_pool = list(EMMU_MANAGER.agents)
+        if agent_allowlist_is_explicit:
+            agents_pool = [
+                agent
+                for agent in agents_pool
+                if (getattr(agent, "id", None) and str(getattr(agent, "id", None)) in allowed_agent_set)
+                or (getattr(agent, "name", None) and str(getattr(agent, "name", None)) in allowed_agent_set)
+                or (getattr(agent, "bridge_id", None) and str(getattr(agent, "bridge_id", None)) in allowed_agent_set)
+                or (getattr(agent, "name", None) and agent.name in allowed_agent_set)
+            ]
 
-    logger.info(
-        "Orchestrator allowed_agents=%s allowed_bridges=%s available_agents=%s filtered_agents=%s",
-        sorted(allowed_agent_set),
-        sorted(allowed_bridge_set),
-        [getattr(agent, "name", None) for agent in EMMU_MANAGER.agents],
-        [getattr(agent, "name", None) for agent in agents_pool],
-    )
-
-    try:
-        max_fallback = int(os.getenv("EMMU_MAX_FALLBACK_AGENTS", "3"))
-    except Exception:
-        max_fallback = 3
-
-    include_specialist = False
-    if specialist:
-        if not agent_allowlist_is_explicit:
-            include_specialist = True
-        else:
-            spec_id = getattr(specialist, "id", None)
-            spec_name = getattr(specialist, "name", None)
-            if (
-                (spec_id and str(spec_id) in allowed_agent_set)
-                or (spec_name and str(spec_name) in allowed_agent_set)
-                or (getattr(specialist, "name", None) and specialist.name in allowed_agent_set)
-            ):
-                include_specialist = True
-
-    execution_list = ([specialist] + agents_pool) if include_specialist and specialist else agents_pool
-    if max_fallback and len(execution_list) > max_fallback:
-        logger.warning(
-            "Orchestrator truncating execution_list from %s to %s due to EMMU_MAX_FALLBACK_AGENTS=%s",
-            len(execution_list),
-            max_fallback,
-            max_fallback,
-        )
-        execution_list = execution_list[:max_fallback]
-
-    for agent in execution_list:
-        if not agent:
-            continue
         logger.info(
-            "Orchestrator executing agent: id=%s name=%s bridge_id=%s",
-            getattr(agent, "id", None),
-            getattr(agent, "name", None),
-            getattr(agent, "bridge_id", None),
+            "Orchestrator allowed_agents=%s allowed_bridges=%s available_agents=%s filtered_agents=%s",
+            sorted(allowed_agent_set),
+            sorted(allowed_bridge_set),
+            [getattr(agent, "name", None) for agent in EMMU_MANAGER.agents],
+            [getattr(agent, "name", None) for agent in agents_pool],
         )
-        try:
-            try:
-                sent_prompt = compress_task_prompt(prompt)
-                if sent_prompt != prompt:
-                    logger.info("Prompt compressed before sending to agent to reduce token usage.")
-            except Exception:
-                sent_prompt = prompt
 
-            result = await Runner.run(agent, sent_prompt)
-            if result and hasattr(result, "final_output") and result.final_output:
-                raw_output = str(result.final_output)
-                normalized = normalize_agent_reply(raw_output)
-                return True, normalized or raw_output, agent.name
-        except Exception as exc:
-            logger.error("%s failed: %s", getattr(agent, "name", str(agent)), exc)
-            continue
+        try:
+            max_fallback = int(os.getenv("EMMU_MAX_FALLBACK_AGENTS", "3"))
+        except Exception:
+            max_fallback = 3
+
+        include_specialist = False
+        if specialist:
+            if not agent_allowlist_is_explicit:
+                include_specialist = True
+            else:
+                spec_id = getattr(specialist, "id", None)
+                spec_name = getattr(specialist, "name", None)
+                if (
+                    (spec_id and str(spec_id) in allowed_agent_set)
+                    or (spec_name and str(spec_name) in allowed_agent_set)
+                    or (getattr(specialist, "name", None) and specialist.name in allowed_agent_set)
+                ):
+                    include_specialist = True
+
+        execution_list = ([specialist] + agents_pool) if include_specialist and specialist else agents_pool
+        if max_fallback and len(execution_list) > max_fallback:
+            logger.info(
+                "Orchestrator truncating execution_list from %s to %s due to EMMU_MAX_FALLBACK_AGENTS=%s",
+                len(execution_list),
+                max_fallback,
+                max_fallback,
+            )
+            execution_list = execution_list[:max_fallback]
+
+        for agent in execution_list:
+            if not agent:
+                continue
+            logger.info(
+                "Orchestrator executing agent: id=%s name=%s bridge_id=%s",
+                getattr(agent, "id", None),
+                getattr(agent, "name", None),
+                getattr(agent, "bridge_id", None),
+            )
+            try:
+                try:
+                    sent_prompt = compress_task_prompt(prompt)
+                    if sent_prompt != prompt:
+                        logger.info("Prompt compressed before sending to agent to reduce token usage.")
+                except Exception:
+                    sent_prompt = prompt
+
+                from cai.sdk.agents import Runner
+
+                result = await Runner.run(agent, sent_prompt)
+                if result and hasattr(result, "final_output") and result.final_output:
+                    raw_output = str(result.final_output)
+                    normalized = normalize_agent_reply(raw_output)
+                    return True, normalized or raw_output, agent.name
+            except Exception as exc:
+                logger.error("%s failed: %s", getattr(agent, "name", str(agent)), exc)
+                continue
+        return None
+
+    execution_order = [_run_agents, _run_bridges] if prefer_internal_agents else [_run_bridges, _run_agents]
+    for executor in execution_order:
+        result = await executor()
+        if result:
+            return result
 
     return False, "All allowed agents and bridges failed to respond.", None
 

@@ -6,6 +6,10 @@
 
 The platform is built around concurrent mission handling. Technical workloads are offloaded from the main interaction layer so specialists can continue working while the bridge remains responsive for steering, logging, and review.
 
+### Interactive CLI
+
+`python run.py` now starts a default interactive CLI chat. The terminal surface supports slash commands for runtime inspection, local plan/todo tracking, target management, and launching the web stack directly from the same session with `/web start`.
+
 ### Expert Specialization
 
 emmu routes tasks to domain experts across web exploitation, binaries, mobile analysis, OSINT, infrastructure review, and adjacent workflows. Reviewer loops and evidence preservation are used to reduce unsupported output and keep technical results auditable.
