@@ -36,6 +36,40 @@ def _get_mobile_pipeline():
 
     return MOBILE_PIPELINE
 
+
+def _get_analysis_manager():
+    from core.emmuOEC.manager import ANALYSIS_MANAGER
+
+    return ANALYSIS_MANAGER
+
+
+def _get_analysis_pipeline():
+    from core.emmuOEC.pipeline import ANALYSIS_PIPELINE
+
+    return ANALYSIS_PIPELINE
+
+
+def _normalize_string_list(values: Optional[List[str]]) -> List[str]:
+    seen = set()
+    result: List[str] = []
+    for raw in values or []:
+        clean = str(raw or "").strip()
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        result.append(clean)
+    return result
+
+
+def _coerce_loop_max(value: Optional[int], default: int = 10) -> int:
+    if value is None:
+        return default
+    try:
+        coerced = int(value)
+    except Exception:
+        return default
+    return max(0, coerced)
+
 @function_tool
 def search_skills_knowledge(query: str) -> str:
     """
@@ -541,6 +575,399 @@ def get_active_missions() -> str:
         if m.get('is_enabled'):
             summary += f"- [{m.get('status')}] ID: {m.get('id')} | Interval: {m.get('interval_str')} | Next Run: {m.get('scheduled_at_str')} | Prompt: {m.get('prompt')[:60]}...\n"
     return summary
+
+
+# --- emmuOEC Campaign Tools ---
+
+@function_tool
+def list_emmuoec_campaigns(status: str = "", limit: int = 20) -> str:
+    """
+    List emmuOEC campaigns and their current status, progress, findings, and intake summary.
+
+    Args:
+        status: Optional status filter (e.g., 'Running', 'Completed', 'Paused', 'Error', 'Idle').
+        limit: Maximum number of campaigns to return.
+    """
+    manager = _get_analysis_manager()
+    campaigns = manager.list_campaigns()
+    status_filter = str(status or "").strip().lower()
+    if status_filter:
+        campaigns = [item for item in campaigns if str(item.get("status") or "").lower() == status_filter]
+    campaigns = campaigns[: max(1, int(limit or 20))]
+    if not campaigns:
+        return "No emmuOEC campaigns found."
+
+    summary = "emmuOEC Campaigns:\n"
+    for campaign in campaigns:
+        summary += (
+            f"- ID: {campaign.get('id')} | Name: {campaign.get('name')} | "
+            f"Status: {campaign.get('status')} | "
+            f"Phase: {campaign.get('current_phase') or 'n/a'}/{campaign.get('current_step') or 'n/a'} | "
+            f"Progress: {campaign.get('progress') or 0}% | "
+            f"Artifacts: {len(campaign.get('artifacts') or [])} | "
+            f"Findings: {len(campaign.get('findings') or [])}\n"
+        )
+    return summary
+
+
+@function_tool
+def get_emmuoec_campaign_details(
+    campaign_id: str,
+    include_logs: bool = False,
+    include_workspace_context: bool = True,
+    log_tail_lines: int = 120,
+) -> str:
+    """
+    Retrieve detailed emmuOEC campaign state for a specific campaign.
+
+    Args:
+        campaign_id: The campaign ID.
+        include_logs: Include the recent campaign log tail.
+        include_workspace_context: Include the campaign workspace context summary.
+        log_tail_lines: Number of trailing log lines to include if include_logs is True.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+
+    details: Dict[str, Any] = {
+        "id": campaign.get("id"),
+        "name": campaign.get("name"),
+        "status": campaign.get("status"),
+        "current_phase": campaign.get("current_phase"),
+        "current_step": campaign.get("current_step"),
+        "progress": campaign.get("progress"),
+        "intake_mode": campaign.get("intake_mode"),
+        "summary": campaign.get("summary"),
+        "allowed_agent_ids": campaign.get("allowed_agent_ids") or [],
+        "allowed_bridge_ids": ((campaign.get("config") or {}).get("allowed_bridge_ids") or []),
+        "workflow_mode": (campaign.get("config") or {}).get("workflow_mode", "standard"),
+        "workflow_loop_max": (campaign.get("config") or {}).get("workflow_loop_max", 10),
+        "artifact_count": len(campaign.get("artifacts") or []),
+        "finding_count": len(campaign.get("findings") or []),
+        "message_count": len(campaign.get("messages") or []),
+        "runtime_event_count": len(campaign.get("runtime_events") or []),
+        "todo_count": len([item for item in (campaign.get("agent_tasks") or []) if item.get("task_type") == "todo"]),
+    }
+    if include_workspace_context:
+        details["workspace_context"] = manager.get_workspace_context(campaign_id)
+    if include_logs:
+        logs = str(campaign.get("logs") or "").splitlines()
+        details["logs_tail"] = "\n".join(logs[-max(1, int(log_tail_lines or 120)):])
+    return json.dumps(details, indent=2, default=str)
+
+
+@function_tool
+def create_emmuoec_campaign(
+    name: str,
+    repo_url: str = "",
+    workflow_mode: str = "standard",
+    workflow_loop_max: int = 10,
+    allowed_agent_ids: Optional[List[str]] = None,
+    allowed_bridge_ids: Optional[List[str]] = None,
+    operator_notes: str = "",
+    operator_instructions: str = "",
+    enable_docker_runtime: bool = True,
+    runtime_command: str = "",
+    discord_channel_id: str = "",
+    discord_verbose_threads: bool = True,
+    start: bool = True,
+) -> str:
+    """
+    Create a new emmuOEC campaign, optionally attach a repository artifact, and optionally start it.
+
+    Args:
+        name: Campaign name.
+        repo_url: Optional Git repository URL to attach immediately.
+        workflow_mode: One of standard, collaborative_swarm, single_bridge, emmuaterasu.
+        workflow_loop_max: Specialist loop cap. 0 means unbounded loop.
+        allowed_agent_ids: Optional explicit internal agent allowlist.
+        allowed_bridge_ids: Optional explicit bridge allowlist.
+        operator_notes: Operator notes stored on the campaign.
+        operator_instructions: Operator instructions stored on the campaign.
+        enable_docker_runtime: Enable docker runtime stage.
+        runtime_command: Optional runtime command override.
+        discord_channel_id: Optional Discord channel ID for campaign threading.
+        discord_verbose_threads: Whether to create/use verbose campaign threads.
+        start: Start the campaign immediately after creation.
+    """
+    manager = _get_analysis_manager()
+    pipeline = _get_analysis_pipeline()
+    normalized_agents = _normalize_string_list(allowed_agent_ids)
+    normalized_bridges = _normalize_string_list(allowed_bridge_ids)
+    clean_repo_url = str(repo_url or "").strip()
+    if not clean_repo_url and not name.strip():
+        return "Error: Provide at least a campaign name."
+
+    campaign = manager.create_campaign(
+        name=(name or "emmuOEC Campaign").strip(),
+        repo_url=clean_repo_url,
+        allowed_agent_ids=normalized_agents,
+        config={
+            "authorization_confirmed": True,
+            "source_policy": "internal",
+            "workflow_mode": str(workflow_mode or "standard").strip() or "standard",
+            "workflow_loop_max": _coerce_loop_max(workflow_loop_max, default=10),
+            "enable_docker_runtime": bool(enable_docker_runtime),
+            "runtime_command": str(runtime_command or ""),
+            "operator_notes": str(operator_notes or ""),
+            "operator_instructions": str(operator_instructions or ""),
+            "discord_channel_id": str(discord_channel_id or "").strip(),
+            "discord_verbose_threads": bool(discord_verbose_threads),
+        },
+    )
+    if not campaign:
+        return "Error: Failed to create emmuOEC campaign."
+
+    if normalized_bridges:
+        manager.update_campaign_settings(
+            campaign["id"],
+            allowed_agent_ids=normalized_agents,
+            config_patch={"allowed_bridge_ids": normalized_bridges},
+        )
+
+    added = 0
+    if clean_repo_url and manager.add_repo_artifact(campaign["id"], clean_repo_url):
+        added += 1
+
+    if start:
+        pipeline.start_campaign(campaign["id"])
+
+    return (
+        f"Created emmuOEC campaign '{campaign.get('name')}' (ID: {campaign.get('id')}). "
+        f"Artifacts queued: {added}. Started: {'yes' if start else 'no'}."
+    )
+
+
+@function_tool
+def add_emmuoec_repo_artifact(campaign_id: str, repo_url: str, start_if_idle: bool = False) -> str:
+    """
+    Attach a repository URL as a new intake artifact to an existing emmuOEC campaign.
+
+    Args:
+        campaign_id: The campaign ID.
+        repo_url: The repository URL to attach.
+        start_if_idle: Start the campaign immediately if it is currently idle.
+    """
+    manager = _get_analysis_manager()
+    pipeline = _get_analysis_pipeline()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    artifact = manager.add_repo_artifact(campaign_id, str(repo_url or "").strip())
+    if not artifact:
+        return f"Error: Failed to attach repository to emmuOEC campaign {campaign_id}."
+    if start_if_idle and str(campaign.get("status") or "").lower() in {"idle", "paused"}:
+        pipeline.start_campaign(campaign_id)
+    return (
+        f"Attached repository artifact to emmuOEC campaign {campaign_id}: "
+        f"{artifact.get('source_ref')} ({artifact.get('id')})."
+    )
+
+
+@function_tool
+def start_emmuoec_campaign(campaign_id: str) -> str:
+    """
+    Start an emmuOEC campaign.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    _get_analysis_pipeline().start_campaign(campaign_id)
+    return f"emmuOEC campaign {campaign_id} start requested."
+
+
+@function_tool
+def pause_emmuoec_campaign(campaign_id: str) -> str:
+    """
+    Pause an emmuOEC campaign.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    _get_analysis_pipeline().pause_campaign(campaign_id)
+    return f"emmuOEC campaign {campaign_id} paused."
+
+
+@function_tool
+def resume_emmuoec_campaign(campaign_id: str) -> str:
+    """
+    Resume an emmuOEC campaign.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    _get_analysis_pipeline().resume_campaign(campaign_id)
+    return f"emmuOEC campaign {campaign_id} resume requested."
+
+
+@function_tool
+def relaunch_emmuoec_campaign(campaign_id: str, full_relaunch: bool = False) -> str:
+    """
+    Reset and relaunch an emmuOEC campaign.
+
+    Args:
+        campaign_id: The campaign ID.
+        full_relaunch: Also clear generated runtime/expanded/report workspace outputs.
+    """
+    manager = _get_analysis_manager()
+    ok = manager.relaunch_campaign(campaign_id, full_relaunch=bool(full_relaunch))
+    if not ok:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    _get_analysis_pipeline().start_campaign(campaign_id)
+    return f"emmuOEC campaign {campaign_id} relaunched. full_relaunch={bool(full_relaunch)}."
+
+
+@function_tool
+def delete_emmuoec_campaign(campaign_id: str, confirm: bool = False) -> str:
+    """
+    Permanently delete an emmuOEC campaign and its workspace.
+
+    Args:
+        campaign_id: The campaign ID.
+        confirm: Must be true to actually delete the campaign.
+    """
+    if not confirm:
+        return "Error: Set confirm=true to permanently delete an emmuOEC campaign."
+    ok = _get_analysis_manager().delete_campaign(campaign_id)
+    if not ok:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    return f"emmuOEC campaign {campaign_id} deleted permanently."
+
+
+@function_tool
+def update_emmuoec_campaign_settings(
+    campaign_id: str,
+    name: str = "",
+    workflow_mode: str = "",
+    workflow_loop_max: Optional[int] = None,
+    allowed_agent_ids: Optional[List[str]] = None,
+    allowed_bridge_ids: Optional[List[str]] = None,
+    operator_notes: str = "",
+    operator_instructions: str = "",
+    enable_docker_runtime: Optional[bool] = None,
+    runtime_command: str = "",
+    discord_channel_id: str = "",
+    discord_verbose_threads: Optional[bool] = None,
+) -> str:
+    """
+    Update emmuOEC campaign settings such as routing, loop cap, operator guidance, runtime policy, and Discord routing.
+    Only provided fields are patched.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+
+    config_patch: Dict[str, Any] = {}
+    if workflow_mode:
+        config_patch["workflow_mode"] = str(workflow_mode).strip()
+    if workflow_loop_max is not None:
+        config_patch["workflow_loop_max"] = _coerce_loop_max(workflow_loop_max, default=10)
+    if operator_notes:
+        config_patch["operator_notes"] = str(operator_notes)
+    if operator_instructions:
+        config_patch["operator_instructions"] = str(operator_instructions)
+    if enable_docker_runtime is not None:
+        config_patch["enable_docker_runtime"] = bool(enable_docker_runtime)
+    if runtime_command:
+        config_patch["runtime_command"] = str(runtime_command)
+    if discord_channel_id:
+        config_patch["discord_channel_id"] = str(discord_channel_id).strip()
+    if discord_verbose_threads is not None:
+        config_patch["discord_verbose_threads"] = bool(discord_verbose_threads)
+    if allowed_bridge_ids is not None:
+        config_patch["allowed_bridge_ids"] = _normalize_string_list(allowed_bridge_ids)
+
+    updated = manager.update_campaign_settings(
+        campaign_id,
+        name=(name or None),
+        allowed_agent_ids=(_normalize_string_list(allowed_agent_ids) if allowed_agent_ids is not None else None),
+        config_patch=config_patch or None,
+    )
+    if not updated:
+        return f"Error: Failed to update emmuOEC campaign {campaign_id}."
+    return (
+        f"Updated emmuOEC campaign {campaign_id}. "
+        f"Status={updated.get('status')} Phase={updated.get('current_phase') or 'n/a'} "
+        f"LoopMax={(updated.get('config') or {}).get('workflow_loop_max', 10)}."
+    )
+
+
+@function_tool
+def get_emmuoec_campaign_logs(campaign_id: str, tail_lines: int = 120) -> str:
+    """
+    Get the recent execution log tail for an emmuOEC campaign.
+
+    Args:
+        campaign_id: The campaign ID.
+        tail_lines: Number of trailing log lines to return.
+    """
+    campaign = _get_analysis_manager().get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    logs = str(campaign.get("logs") or "").splitlines()
+    if not logs:
+        return f"emmuOEC campaign {campaign_id} has no logs yet."
+    return "\n".join(logs[-max(1, int(tail_lines or 120)):])
+
+
+@function_tool
+def get_emmuoec_workspace_context(campaign_id: str) -> str:
+    """
+    Retrieve the synthesized workspace/context summary for an emmuOEC campaign.
+    """
+    context = _get_analysis_manager().get_workspace_context(campaign_id)
+    if not context.strip():
+        return f"No emmuOEC workspace context available for campaign {campaign_id}."
+    return context
+
+
+@function_tool
+def get_emmuoec_campaign_tasks(campaign_id: str, include_todos_only: bool = False, limit: int = 80) -> str:
+    """
+    Retrieve workflow tasks for an emmuOEC campaign, including planner todos and lifecycle tasks.
+
+    Args:
+        campaign_id: The campaign ID.
+        include_todos_only: If true, return only todo tasks.
+        limit: Maximum number of tasks to return.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    tasks = manager.list_agent_tasks(campaign_id, limit=max(1, int(limit or 80)))
+    if include_todos_only:
+        tasks = [item for item in tasks if str(item.get("task_type") or "") == "todo"]
+    return json.dumps(tasks, indent=2, default=str)
+
+
+@function_tool
+def append_emmuoec_campaign_note(campaign_id: str, text: str, role: str = "user") -> str:
+    """
+    Add an operator-style note/message to an emmuOEC campaign chat trail and append a matching log line.
+
+    Args:
+        campaign_id: The campaign ID.
+        text: The note text to append.
+        role: The chat role to record, typically user or agent.
+    """
+    manager = _get_analysis_manager()
+    campaign = manager.get_campaign(campaign_id)
+    if not campaign:
+        return f"Error: emmuOEC campaign {campaign_id} not found."
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        return "Error: Note text is required."
+    manager.add_message(campaign_id, str(role or "user"), clean_text, files=[])
+    manager.append_log(campaign_id, f"[note] {role}: {clean_text}")
+    manager.flush_logs()
+    return f"Appended note to emmuOEC campaign {campaign_id}."
 
 
 # --- CTF Management Tools ---

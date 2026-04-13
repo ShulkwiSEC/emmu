@@ -3,9 +3,17 @@
 {% block title %}Managed Tools (MCP){% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h2>Connected MCP Servers</h2>
-    <a href="{{ url_for('mcp_raw') }}" class="btn btn-outline">EDIT RAW JSON</a>
+<div class="mcp-header">
+    <div class="mcp-header-left">
+        <h2>Connected MCP Servers</h2>
+        <span class="mcp-note">
+            "emmu_core" MCP is enabled by default (restricted ⚠️).
+        </span>
+    </div>
+
+    <a href="{{ url_for('mcp_raw') }}" class="btn btn-outline mcp-edit-btn">
+        Edit Raw JSON
+    </a>
 </div>
 
 <div class="grid">
@@ -64,6 +72,41 @@
 </div>
 
 <style>
+    .mcp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 2rem;
+    padding: 1rem 1.25rem;
+    border-radius: 12px;
+    background: var(--card-bg, #1e1e1e);
+    border: 1px solid var(--border-color, #333);
+}
+
+.mcp-header-left {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.mcp-header h2 {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 600;
+}
+
+.mcp-note {
+    font-size: 0.85rem;
+    color: var(--text-secondary, #aaa);
+    opacity: 0.9;
+}
+
+.mcp-edit-btn {
+    white-space: nowrap;
+    font-size: 0.85rem;
+    padding: 0.45rem 0.9rem;
+}
     /* Simple Toggle Switch styling */
     .switch {
         position: relative;

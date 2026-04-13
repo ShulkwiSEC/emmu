@@ -153,7 +153,22 @@ class AgentFactory:
             verify_flag,
             get_swarm_findings,
             broadcast_finding,
-            get_ctf_solver_playbook_by_category
+            get_ctf_solver_playbook_by_category,
+            # emmuOEC campaign tools
+            list_emmuoec_campaigns,
+            get_emmuoec_campaign_details,
+            create_emmuoec_campaign,
+            add_emmuoec_repo_artifact,
+            start_emmuoec_campaign,
+            pause_emmuoec_campaign,
+            resume_emmuoec_campaign,
+            relaunch_emmuoec_campaign,
+            delete_emmuoec_campaign,
+            update_emmuoec_campaign_settings,
+            get_emmuoec_campaign_logs,
+            get_emmuoec_workspace_context,
+            get_emmuoec_campaign_tasks,
+            append_emmuoec_campaign_note,
         )
 
         # Ensure we have a valid base URL to prevent global env contamination
@@ -225,6 +240,22 @@ class AgentFactory:
                 verify_flag,
                 get_swarm_findings,
                 broadcast_finding,
+
+                # emmuOEC campaign tools
+                list_emmuoec_campaigns,
+                get_emmuoec_campaign_details,
+                create_emmuoec_campaign,
+                add_emmuoec_repo_artifact,
+                start_emmuoec_campaign,
+                pause_emmuoec_campaign,
+                resume_emmuoec_campaign,
+                relaunch_emmuoec_campaign,
+                delete_emmuoec_campaign,
+                update_emmuoec_campaign_settings,
+                get_emmuoec_campaign_logs,
+                get_emmuoec_workspace_context,
+                get_emmuoec_campaign_tasks,
+                append_emmuoec_campaign_note,
             ],
             mcp_servers=mcp_servers or [],
             model=llm_model, # Use the determined llm_model

@@ -5,7 +5,7 @@ This folder mirrors the active emmu prompt surface so it can be reviewed, versio
 ## Core prompt files
 
 - [CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md)
-  Default emmu base persona from `Config.BASE_PERSONA`.
+  Default emmu base persona from `Config.BASE_PERSONA`, plus the runtime-appended tool-awareness and human-interaction layers.
 - [EMMU_BRIDGE_PROTOCOL.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/EMMU_BRIDGE_PROTOCOL.md)
   Bridge wrapper prompt used by Codex, Gemini, and Claude bridge adapters.
 - [EMMU_AGENT_FACTORY_PROMPTS.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/EMMU_AGENT_FACTORY_PROMPTS.md)
