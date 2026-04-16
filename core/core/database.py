@@ -237,13 +237,27 @@ class AnalysisFinding(Base):
     id = Column(Integer, primary_key=True)
     campaign_id = Column(String(36), ForeignKey("analysis_campaigns.id"))
     artifact_id = Column(String(36), ForeignKey("analysis_artifacts.id"), nullable=True)
+    status = Column(String(50), default="active")
     severity = Column(String(50), default="info")
     category = Column(String(100), default="")
     title = Column(String(255), default="")
     description = Column(Text, default="")
     evidence = Column(Text, default="")
     file_ref = Column(String(1000), default="")
+    writeup = Column(Text, default="")
+    affected_components = Column(Text, default="")
+    poc = Column(Text, default="")
+    impact = Column(Text, default="")
+    recommendation = Column(Text, default="")
+    exploit_status = Column(String(50), default="not_started")
+    exploit_command = Column(Text, default="")
+    exploit_path = Column(String(1000), default="")
+    exploit_output = Column(Text, default="")
+    exploit_output_path = Column(String(1000), default="")
+    exploit_log = Column(Text, default="")
+    finding_meta = Column("metadata", JSON, default=dict)
     created_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
+    updated_at = Column(Float, default=lambda: datetime.datetime.now().timestamp())
 
     campaign = relationship("AnalysisCampaign", back_populates="findings")
 
@@ -564,6 +578,20 @@ def init_db():
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN ports JSON DEFAULT '[]'")
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN plugin_data JSON DEFAULT '{}'")
         _safe_alter(con, "ALTER TABLE analysis_agent_tasks ADD COLUMN task_key VARCHAR(64) DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN status VARCHAR(50) DEFAULT 'active'")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN writeup TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN affected_components TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN poc TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN impact TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN recommendation TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_status VARCHAR(50) DEFAULT 'not_started'")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_command TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_path VARCHAR(1000) DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_output TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_output_path VARCHAR(1000) DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN exploit_log TEXT DEFAULT ''")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN metadata JSON DEFAULT '{}'")
+        _safe_alter(con, "ALTER TABLE analysis_findings ADD COLUMN updated_at FLOAT")
 
         # Migrate old js_assets column to assets if it existed
         try:
@@ -571,6 +599,12 @@ def init_db():
                 "UPDATE security_data SET assets = js_assets "
                 "WHERE js_assets IS NOT NULL AND (assets IS NULL OR assets = '[]')"
             ))
+            con.commit()
+        except Exception:
+            pass
+
+        try:
+            con.execute(text("UPDATE analysis_findings SET updated_at = created_at WHERE updated_at IS NULL"))
             con.commit()
         except Exception:
             pass

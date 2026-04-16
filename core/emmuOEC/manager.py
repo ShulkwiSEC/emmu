@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import re
+import subprocess
 import asyncio
 import threading
 import time
@@ -262,24 +263,147 @@ class AnalysisCampaignManager:
         finally:
             session.close()
 
+    @staticmethod
+    def _finding_identity_key_from_dict(finding: Dict[str, Any]) -> tuple:
+        return (
+            str(finding.get("severity") or "info").strip().lower(),
+            str(finding.get("category") or "").strip().lower(),
+            str(finding.get("title") or "").strip().lower(),
+            str(finding.get("file_ref") or "").strip().lower(),
+        )
+
+    @staticmethod
+    def _finding_identity_key_from_model(finding: AnalysisFinding) -> tuple:
+        return (
+            str(finding.severity or "info").strip().lower(),
+            str(finding.category or "").strip().lower(),
+            str(finding.title or "").strip().lower(),
+            str(finding.file_ref or "").strip().lower(),
+        )
+
+    @staticmethod
+    def _default_finding_sections(finding: Dict[str, Any]) -> Dict[str, str]:
+        severity = str(finding.get("severity") or "info").strip().lower()
+        title = str(finding.get("title") or "Finding").strip()
+        category = str(finding.get("category") or "issue").strip()
+        file_ref = str(finding.get("file_ref") or "").strip()
+        description = str(finding.get("description") or "").strip()
+        evidence = str(finding.get("evidence") or "").strip()
+        affected = file_ref or category or "Target application components implicated by the reviewed evidence."
+        impact_map = {
+            "critical": "The finding appears capable of producing immediate compromise or a direct, high-confidence security breach.",
+            "high": "The finding indicates a strong path to meaningful compromise, unauthorized access, or sensitive impact if validated.",
+            "medium": "The finding suggests a credible security weakness with operational or data exposure impact, but the exploit path likely requires additional conditions.",
+            "low": "The finding reflects a lower-risk weakness or hardening gap that still deserves correction before deployment.",
+            "info": "The finding is informational or preparatory and should be triaged alongside other evidence before prioritization.",
+        }
+        impact = impact_map.get(severity, impact_map["info"])
+        recommendation = (
+            f"Review the code and configuration associated with {category or 'this issue'}, "
+            "tighten validation and authorization boundaries, add regression tests, and verify the fix with a repeatable proof."
+        )
+        poc = evidence or description or f"Reproduce '{title}' against the affected component and capture concrete input/output proof."
+        writeup = (
+            f"## Finding Summary\n"
+            f"{description or title}\n\n"
+            f"## Affected Components\n"
+            f"{affected}\n\n"
+            f"## Technical Evidence\n"
+            f"{evidence or 'Evidence still needs to be expanded from the latest review artifacts.'}\n\n"
+            f"## Proof of Concept\n"
+            f"{poc}\n\n"
+            f"## Impact\n"
+            f"{impact}\n\n"
+            f"## Recommendation\n"
+            f"{recommendation}\n"
+        )
+        return {
+            "affected_components": affected,
+            "poc": poc,
+            "impact": impact,
+            "recommendation": recommendation,
+            "writeup": writeup,
+        }
+
     def replace_campaign_findings(self, campaign_id: str, findings: List[Dict[str, Any]]):
         session = SessionLocal()
         try:
-            session.query(AnalysisFinding).filter_by(campaign_id=campaign_id).delete()
             campaign = session.query(AnalysisCampaign).filter_by(id=campaign_id).first()
-            for finding in findings:
+            existing_items = session.query(AnalysisFinding).filter_by(campaign_id=campaign_id).all()
+            existing_map = {
+                self._finding_identity_key_from_model(item): item
+                for item in existing_items
+            }
+            new_keys = set()
+            for raw_finding in findings:
+                finding = dict(raw_finding or {})
+                key = self._finding_identity_key_from_dict(finding)
+                new_keys.add(key)
+                item = existing_map.get(key)
+                defaults = self._default_finding_sections(finding)
+                if item:
+                    item.artifact_id = finding.get("artifact_id")
+                    item.status = str(finding.get("status") or item.status or "active")
+                    item.severity = str(finding.get("severity") or item.severity or "info")
+                    item.category = str(finding.get("category") or item.category or "")
+                    item.title = str(finding.get("title") or item.title or "")
+                    item.description = str(finding.get("description") or item.description or "")
+                    item.evidence = str(finding.get("evidence") or item.evidence or "")
+                    item.file_ref = str(finding.get("file_ref") or item.file_ref or "")
+                    item.writeup = str(finding.get("writeup") or item.writeup or defaults["writeup"])
+                    item.affected_components = str(
+                        finding.get("affected_components") or item.affected_components or defaults["affected_components"]
+                    )
+                    item.poc = str(finding.get("poc") or item.poc or defaults["poc"])
+                    item.impact = str(finding.get("impact") or item.impact or defaults["impact"])
+                    item.recommendation = str(
+                        finding.get("recommendation") or item.recommendation or defaults["recommendation"]
+                    )
+                    item.exploit_status = str(finding.get("exploit_status") or item.exploit_status or "not_started")
+                    item.exploit_command = str(finding.get("exploit_command") or item.exploit_command or "")
+                    item.exploit_path = str(finding.get("exploit_path") or item.exploit_path or "")
+                    item.exploit_output = str(finding.get("exploit_output") or item.exploit_output or "")
+                    item.exploit_output_path = str(
+                        finding.get("exploit_output_path") or item.exploit_output_path or ""
+                    )
+                    item.exploit_log = str(finding.get("exploit_log") or item.exploit_log or "")
+                    item.finding_meta = dict(item.finding_meta or {})
+                    item.finding_meta.update(dict(finding.get("metadata") or {}))
+                    item.updated_at = time.time()
+                    continue
                 session.add(
                     AnalysisFinding(
                         campaign_id=campaign_id,
                         artifact_id=finding.get("artifact_id"),
+                        status=str(finding.get("status") or "active"),
                         severity=str(finding.get("severity") or "info"),
                         category=str(finding.get("category") or ""),
                         title=str(finding.get("title") or ""),
                         description=str(finding.get("description") or ""),
                         evidence=str(finding.get("evidence") or ""),
                         file_ref=str(finding.get("file_ref") or ""),
+                        writeup=str(finding.get("writeup") or defaults["writeup"]),
+                        affected_components=str(
+                            finding.get("affected_components") or defaults["affected_components"]
+                        ),
+                        poc=str(finding.get("poc") or defaults["poc"]),
+                        impact=str(finding.get("impact") or defaults["impact"]),
+                        recommendation=str(
+                            finding.get("recommendation") or defaults["recommendation"]
+                        ),
+                        exploit_status=str(finding.get("exploit_status") or "not_started"),
+                        exploit_command=str(finding.get("exploit_command") or ""),
+                        exploit_path=str(finding.get("exploit_path") or ""),
+                        exploit_output=str(finding.get("exploit_output") or ""),
+                        exploit_output_path=str(finding.get("exploit_output_path") or ""),
+                        exploit_log=str(finding.get("exploit_log") or ""),
+                        finding_meta=dict(finding.get("metadata") or {}),
+                        updated_at=time.time(),
                     )
                 )
+            for item in existing_items:
+                if self._finding_identity_key_from_model(item) not in new_keys:
+                    session.delete(item)
             if campaign:
                 self._touch_campaign(campaign, "findings")
             session.commit()
@@ -303,22 +427,252 @@ class AnalysisCampaignManager:
             campaign = session.query(AnalysisCampaign).filter_by(id=campaign_id).first()
             if not campaign:
                 return
+            defaults = self._default_finding_sections(
+                {
+                    "severity": severity,
+                    "category": category,
+                    "title": title,
+                    "description": description,
+                    "evidence": evidence,
+                    "file_ref": file_ref,
+                }
+            )
             session.add(
                 AnalysisFinding(
                     campaign_id=campaign_id,
                     artifact_id=artifact_id,
+                    status="active",
                     severity=severity,
                     category=category,
                     title=title,
                     description=description,
                     evidence=evidence,
                     file_ref=file_ref,
+                    writeup=defaults["writeup"],
+                    affected_components=defaults["affected_components"],
+                    poc=defaults["poc"],
+                    impact=defaults["impact"],
+                    recommendation=defaults["recommendation"],
+                    updated_at=time.time(),
                 )
             )
             self._touch_campaign(campaign, "findings")
             session.commit()
         finally:
             session.close()
+
+    def get_finding(self, campaign_id: str, finding_id: int) -> Optional[Dict[str, Any]]:
+        session = SessionLocal()
+        try:
+            finding = (
+                session.query(AnalysisFinding)
+                .filter_by(campaign_id=campaign_id, id=int(finding_id))
+                .first()
+            )
+            return self._finding_to_dict(finding) if finding else None
+        finally:
+            session.close()
+
+    def update_finding(self, campaign_id: str, finding_id: int, **fields) -> Optional[Dict[str, Any]]:
+        session = SessionLocal()
+        try:
+            finding = (
+                session.query(AnalysisFinding)
+                .filter_by(campaign_id=campaign_id, id=int(finding_id))
+                .first()
+            )
+            campaign = session.query(AnalysisCampaign).filter_by(id=campaign_id).first()
+            if not finding or not campaign:
+                return None
+            for key, value in fields.items():
+                if key == "metadata":
+                    finding.finding_meta = dict(value or {})
+                elif hasattr(finding, key):
+                    setattr(finding, key, value)
+            finding.updated_at = time.time()
+            self._touch_campaign(campaign, "findings")
+            session.commit()
+            session.refresh(finding)
+            return self._finding_to_dict(finding)
+        finally:
+            session.close()
+
+    def delete_finding(self, campaign_id: str, finding_id: int) -> bool:
+        session = SessionLocal()
+        try:
+            finding = (
+                session.query(AnalysisFinding)
+                .filter_by(campaign_id=campaign_id, id=int(finding_id))
+                .first()
+            )
+            campaign = session.query(AnalysisCampaign).filter_by(id=campaign_id).first()
+            if not finding or not campaign:
+                return False
+            session.delete(finding)
+            self._touch_campaign(campaign, "findings")
+            session.commit()
+            return True
+        finally:
+            session.close()
+
+    def _resolve_workspace_path(
+        self,
+        campaign_id: str,
+        rel_path: str = "",
+        *,
+        create_parent: bool = False,
+    ) -> str:
+        workspace = self.ensure_campaign_workspace(campaign_id)["root"]
+        abs_path = os.path.abspath(os.path.join(workspace, rel_path or ""))
+        if not abs_path.startswith(os.path.abspath(workspace)):
+            raise ValueError("Invalid workspace path")
+        if create_parent:
+            os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+        return abs_path
+
+    def write_workspace_file(self, campaign_id: str, rel_path: str, content: str) -> Dict[str, Any]:
+        abs_path = self._resolve_workspace_path(campaign_id, rel_path, create_parent=True)
+        with open(abs_path, "w", encoding="utf-8", errors="ignore") as handle:
+            handle.write(str(content or ""))
+        return {
+            "path": os.path.relpath(abs_path, self.ensure_campaign_workspace(campaign_id)["root"]).replace("\\", "/"),
+            "size": os.path.getsize(abs_path),
+        }
+
+    def run_workspace_command(
+        self,
+        campaign_id: str,
+        command: str,
+        *,
+        rel_cwd: str = "",
+        timeout_s: int = 120,
+    ) -> Dict[str, Any]:
+        cwd = self._resolve_workspace_path(campaign_id, rel_cwd or "")
+        if not os.path.isdir(cwd):
+            raise FileNotFoundError(cwd)
+        timeout_s = max(1, min(600, int(timeout_s or 120)))
+        completed = subprocess.run(
+            str(command or ""),
+            cwd=cwd,
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+        output = "\n".join(
+            part for part in ((completed.stdout or "").strip(), (completed.stderr or "").strip()) if part
+        ).strip()
+        return {
+            "ok": completed.returncode == 0,
+            "returncode": completed.returncode,
+            "cwd": os.path.relpath(cwd, self.ensure_campaign_workspace(campaign_id)["root"]).replace("\\", "/"),
+            "output": output,
+        }
+
+    def save_finding_exploit(
+        self,
+        campaign_id: str,
+        finding_id: int,
+        *,
+        filename: str,
+        content: str,
+        command: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        safe_name = self.sanitize_filename(filename or f"finding_{finding_id}_exploit.py")
+        rel_path = f"scratch/findings/{finding_id}/{safe_name}"
+        file_info = self.write_workspace_file(campaign_id, rel_path, content)
+        return self.update_finding(
+            campaign_id,
+            finding_id,
+            exploit_path=file_info["path"],
+            exploit_command=str(command or ""),
+            exploit_status="saved",
+        )
+
+    def execute_finding_exploit(
+        self,
+        campaign_id: str,
+        finding_id: int,
+        *,
+        command: str = "",
+        rel_cwd: str = "",
+        timeout_s: int = 120,
+    ) -> Optional[Dict[str, Any]]:
+        finding = self.get_finding(campaign_id, finding_id)
+        if not finding:
+            return None
+        effective_command = str(command or finding.get("exploit_command") or "").strip()
+        if not effective_command and finding.get("exploit_path"):
+            script_path = str(finding["exploit_path"]).replace("\\", "/")
+            ext = os.path.splitext(script_path)[1].lower()
+            if ext == ".py":
+                effective_command = f'python "{script_path}"'
+            elif ext in {".sh", ".bash"}:
+                effective_command = f'sh "{script_path}"'
+            else:
+                effective_command = f'"{script_path}"'
+        if not effective_command:
+            return None
+        effective_cwd = str(rel_cwd or "").strip()
+        if not effective_cwd:
+            if finding.get("file_ref"):
+                file_ref = str(finding.get("file_ref") or "").replace("\\", "/")
+                parent = os.path.dirname(file_ref)
+                effective_cwd = parent or ""
+            else:
+                effective_cwd = "repo"
+        try:
+            result = self.run_workspace_command(
+                campaign_id,
+                effective_command,
+                rel_cwd=effective_cwd,
+                timeout_s=timeout_s,
+            )
+        except subprocess.TimeoutExpired as exc:
+            result = {
+                "ok": False,
+                "returncode": -1,
+                "cwd": effective_cwd,
+                "output": f"Timed out after {timeout_s}s. {exc}",
+            }
+        except Exception as exc:
+            result = {
+                "ok": False,
+                "returncode": -1,
+                "cwd": effective_cwd,
+                "output": str(exc),
+            }
+        log_rel_path = f"reports/findings/{finding_id}/exploit_last.log"
+        self.write_workspace_file(campaign_id, log_rel_path, str(result.get("output") or ""))
+        meta = dict(finding.get("metadata") or {})
+        runs = list(meta.get("exploit_runs") or [])
+        runs.append(
+            {
+                "timestamp": time.time(),
+                "command": effective_command,
+                "cwd": result.get("cwd"),
+                "returncode": result.get("returncode"),
+                "ok": result.get("ok", False),
+                "output_path": log_rel_path,
+            }
+        )
+        meta["exploit_runs"] = runs[-8:]
+        updated = self.update_finding(
+            campaign_id,
+            finding_id,
+            exploit_status="succeeded" if result.get("ok") else "failed",
+            exploit_command=effective_command,
+            exploit_output=str(result.get("output") or ""),
+            exploit_output_path=log_rel_path,
+            exploit_log=str(result.get("output") or ""),
+            metadata=meta,
+        )
+        self.append_log(
+            campaign_id,
+            f"[finding:{finding_id}] exploit run status={updated.get('exploit_status') if updated else 'unknown'} "
+            f"rc={result.get('returncode')} cwd={result.get('cwd')} command={effective_command}",
+        )
+        return updated
 
     def append_log(self, campaign_id: str, log_line: str):
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -1317,13 +1671,27 @@ class AnalysisCampaignManager:
             "id": finding.id,
             "campaign_id": finding.campaign_id,
             "artifact_id": finding.artifact_id,
+            "status": finding.status,
             "severity": finding.severity,
             "category": finding.category,
             "title": finding.title,
             "description": finding.description,
             "evidence": finding.evidence,
             "file_ref": finding.file_ref,
+            "writeup": finding.writeup,
+            "affected_components": finding.affected_components,
+            "poc": finding.poc,
+            "impact": finding.impact,
+            "recommendation": finding.recommendation,
+            "exploit_status": finding.exploit_status,
+            "exploit_command": finding.exploit_command,
+            "exploit_path": finding.exploit_path,
+            "exploit_output": finding.exploit_output,
+            "exploit_output_path": finding.exploit_output_path,
+            "exploit_log": finding.exploit_log,
+            "metadata": dict(finding.finding_meta or {}),
             "created_at": finding.created_at,
+            "updated_at": finding.updated_at,
         }
 
     def _message_to_dict(self, message: AnalysisMessage) -> Dict[str, Any]:

@@ -89,6 +89,9 @@ Use emmuOEC tools instead of describing campaign actions abstractly.
 - update_emmuoec_campaign_settings: Change workflow mode, loop cap, runtime policy, and allowed agents/bridges.
 - get_emmuoec_campaign_logs / get_emmuoec_workspace_context / get_emmuoec_campaign_tasks: Inspect campaign evidence, logs, and todos.
 - append_emmuoec_campaign_note: Add operator notes into the campaign timeline.
+- get_emmuoec_finding_details / update_emmuoec_finding / delete_emmuoec_finding: Manage finding lifecycle, deep writeups, and false positives.
+- list_emmuoec_workspace_files / read_emmuoec_workspace_file: Inspect campaign workspace files directly.
+- save_emmuoec_finding_exploit / run_emmuoec_finding_exploit: Write, debug, and rerun exploits tied to a specific finding while preserving output.
 When the user asks to manage emmuOEC, prefer these tools immediately and return concrete campaign state, next actions, or requested changes.
 ```
 

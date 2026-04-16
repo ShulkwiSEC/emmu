@@ -124,8 +124,22 @@ class AnalysisPipeline:
         ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),
         ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")),
         ("private_key", re.compile(r"-----BEGIN [A-Z ]+PRIVATE KEY-----")),
-        ("password_literal", re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*[\"'][^\"'\n]{4,}[\"']")),
-        ("api_key_literal", re.compile(r"(?i)(api[_-]?key|secret|token)\s*[:=]\s*[\"'][^\"'\n]{8,}[\"']")),
+        ("password_literal", re.compile(r"(?i)\b(?:password|passwd)\b\s*[:=]\s*[\"'][^\"'\n]{4,}[\"']")),
+        ("api_key_literal", re.compile(r"(?i)\b(?:api[_-]?key|secret|token)\b\s*[:=]\s*[\"'][^\"'\n]{8,}[\"']")),
+    ]
+    TRIAGE_SKIP_DIRS = {".git", ".hg", ".svn", "__pycache__"}
+    SECRET_PLACEHOLDER_PATTERNS = [
+        re.compile(r"\$\{\{\s*secrets\.[^}]+\}\}", re.IGNORECASE),
+        re.compile(r"\$\{\{\s*github\.token\s*\}\}", re.IGNORECASE),
+        re.compile(r"\bsecrets\.g(?:ithub_)?token\b", re.IGNORECASE),
+    ]
+    NO_ISSUE_SUMMARY_PATTERNS = [
+        re.compile(r"\bno substantiated security issues?\b", re.IGNORECASE),
+        re.compile(r"\bfalse positives?\b", re.IGNORECASE),
+        re.compile(r"\bno actionable vulnerabilit(?:y|ies)\b", re.IGNORECASE),
+        re.compile(r"\bacceptable test credential\b", re.IGNORECASE),
+        re.compile(r"\btest(?:suite)? fixtures?\b", re.IGNORECASE),
+        re.compile(r"\bnot a hardcoded secret\b", re.IGNORECASE),
     ]
 
     @staticmethod
@@ -142,6 +156,77 @@ class AnalysisPipeline:
         if len(text) > limit:
             text = text[: limit - 3].rstrip() + "..."
         ANALYSIS_MANAGER.append_log(campaign_id, f"{header}\n{text}")
+
+    @staticmethod
+    def _normalize_rel_path(rel_path: str) -> str:
+        return str(rel_path or "").replace("\\", "/").lower()
+
+    def _is_ci_workflow_path(self, rel_path: str) -> bool:
+        normalized = self._normalize_rel_path(rel_path)
+        return normalized.startswith(".github/workflows/") or "/.github/workflows/" in normalized
+
+    def _is_fixture_or_test_path(self, rel_path: str) -> bool:
+        normalized = self._normalize_rel_path(rel_path)
+        markers = ("/tests/", "/test/", "/testdata/", "/fixtures/", "/examples/", "/samples/")
+        return normalized.startswith(("tests/", "test/", "testdata/", "fixtures/", "examples/", "samples/")) or any(
+            marker in normalized for marker in markers
+        )
+
+    def _should_skip_triage_dir(self, dirname: str) -> bool:
+        return str(dirname or "").lower() in self.TRIAGE_SKIP_DIRS
+
+    def _contains_secret_placeholder(self, value: str) -> bool:
+        sample = str(value or "")
+        return any(pattern.search(sample) for pattern in self.SECRET_PLACEHOLDER_PATTERNS)
+
+    def _is_placeholder_secret_value(self, value: str) -> bool:
+        normalized = str(value or "").strip().strip("\"'").lower()
+        if self._contains_secret_placeholder(normalized):
+            return True
+        return normalized in {
+            "secret",
+            "password",
+            "passwd",
+            "changeme",
+            "example",
+            "placeholder",
+            "test1234",
+        }
+
+    def _should_skip_secret_indicator(self, rel_path: str, kind: str, value: str) -> bool:
+        normalized_path = self._normalize_rel_path(rel_path)
+        sample = str(value or "")
+        if not sample:
+            return True
+        if normalized_path.startswith(".git/") or "/.git/" in normalized_path:
+            return True
+        if self._contains_secret_placeholder(sample):
+            return True
+        if self._is_ci_workflow_path(rel_path) and kind in {"api_key_literal", "password_literal"}:
+            return True
+        if self._is_fixture_or_test_path(rel_path) and kind == "password_literal" and self._is_placeholder_secret_value(sample):
+            return True
+        return False
+
+    def _should_flag_sensitive_config(self, rel_path: str, text: str) -> bool:
+        if not text:
+            return False
+        if self._is_ci_workflow_path(rel_path) or self._is_fixture_or_test_path(rel_path):
+            return False
+        if self._contains_secret_placeholder(text):
+            return False
+        return bool(
+            re.search(
+                r"(?im)\b(?:password|passwd|token|secret|api[_-]?key)\b\s*[:=]\s*[\"'](?!\s*\$\{\{)[^\"'\n]{4,}[\"']",
+                text,
+            )
+        )
+
+    def _summary_indicates_no_issue(self, summary: str) -> bool:
+        sample = str(summary or "").strip()
+        if not sample:
+            return False
+        return any(pattern.search(sample) for pattern in self.NO_ISSUE_SUMMARY_PATTERNS)
 
     def _specialist_is_required(self, campaign: Dict[str, Any]) -> bool:
         allowed_agents = campaign.get("allowed_agent_ids")
@@ -434,6 +519,7 @@ class AnalysisPipeline:
             "[TODO] status|priority|title|details\n"
             "Allowed statuses: pending, in_progress, completed, blocked.\n"
             "Use low priority numbers for the most urgent work.\n"
+            "Do not keep re-issuing todos for indicators already dismissed as false positives, placeholders, or test fixtures unless new evidence changes reachability.\n"
             "Do not return prose outside the [TODO] lines.\n\n"
             f"[LOOP]\n{loop_label}\n\n"
             f"{context}\n"
@@ -522,6 +608,7 @@ class AnalysisPipeline:
         latest_summary = ""
         loop_limit = self._get_loop_limit(campaign)
         loop_index = 0
+        no_issue_streak = 0
         while loop_limit == 0 or loop_index < loop_limit:
             loop_index += 1
             current_campaign = ANALYSIS_MANAGER.get_campaign(campaign_id) or campaign
@@ -677,6 +764,16 @@ class AnalysisPipeline:
                 campaign_id,
                 f"[loop] completed {loop_label} new_findings={new_findings} total_findings={after_count} todos={len(todos)}",
             )
+            if new_findings == 0 and not ai_findings and self._summary_indicates_no_issue(ai_summary):
+                no_issue_streak += 1
+            else:
+                no_issue_streak = 0
+            if no_issue_streak >= 2:
+                ANALYSIS_MANAGER.append_log(
+                    campaign_id,
+                    f"[loop] early stop after {no_issue_streak} consecutive no-issue review passes; stopping repetitive specialist analysis.",
+                )
+                break
             if loop_limit == 0:
                 await asyncio.sleep(0)
         return latest_summary
@@ -1287,7 +1384,8 @@ class AnalysisPipeline:
                 except Exception as exc:
                     ANALYSIS_MANAGER.append_log(campaign_id, f"[source-map] semgrep error: {exc}")
 
-            for dirpath, _, filenames in os.walk(path):
+            for dirpath, dirnames, filenames in os.walk(path):
+                dirnames[:] = [name for name in dirnames if not self._should_skip_triage_dir(name)]
                 for filename in filenames[:400]:
                     file_path = os.path.join(dirpath, filename)
                     self._scan_file(
@@ -1418,7 +1516,7 @@ class AnalysisPipeline:
         secrets.extend(self._extract_secrets(rel_path, text))
         sbom.append({"path": rel_path, "type": self._guess_language(rel_path), "size": len(blob)})
 
-        if basename.endswith((".env", ".ini", ".yaml", ".yml")) and "password" in text.lower():
+        if basename.endswith((".env", ".ini", ".yaml", ".yml")) and self._should_flag_sensitive_config(rel_path, text):
             findings.append(
                 {
                     "severity": "medium",
@@ -1532,6 +1630,8 @@ class AnalysisPipeline:
             for match in pattern.findall(text):
                 value = match if isinstance(match, str) else "".join(match)
                 if not value:
+                    continue
+                if self._should_skip_secret_indicator(rel_path, kind, value):
                     continue
                 results.append(
                     {
@@ -1841,6 +1941,7 @@ class AnalysisPipeline:
         prompt = (
             "You are reviewing a private internal white-box analysis campaign.\n"
             "Use only the supplied context and static triage. Do not invent missing evidence.\n"
+            "Treat indicators already dismissed as false positives, placeholders, test fixtures, or CI-only tokens as closed unless new evidence materially changes reachability.\n"
             "Return lines in this exact format:\n"
             "[SUMMARY] <short summary>\n"
             "[FINDING] severity|category|title|file_ref|description|evidence\n"
@@ -2456,20 +2557,89 @@ PY""",
         with open(path, "w", encoding="utf-8", errors="ignore") as handle:
             handle.write(content)
 
+    @staticmethod
+    def _enrich_finding_record(finding: Dict[str, Any]) -> Dict[str, Any]:
+        record = dict(finding or {})
+        severity = str(record.get("severity") or "info").strip().lower()
+        category = str(record.get("category") or "issue").strip()
+        title = str(record.get("title") or "Finding").strip()
+        description = str(record.get("description") or "").strip()
+        evidence = str(record.get("evidence") or "").strip()
+        file_ref = str(record.get("file_ref") or "").strip()
+        affected_components = str(
+            record.get("affected_components")
+            or file_ref
+            or category
+            or "Source components implicated by the collected evidence."
+        ).strip()
+        poc = str(record.get("poc") or evidence or description or f"Reproduce the conditions behind '{title}'.").strip()
+        impact_defaults = {
+            "critical": "This appears to enable immediate compromise, strong code execution potential, or high-confidence exposure of privileged assets.",
+            "high": "This appears capable of causing meaningful compromise, unauthorized access, or material exposure if exercised successfully.",
+            "medium": "This indicates a credible weakness that can affect security boundaries or sensitive behavior when combined with the right preconditions.",
+            "low": "This is a lower-severity weakness or hardening issue that still should be corrected before release.",
+            "info": "This is currently informational or preparatory evidence and should be retained for correlation with future analysis.",
+        }
+        impact = str(record.get("impact") or impact_defaults.get(severity, impact_defaults["info"])).strip()
+        recommendation = str(
+            record.get("recommendation")
+            or (
+                f"Review the code and configuration associated with {category or 'this issue'}, "
+                "tighten validation and authorization logic, add targeted regression coverage, and rerun the proof to verify closure."
+            )
+        ).strip()
+        writeup = str(record.get("writeup") or "").strip()
+        if not writeup:
+            writeup = (
+                f"## Finding Summary\n"
+                f"{description or title}\n\n"
+                f"## Affected Components\n"
+                f"{affected_components}\n\n"
+                f"## Technical Evidence\n"
+                f"{evidence or 'Evidence should be expanded from the supporting files, logs, and exploit traces.'}\n\n"
+                f"## Proof of Concept\n"
+                f"{poc}\n\n"
+                f"## Impact\n"
+                f"{impact}\n\n"
+                f"## Recommendation\n"
+                f"{recommendation}\n"
+            )
+        record["severity"] = severity or "info"
+        record["category"] = category
+        record["title"] = title
+        record["description"] = description
+        record["evidence"] = evidence
+        record["file_ref"] = file_ref
+        record["status"] = str(record.get("status") or "active")
+        record["affected_components"] = affected_components
+        record["poc"] = poc
+        record["impact"] = impact
+        record["recommendation"] = recommendation
+        record["writeup"] = writeup
+        record["exploit_status"] = str(record.get("exploit_status") or "not_started")
+        record["exploit_command"] = str(record.get("exploit_command") or "")
+        record["exploit_path"] = str(record.get("exploit_path") or "")
+        record["exploit_output"] = str(record.get("exploit_output") or "")
+        record["exploit_output_path"] = str(record.get("exploit_output_path") or "")
+        record["exploit_log"] = str(record.get("exploit_log") or "")
+        record["metadata"] = dict(record.get("metadata") or {})
+        return record
+
     def _dedupe_findings(self, findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         deduped: List[Dict[str, Any]] = []
         seen = set()
         for finding in findings:
+            enriched = self._enrich_finding_record(finding)
             key = (
-                str(finding.get("severity") or ""),
-                str(finding.get("category") or ""),
-                str(finding.get("title") or ""),
-                str(finding.get("file_ref") or ""),
+                str(enriched.get("severity") or ""),
+                str(enriched.get("category") or ""),
+                str(enriched.get("title") or ""),
+                str(enriched.get("file_ref") or ""),
             )
             if key in seen:
                 continue
             seen.add(key)
-            deduped.append(finding)
+            deduped.append(enriched)
         return deduped
 
     def _build_summary(

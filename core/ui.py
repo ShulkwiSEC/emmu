@@ -820,6 +820,90 @@ def api_analysis_refresh(campaign_id):
     return jsonify(campaign)
 
 
+@app.route("/api/oec/<campaign_id>/findings/<int:finding_id>", methods=["GET"])
+@app.route("/api/emmuOEC/<campaign_id>/findings/<int:finding_id>", methods=["GET"])
+def api_analysis_finding_get(campaign_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    finding = ANALYSIS_MANAGER.get_finding(campaign_id, finding_id)
+    if not finding:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"finding": finding})
+
+
+@app.route("/api/oec/<campaign_id>/findings/<int:finding_id>", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/findings/<int:finding_id>", methods=["POST"])
+def api_analysis_finding_update(campaign_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    patch = {}
+    for key in (
+        "title",
+        "severity",
+        "category",
+        "description",
+        "evidence",
+        "file_ref",
+        "writeup",
+        "affected_components",
+        "poc",
+        "impact",
+        "recommendation",
+        "status",
+        "exploit_command",
+    ):
+        if key in payload:
+            patch[key] = payload.get(key)
+    if "metadata" in payload:
+        patch["metadata"] = payload.get("metadata") or {}
+    finding = ANALYSIS_MANAGER.update_finding(campaign_id, finding_id, **patch)
+    if not finding:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"ok": True, "finding": finding})
+
+
+@app.route("/api/oec/<campaign_id>/findings/<int:finding_id>/delete", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/findings/<int:finding_id>/delete", methods=["POST"])
+def api_analysis_finding_delete(campaign_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    deleted = ANALYSIS_MANAGER.delete_finding(campaign_id, finding_id)
+    if not deleted:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"ok": True, "status": "deleted"})
+
+
+@app.route("/api/oec/<campaign_id>/findings/<int:finding_id>/exploit", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/findings/<int:finding_id>/exploit", methods=["POST"])
+def api_analysis_finding_exploit(campaign_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    filename = str(payload.get("filename") or "").strip()
+    content = payload.get("content")
+    if filename and content is not None:
+        saved = ANALYSIS_MANAGER.save_finding_exploit(
+            campaign_id,
+            finding_id,
+            filename=filename,
+            content=str(content),
+            command=str(payload.get("command") or ""),
+        )
+        if not saved:
+            return jsonify({"error": "Not found"}), 404
+    finding = ANALYSIS_MANAGER.execute_finding_exploit(
+        campaign_id,
+        finding_id,
+        command=str(payload.get("command") or ""),
+        rel_cwd=str(payload.get("rel_cwd") or ""),
+        timeout_s=int(payload.get("timeout_s") or 120),
+    )
+    if not finding:
+        return jsonify({"error": "Exploit command or path is required"}), 400
+    return jsonify({"ok": True, "finding": finding})
+
+
 @app.route("/api/oec/<campaign_id>/wiki", methods=["GET"])
 @app.route("/api/emmuOEC/<campaign_id>/wiki", methods=["GET"])
 def api_analysis_wiki_get(campaign_id):

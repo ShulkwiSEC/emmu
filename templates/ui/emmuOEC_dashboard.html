@@ -424,6 +424,81 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
         </div>
       </section>
 
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="finding-detail">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb">
+            <span class="vsc-breadcrumb__root">emmuOEC</span>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+            <span>Finding Detail</span>
+            <span class="vsc-breadcrumb__sub" id="finding-detail-sub">Select a finding</span>
+          </div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title" id="finding-detail-title">Finding Detail</h2>
+              <p class="vsc-pane-hero__text">Deep technical writeup, exploit workspace, last execution output, and validation controls for the selected finding.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="finding-detail-severity">-</strong><span>Severity</span></div>
+              <div class="vsc-pane-stat"><strong id="finding-detail-status">-</strong><span>Status</span></div>
+              <div class="vsc-pane-stat"><strong id="finding-detail-exploit-status">-</strong><span>Exploit</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-two-col">
+          <div class="vsc-stack">
+            <div class="vsc-card">
+              <div class="vsc-card__head">Finding Metadata</div>
+              <div class="vsc-finding-detail-meta" id="finding-detail-meta"></div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Detailed Writeup</div>
+              <div class="vsc-form" style="padding:.85rem 1rem">
+                <label class="vsc-field"><span>Description</span><textarea class="vsc-input" id="finding-form-description"></textarea></label>
+                <label class="vsc-field"><span>Affected Components</span><textarea class="vsc-input" id="finding-form-components"></textarea></label>
+                <label class="vsc-field"><span>Proof of Concept</span><textarea class="vsc-input" id="finding-form-poc"></textarea></label>
+                <label class="vsc-field"><span>Impact</span><textarea class="vsc-input" id="finding-form-impact"></textarea></label>
+                <label class="vsc-field"><span>Recommendation</span><textarea class="vsc-input" id="finding-form-recommendation"></textarea></label>
+                <label class="vsc-field"><span>Full Writeup (Markdown)</span><textarea class="vsc-input vsc-input--code" id="finding-form-writeup"></textarea></label>
+                <div class="vsc-inline-actions">
+                  <button class="vsc-btn vsc-btn--primary" type="button" onclick="saveFindingDetail()">Save Detail</button>
+                  <button class="vsc-btn vsc-btn--ghost" type="button" onclick="deleteFindingDetail()">Delete Finding</button>
+                </div>
+              </div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Rendered Writeup</div>
+              <div id="finding-writeup-preview" class="vsc-finding-preview vsc-msg__markdown"></div>
+            </div>
+          </div>
+          <div class="vsc-stack">
+            <div class="vsc-card">
+              <div class="vsc-card__head">Exploit Workspace</div>
+              <div class="vsc-form" style="padding:.85rem 1rem">
+                <label class="vsc-field"><span>Exploit Filename</span><input class="vsc-input" id="finding-exploit-filename" type="text" placeholder="exploit.py"></label>
+                <label class="vsc-field"><span>Exploit Command</span><input class="vsc-input" id="finding-exploit-command" type="text" placeholder='python "scratch/findings/123/exploit.py"'></label>
+                <label class="vsc-field"><span>Working Directory</span><input class="vsc-input" id="finding-exploit-cwd" type="text" placeholder="repo or repo/subdir"></label>
+                <label class="vsc-field"><span>Exploit Source</span><textarea class="vsc-input vsc-input--code" id="finding-exploit-content" placeholder="Write or paste exploit code here."></textarea></label>
+                <div class="vsc-inline-actions">
+                  <button class="vsc-btn vsc-btn--primary" type="button" onclick="runFindingExploit()">Save + Run Exploit</button>
+                  <button class="vsc-btn vsc-btn--ghost" type="button" onclick="openFindingExploitFile()">Open Exploit File</button>
+                  <button class="vsc-btn vsc-btn--ghost" type="button" onclick="openFindingExploitOutput()">Open Output Log</button>
+                </div>
+              </div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Latest Exploit Output</div>
+              <div class="vsc-finding-output-wrap">
+                <pre id="finding-exploit-output" class="vsc-evidence vsc-evidence--tall"></pre>
+              </div>
+            </div>
+            <div class="vsc-card">
+              <div class="vsc-card__head">Execution History</div>
+              <div id="finding-exploit-runs" class="vsc-item-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ─── FILES / IDE ─── -->
       <section class="vsc-pane vsc-pane--hidden vsc-pane--ide" data-pane-content="files">
         <div class="vsc-ide">
@@ -683,7 +758,7 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
 /* ══════════════════════════════════════
    emmuOEC Campaign Detail JS
 ══════════════════════════════════════ */
-let editor = null, currentFile = '', currentTreePath = '', activePane = 'overview';
+let editor = null, currentFile = '', currentTreePath = '', activePane = 'overview', currentFindingId = null;
 const openTabs = new Set(['overview']);
 let mobileExplorerOpen = false;
 
@@ -861,8 +936,8 @@ function closeMobileExplorer() {
 }
 
 /* ── Tab management ── */
-const TAB_COLORS = {overview:'#3b82f6',files:'#10b981',findings:'#ef4444',artifacts:'#f59e0b',runtime:'#a78bfa',chat:'#06b6d4',workflow:'#f97316',todos:'#14b8a6',logs:'#6b7280',agents:'#8b5cf6',settings:'#71717a'};
-const TAB_LABELS = {overview:'Overview',files:'Explorer',findings:'Findings',artifacts:'Artifacts',runtime:'Runtime',chat:'Chat',workflow:'Workflow',todos:'Todos',logs:'Logs',agents:'Entities',settings:'Settings'};
+const TAB_COLORS = {overview:'#3b82f6',files:'#10b981',findings:'#ef4444','finding-detail':'#fb7185',artifacts:'#f59e0b',runtime:'#a78bfa',chat:'#06b6d4',workflow:'#f97316',todos:'#14b8a6',logs:'#6b7280',agents:'#8b5cf6',settings:'#71717a'};
+const TAB_LABELS = {overview:'Overview',files:'Explorer',findings:'Findings','finding-detail':'Finding Detail',artifacts:'Artifacts',runtime:'Runtime',chat:'Chat',workflow:'Workflow',todos:'Todos',logs:'Logs',agents:'Entities',settings:'Settings'};
 
 function ensureTab(pane) {
   if(openTabs.has(pane)) return;
@@ -946,6 +1021,125 @@ function renderPlugins(data) {
 
 function openFileRef(path){if(!path)return;openPane('files');setTimeout(()=>loadWorkspaceFile(path),200);}
 
+function getFindingById(data, findingId) {
+  const id = Number(findingId || 0);
+  return (data.findings || []).find(it => Number(it.id || 0) === id) || null;
+}
+
+function renderFindingMetaRows(finding) {
+  if (!finding) return `<div class="vsc-empty">Select a finding from the Findings pane.</div>`;
+  const rows = [
+    ['ID', finding.id],
+    ['Severity', finding.severity || 'info'],
+    ['Category', finding.category || 'issue'],
+    ['Status', finding.status || 'active'],
+    ['File', finding.file_ref || 'n/a'],
+    ['Exploit', finding.exploit_status || 'not_started'],
+  ];
+  return rows.map(([label, value]) => `<div class="vsc-kv-row"><strong>${esc(label)}</strong><span>${esc(String(value || ''))}</span></div>`).join('');
+}
+
+async function loadFindingExploitContent(path) {
+  const area = $('finding-exploit-content');
+  if (!area) return;
+  if (!path) { area.value = ''; return; }
+  try {
+    const r = await fetch('/api/oec/' + CID + '/file-content?path=' + encodeURIComponent(path));
+    if (!r.ok) return;
+    const payload = await r.json();
+    area.value = payload.content || '';
+  } catch (_) {}
+}
+
+function renderFindingDetail(data) {
+  const finding = getFindingById(data, currentFindingId);
+  if (!finding && activePane === 'finding-detail') currentFindingId = null;
+  const activeFinding = finding || null;
+  if ($('finding-detail-title')) $('finding-detail-title').textContent = activeFinding ? (activeFinding.title || `Finding #${activeFinding.id}`) : 'Finding Detail';
+  if ($('finding-detail-sub')) $('finding-detail-sub').textContent = activeFinding ? `${activeFinding.category || 'issue'} · ${activeFinding.file_ref || 'no file ref'}` : 'Select a finding';
+  if ($('finding-detail-severity')) $('finding-detail-severity').textContent = activeFinding ? String(activeFinding.severity || 'info').toUpperCase() : '-';
+  if ($('finding-detail-status')) $('finding-detail-status').textContent = activeFinding ? (activeFinding.status || 'active') : '-';
+  if ($('finding-detail-exploit-status')) $('finding-detail-exploit-status').textContent = activeFinding ? (activeFinding.exploit_status || 'not_started') : '-';
+  if ($('finding-detail-meta')) $('finding-detail-meta').innerHTML = renderFindingMetaRows(activeFinding);
+  if ($('finding-form-description')) $('finding-form-description').value = activeFinding ? (activeFinding.description || '') : '';
+  if ($('finding-form-components')) $('finding-form-components').value = activeFinding ? (activeFinding.affected_components || '') : '';
+  if ($('finding-form-poc')) $('finding-form-poc').value = activeFinding ? (activeFinding.poc || '') : '';
+  if ($('finding-form-impact')) $('finding-form-impact').value = activeFinding ? (activeFinding.impact || '') : '';
+  if ($('finding-form-recommendation')) $('finding-form-recommendation').value = activeFinding ? (activeFinding.recommendation || '') : '';
+  if ($('finding-form-writeup')) $('finding-form-writeup').value = activeFinding ? (activeFinding.writeup || '') : '';
+  if ($('finding-exploit-filename')) $('finding-exploit-filename').value = activeFinding ? (((activeFinding.exploit_path || '').split('/').pop()) || 'exploit.py') : 'exploit.py';
+  if ($('finding-exploit-command')) $('finding-exploit-command').value = activeFinding ? (activeFinding.exploit_command || '') : '';
+  if ($('finding-exploit-cwd')) $('finding-exploit-cwd').value = activeFinding ? ((activeFinding.file_ref || '').split('/').slice(0,-1).join('/') || 'repo') : 'repo';
+  if ($('finding-exploit-output')) $('finding-exploit-output').textContent = activeFinding ? (activeFinding.exploit_output || activeFinding.exploit_log || '') : '';
+  if ($('finding-writeup-preview')) $('finding-writeup-preview').innerHTML = activeFinding ? renderChatMarkdown(activeFinding.writeup || '') : `<div class="vsc-empty">No finding selected.</div>`;
+  const preview = $('finding-writeup-preview'); if (preview) enhanceChatMarkdown(preview);
+  const runs = activeFinding && activeFinding.metadata ? (activeFinding.metadata.exploit_runs || []) : [];
+  list('finding-exploit-runs', runs.slice().reverse(), it => `<div class="vsc-list-row"><span class="vsc-sev-dot vsc-sev-dot--${it.ok ? 'low' : 'high'}"></span><div><strong>${esc(it.command || 'command')}</strong><small>rc=${esc(String(it.returncode))} · ${esc(it.cwd || 'repo')}</small>${it.output_path ? `<button class="vsc-link-btn" type="button" onclick="openFileRef('${esc(it.output_path)}')">Open log</button>` : ''}</div></div>`, 'No exploit executions recorded yet.');
+  if (activeFinding) loadFindingExploitContent(activeFinding.exploit_path || '');
+  else if ($('finding-exploit-content')) $('finding-exploit-content').value = '';
+}
+
+function openFindingDetail(findingId) {
+  currentFindingId = Number(findingId || 0) || null;
+  renderFindingDetail(state);
+  openPane('finding-detail');
+}
+
+async function saveFindingDetail() {
+  if (!currentFindingId) return;
+  const payload = {
+    description: $('finding-form-description') ? $('finding-form-description').value : '',
+    affected_components: $('finding-form-components') ? $('finding-form-components').value : '',
+    poc: $('finding-form-poc') ? $('finding-form-poc').value : '',
+    impact: $('finding-form-impact') ? $('finding-form-impact').value : '',
+    recommendation: $('finding-form-recommendation') ? $('finding-form-recommendation').value : '',
+    writeup: $('finding-form-writeup') ? $('finding-form-writeup').value : '',
+    exploit_command: $('finding-exploit-command') ? $('finding-exploit-command').value : '',
+  };
+  try {
+    const r = await fetch('/api/oec/' + CID + '/findings/' + currentFindingId, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if (r.ok) await refresh();
+  } catch (_) {}
+}
+
+async function runFindingExploit() {
+  if (!currentFindingId) return;
+  const payload = {
+    filename: $('finding-exploit-filename') ? $('finding-exploit-filename').value : 'exploit.py',
+    content: $('finding-exploit-content') ? $('finding-exploit-content').value : '',
+    command: $('finding-exploit-command') ? $('finding-exploit-command').value : '',
+    rel_cwd: $('finding-exploit-cwd') ? $('finding-exploit-cwd').value : '',
+    timeout_s: 120,
+  };
+  try {
+    const r = await fetch('/api/oec/' + CID + '/findings/' + currentFindingId + '/exploit', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if (r.ok) await refresh();
+  } catch (_) {}
+}
+
+async function deleteFindingDetail() {
+  if (!currentFindingId) return;
+  if (!confirm('Delete this finding? Use this only for false positives or invalidated findings.')) return;
+  try {
+    const r = await fetch('/api/oec/' + CID + '/findings/' + currentFindingId + '/delete', {method:'POST'});
+    if (r.ok) {
+      currentFindingId = null;
+      await refresh();
+      openPane('findings');
+    }
+  } catch (_) {}
+}
+
+function openFindingExploitFile() {
+  const finding = getFindingById(state, currentFindingId);
+  if (finding && finding.exploit_path) openFileRef(finding.exploit_path);
+}
+
+function openFindingExploitOutput() {
+  const finding = getFindingById(state, currentFindingId);
+  if (finding && finding.exploit_output_path) openFileRef(finding.exploit_output_path);
+}
+
 /* ── Copy logs helper ── */
 function copyLogs() {
   const logs = $('logs-view');
@@ -1010,7 +1204,8 @@ function render(data) {
   list('findings-list',data.findings||[],it=>{
     const sev=(it.severity||'info').toLowerCase();
     const fileRef=it.file_ref?`<button class="vsc-link-btn vsc-link-btn--file" type="button" onclick="openFileRef('${esc(it.file_ref)}')">${esc(it.file_ref)}</button>`:'<span class="vsc-chip vsc-chip--muted">no file ref</span>';
-    return `<div class="vsc-finding-card vsc-finding-card--${sev}"><div class="vsc-finding-card__head"><span class="vsc-sev-badge vsc-sev-badge--${sev}">${esc((it.severity||'info').toUpperCase())}</span><strong>${esc(it.title||'Finding')}</strong></div><div class="vsc-finding-card__meta"><span class="vsc-chip">${esc(it.category||'issue')}</span>${fileRef}</div><p class="vsc-finding-card__desc">${esc(it.description||'')}</p>${it.evidence?`<pre class="vsc-evidence">${esc(it.evidence)}</pre>`:''}</div>`;
+    const exploitChip=`<span class="vsc-chip">${esc(it.exploit_status||'not_started')}</span>`;
+    return `<div class="vsc-finding-card vsc-finding-card--${sev}"><div class="vsc-finding-card__head"><span class="vsc-sev-badge vsc-sev-badge--${sev}">${esc((it.severity||'info').toUpperCase())}</span><strong>${esc(it.title||'Finding')}</strong></div><div class="vsc-finding-card__meta"><span class="vsc-chip">${esc(it.category||'issue')}</span>${exploitChip}${fileRef}</div><p class="vsc-finding-card__desc">${esc(it.description||'')}</p>${it.evidence?`<pre class="vsc-evidence">${esc(it.evidence)}</pre>`:''}<div class="vsc-inline-actions"><button class="vsc-link-btn" type="button" onclick="openFindingDetail(${Number(it.id||0)})">View details</button>${it.exploit_output_path?`<button class="vsc-link-btn" type="button" onclick="openFileRef('${esc(it.exploit_output_path)}')">Last exploit log</button>`:''}</div></div>`;
   },'No findings have been consolidated yet.');
   const allFindings = data.findings || [];
   const severityCounts = {high:0,medium:0,info:0};
@@ -1053,6 +1248,7 @@ function render(data) {
     const loopRef=it.metadata&&it.metadata.loop_index?`Loop ${it.metadata.loop_index}`:'Planner';
     return `<article class="vsc-todo-card vsc-todo-card--${esc(status)}"><div class="vsc-todo-card__head"><span class="vsc-status-chip vsc-status-chip--${esc(status)}">${esc(status.replace('_',' '))}</span><strong>${esc(it.title||it.id||'Todo')}</strong><span class="vsc-todo-card__meta">${esc(loopRef)} · P${esc(it.priority||50)}</span></div><p class="vsc-todo-card__body">${esc(it.details||'No details recorded.')}</p><div class="vsc-todo-card__foot"><span>${esc(it.owner||'planner')}</span><span>${esc(it.task_type||'todo')}</span></div></article>`;
   },'No planner todos generated yet.');
+  renderFindingDetail(data);
   renderAgents(data.allowed_agent_ids||[]);
   renderPhases('sb-phases',data);
   renderPhases('ov-phases',data);
@@ -1520,6 +1716,14 @@ window.addEventListener('orientationchange',()=>{setTimeout(setVH,200);});
 .finding-card pre { margin:0;padding:.5rem .65rem;border-radius:5px;background:rgba(0,0,0,.3);color:#8fd5ff;font:.68rem/1.6 var(--font-mono);white-space:pre-wrap;word-break:break-word;overflow-x:auto;max-height:180px;overflow-y:auto;max-width:100%;-webkit-overflow-scrolling:touch; }
 .finding-card strong { font:700 .86rem var(--font-ui);color:var(--text-primary);word-break:break-word; }
 .finding-card div,.finding-card span,.finding-card p { color:var(--text-secondary);overflow-wrap:anywhere; }
+.vsc-finding-detail-meta { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;padding:.85rem 1rem; }
+.vsc-kv-row { display:flex;flex-direction:column;gap:.18rem;padding:.6rem .7rem;border:1px solid var(--border-color);border-radius:8px;background:rgba(255,255,255,.02);min-width:0; }
+.vsc-kv-row strong { font:700 .58rem var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary); }
+.vsc-kv-row span { font:.8rem var(--font-ui);color:var(--text-primary);overflow-wrap:anywhere; }
+.vsc-inline-actions { display:flex;flex-wrap:wrap;gap:.5rem; }
+.vsc-finding-preview { padding:.95rem 1rem;min-height:240px; }
+.vsc-finding-output-wrap { padding:.8rem 1rem 1rem; }
+.vsc-evidence--tall { min-height:240px;max-height:520px; }
 
 /* Todos */
 .vsc-todo-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:.75rem;padding:.85rem 1rem; }
@@ -1878,6 +2082,7 @@ body.vsc-mob-open { overflow:hidden; }
   /* Findings */
   .vsc-findings-grid { grid-template-columns:1fr; padding:.65rem .75rem; gap:.6rem; }
   .vsc-finding-card { padding:.75rem .8rem; }
+  .vsc-finding-detail-meta { grid-template-columns:1fr; }
 
   /* Todos */
   .vsc-todo-grid { grid-template-columns:1fr; padding:.65rem .75rem; gap:.6rem; }
@@ -1908,6 +2113,7 @@ body.vsc-mob-open { overflow:hidden; }
   .vsc-settings-savebar .vsc-btn { text-align:center;justify-content:center; }
   .vsc-agent-grid { grid-template-columns:1fr; gap:.45rem; }
   .vsc-agent-card { padding:.65rem .7rem; }
+  .vsc-inline-actions { flex-direction:column; }
 
   /* Workflow steps */
   .vsc-wf-steps { padding:.6rem; gap:.45rem; }

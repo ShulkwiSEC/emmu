@@ -139,6 +139,54 @@ class TestAnalysisCampaigns(unittest.TestCase):
         searched = self.manager.search_memory(campaign["id"], "token")
         self.assertTrue(searched)
 
+    def test_secret_triage_filters_ci_placeholders_and_test_fixtures(self):
+        real_secret = self.pipeline._extract_secrets(
+            "repo/app/.env",
+            "API_KEY = 'supersecret12345'\n",
+        )
+        workflow_secret = self.pipeline._extract_secrets(
+            "repo/app/.github/workflows/check.yml",
+            "repo-token: '${{ secrets.GITHUB_TOKEN }}'\n",
+        )
+        test_secret = self.pipeline._extract_secrets(
+            "repo/app/tests/ftpserver.pl",
+            'my $TEXT_PASSWORD = "secret";\n',
+        )
+        pwd_noise = self.pipeline._extract_secrets(
+            "repo/app/tests/servers.pm",
+            "my $posix_pwd = build_sys_abs_path($pwd);\n",
+        )
+
+        self.assertGreaterEqual(len(real_secret), 1)
+        self.assertEqual(workflow_secret, [])
+        self.assertEqual(test_secret, [])
+        self.assertEqual(pwd_noise, [])
+
+    def test_loop_stops_early_after_repeated_no_issue_passes(self):
+        campaign = self.manager.create_campaign(
+            "Stagnation Review",
+            allowed_agent_ids=["reviewer"],
+            config={"authorization_confirmed": True, "workflow_loop_max": 10},
+        )
+
+        async def _fake_generate_todos(*args, **kwargs):
+            return [{"status": "in_progress", "priority": 10, "title": "Review", "details": "No-op"}]
+
+        async def _fake_specialist_review(*args, **kwargs):
+            return True, "No substantiated security issues are directly supported by the supplied context.", [], ""
+
+        self.pipeline._generate_todos = _fake_generate_todos
+        self.pipeline._run_specialist_review = _fake_specialist_review
+
+        summary = asyncio.run(self.pipeline._run_investigation_loops(campaign["id"], campaign, {}, []))
+        self.manager_mod.ANALYSIS_MANAGER.flush_logs()
+        refreshed = self.manager_mod.ANALYSIS_MANAGER.get_campaign(campaign["id"])
+        loop_tasks = [task for task in refreshed["agent_tasks"] if task["task_type"] == "loop"]
+
+        self.assertIn("No substantiated security issues", summary)
+        self.assertLessEqual(len(loop_tasks), 2)
+        self.assertIn("early stop after 2 consecutive no-issue review passes", refreshed["logs"])
+
     def test_binary_artifact_records_runtime_skip(self):
         campaign = self.manager.create_campaign(
             "Binary Review",

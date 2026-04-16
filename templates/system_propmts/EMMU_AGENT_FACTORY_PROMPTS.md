@@ -55,4 +55,11 @@ These tools are now part of the in-process agent tool list and are also reflecte
 - `get_emmuoec_campaign_logs`
 - `get_emmuoec_workspace_context`
 - `get_emmuoec_campaign_tasks`
+- `get_emmuoec_finding_details`
+- `update_emmuoec_finding`
+- `delete_emmuoec_finding`
+- `list_emmuoec_workspace_files`
+- `read_emmuoec_workspace_file`
+- `save_emmuoec_finding_exploit`
+- `run_emmuoec_finding_exploit`
 - `append_emmuoec_campaign_note`

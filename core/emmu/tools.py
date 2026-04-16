@@ -948,6 +948,167 @@ def get_emmuoec_campaign_tasks(campaign_id: str, include_todos_only: bool = Fals
 
 
 @function_tool
+def get_emmuoec_finding_details(campaign_id: str, finding_id: int) -> str:
+    """
+    Retrieve the full structured details for a single emmuOEC finding, including writeup and exploit state.
+    """
+    finding = _get_analysis_manager().get_finding(campaign_id, int(finding_id))
+    if not finding:
+        return f"Error: emmuOEC finding {finding_id} not found in campaign {campaign_id}."
+    return json.dumps(finding, indent=2, default=str)
+
+
+@function_tool
+def update_emmuoec_finding(
+    campaign_id: str,
+    finding_id: int,
+    title: str = "",
+    severity: str = "",
+    category: str = "",
+    description: str = "",
+    evidence: str = "",
+    file_ref: str = "",
+    writeup: str = "",
+    affected_components: str = "",
+    poc: str = "",
+    impact: str = "",
+    recommendation: str = "",
+    status: str = "",
+) -> str:
+    """
+    Update a persisted emmuOEC finding with richer writeup sections or corrected fields.
+    """
+    patch: Dict[str, Any] = {}
+    for key, value in {
+        "title": title,
+        "severity": severity,
+        "category": category,
+        "description": description,
+        "evidence": evidence,
+        "file_ref": file_ref,
+        "writeup": writeup,
+        "affected_components": affected_components,
+        "poc": poc,
+        "impact": impact,
+        "recommendation": recommendation,
+        "status": status,
+    }.items():
+        if str(value or "").strip():
+            patch[key] = str(value)
+    if not patch:
+        return "Error: No finding fields provided for update."
+    finding = _get_analysis_manager().update_finding(campaign_id, int(finding_id), **patch)
+    if not finding:
+        return f"Error: emmuOEC finding {finding_id} not found in campaign {campaign_id}."
+    return f"Updated emmuOEC finding {finding_id} in campaign {campaign_id}."
+
+
+@function_tool
+def delete_emmuoec_finding(campaign_id: str, finding_id: int, confirm: bool = False) -> str:
+    """
+    Delete an emmuOEC finding. Use this to remove false positives discovered in later review rounds.
+    """
+    if not confirm:
+        return "Error: Set confirm=true to delete an emmuOEC finding."
+    ok = _get_analysis_manager().delete_finding(campaign_id, int(finding_id))
+    if not ok:
+        return f"Error: emmuOEC finding {finding_id} not found in campaign {campaign_id}."
+    return f"Deleted emmuOEC finding {finding_id} from campaign {campaign_id}."
+
+
+@function_tool
+def list_emmuoec_workspace_files(campaign_id: str, path: str = "") -> str:
+    """
+    List files and directories inside an emmuOEC campaign workspace.
+    """
+    try:
+        items = _get_analysis_manager().list_workspace_entries(campaign_id, path)
+    except ValueError:
+        return "Error: Invalid workspace path."
+    return json.dumps(items, indent=2, default=str)
+
+
+@function_tool
+def read_emmuoec_workspace_file(campaign_id: str, path: str) -> str:
+    """
+    Read a text file from an emmuOEC campaign workspace.
+    """
+    if not str(path or "").strip():
+        return "Error: Workspace file path is required."
+    try:
+        payload = _get_analysis_manager().get_workspace_file_content(campaign_id, path)
+    except ValueError:
+        return "Error: Invalid workspace path."
+    except FileNotFoundError:
+        return f"Error: Workspace file not found: {path}"
+    return json.dumps(payload, indent=2, default=str)
+
+
+@function_tool
+def save_emmuoec_finding_exploit(
+    campaign_id: str,
+    finding_id: int,
+    filename: str,
+    content: str,
+    command: str = "",
+) -> str:
+    """
+    Save or replace the exploit script associated with an emmuOEC finding.
+    """
+    finding = _get_analysis_manager().save_finding_exploit(
+        campaign_id,
+        int(finding_id),
+        filename=filename,
+        content=content,
+        command=command,
+    )
+    if not finding:
+        return f"Error: emmuOEC finding {finding_id} not found in campaign {campaign_id}."
+    return (
+        f"Saved exploit for emmuOEC finding {finding_id}. "
+        f"path={finding.get('exploit_path') or 'n/a'} command={finding.get('exploit_command') or 'n/a'}"
+    )
+
+
+@function_tool
+def run_emmuoec_finding_exploit(
+    campaign_id: str,
+    finding_id: int,
+    command: str = "",
+    rel_cwd: str = "",
+    timeout_s: int = 120,
+) -> str:
+    """
+    Execute the exploit associated with an emmuOEC finding and persist the latest output for review/debugging.
+    """
+    finding = _get_analysis_manager().execute_finding_exploit(
+        campaign_id,
+        int(finding_id),
+        command=command,
+        rel_cwd=rel_cwd,
+        timeout_s=timeout_s,
+    )
+    if not finding:
+        return (
+            f"Error: emmuOEC finding {finding_id} not found or no exploit command/path is configured "
+            f"for campaign {campaign_id}."
+        )
+    return json.dumps(
+        {
+            "finding_id": finding.get("id"),
+            "exploit_status": finding.get("exploit_status"),
+            "exploit_command": finding.get("exploit_command"),
+            "exploit_path": finding.get("exploit_path"),
+            "exploit_output_path": finding.get("exploit_output_path"),
+            "exploit_output": finding.get("exploit_output"),
+            "metadata": finding.get("metadata") or {},
+        },
+        indent=2,
+        default=str,
+    )
+
+
+@function_tool
 def append_emmuoec_campaign_note(campaign_id: str, text: str, role: str = "user") -> str:
     """
     Add an operator-style note/message to an emmuOEC campaign chat trail and append a matching log line.

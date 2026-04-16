@@ -168,6 +168,13 @@ class AgentFactory:
             get_emmuoec_campaign_logs,
             get_emmuoec_workspace_context,
             get_emmuoec_campaign_tasks,
+            get_emmuoec_finding_details,
+            update_emmuoec_finding,
+            delete_emmuoec_finding,
+            list_emmuoec_workspace_files,
+            read_emmuoec_workspace_file,
+            save_emmuoec_finding_exploit,
+            run_emmuoec_finding_exploit,
             append_emmuoec_campaign_note,
         )
 
@@ -189,6 +196,12 @@ class AgentFactory:
             "When solving CTF challenges: first consult `get_ctf_challenge_logs` and `get_ctf_event_details` for context, "
             "when you write or patch exploit.py / solve.py, use `run_ctf_solver_command(challenge_id, command)` to run it and inspect the real output, "
             "then use `verify_flag(challenge_id, flag)` to check flag correctness. "
+            "When working on emmuOEC findings: use `get_emmuoec_finding_details(...)` to inspect the finding, "
+            "`read_emmuoec_workspace_file(...)` or `list_emmuoec_workspace_files(...)` to inspect campaign files, "
+            "`save_emmuoec_finding_exploit(...)` to write the current exploit, "
+            "`run_emmuoec_finding_exploit(...)` to execute and debug it until the proof is real, "
+            "`update_emmuoec_finding(...)` to store the final deep writeup, and "
+            "`delete_emmuoec_finding(..., confirm=True)` if later evidence shows the finding is a false positive. "
             "If a flag is correct, use `broadcast_finding(task_id, agent_id, finding)` or `notify_user` to notify operators. "
             "Prefer calling tools rather than asserting actions in plain text."
         )
@@ -255,6 +268,13 @@ class AgentFactory:
                 get_emmuoec_campaign_logs,
                 get_emmuoec_workspace_context,
                 get_emmuoec_campaign_tasks,
+                get_emmuoec_finding_details,
+                update_emmuoec_finding,
+                delete_emmuoec_finding,
+                list_emmuoec_workspace_files,
+                read_emmuoec_workspace_file,
+                save_emmuoec_finding_exploit,
+                run_emmuoec_finding_exploit,
                 append_emmuoec_campaign_note,
             ],
             mcp_servers=mcp_servers or [],
