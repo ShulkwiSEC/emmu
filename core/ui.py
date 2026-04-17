@@ -995,6 +995,22 @@ def api_analysis_file_content(campaign_id):
         return jsonify({"error": "File not found"}), 404
     return jsonify(payload)
 
+@app.route("/api/oec/<campaign_id>/save-file", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/save-file", methods=["POST"])
+def api_analysis_save_file(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json
+    rel_path = data.get("path")
+    content = data.get("content")
+    if not rel_path or content is None:
+        return jsonify({"error": "Path and content required"}), 400
+    try:
+        ANALYSIS_MANAGER.write_workspace_file(campaign_id, rel_path, content)
+        return jsonify({"ok": True})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
 @app.route("/targets/add", methods=["POST"])
 def target_add():
     if not session.get("authed"):

@@ -95,3 +95,9 @@ def search_memory(campaign_id: str, query: str, limit: int = 12) -> List[Dict[st
 
 def get_memory_context(campaign_id: str, phase: str = "", limit: int = 16) -> str:
     return ANALYSIS_MANAGER.get_memory_context(campaign_id, phase=phase, limit=limit)
+
+
+async def deep_analyze_finding(campaign_id: str, campaign: Dict[str, Any], finding: Dict[str, Any]) -> None:
+    """Wrapper to trigger the multi-agent swarm for a specific finding."""
+    from core.emmuOEC.pipeline import ANALYSIS_PIPELINE
+    await ANALYSIS_PIPELINE._deep_analyze_finding(campaign_id, campaign, finding)

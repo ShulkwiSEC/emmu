@@ -4,7 +4,17 @@ import logging
 import os
 from typing import List
 
-from cai.sdk.agents.mcp import MCPServerSse, MCPServerStdio
+try:
+    from cai.sdk.agents.mcp import MCPServerSse, MCPServerStdio
+except Exception:
+    # Fallback stubs when optional cai SDK or its dependencies are missing
+    class MCPServerSse:
+        def __init__(self, *args, **kwargs):
+            self.name = kwargs.get('name') if isinstance(kwargs.get('name'), str) else None
+
+    class MCPServerStdio:
+        def __init__(self, *args, **kwargs):
+            self.name = kwargs.get('name') if isinstance(kwargs.get('name'), str) else None
 
 from core.core.config import Config
 from core.emmu.agents.factory import AgentFactory

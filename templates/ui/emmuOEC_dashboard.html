@@ -419,7 +419,27 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
           </div>
         </div>
         <div class="vsc-card">
-          <div class="vsc-card__head">Finding Inventory</div>
+          <div class="vsc-card__head">
+            <div style="display:flex;align-items:center;gap:1rem;width:100%">
+              <span>Finding Inventory</span>
+              <div style="margin-left:auto;display:flex;align-items:center;gap:.5rem">
+                <input type="text" id="finding-search" class="vsc-input" style="padding:.3rem .6rem;font-size:.75rem;width:180px" placeholder="Search title/file..." oninput="renderFindingsList()">
+                <select id="finding-filter-sev" class="vsc-input vsc-input--select" style="padding:.3rem 1.5rem .3rem .6rem;font-size:.75rem;width:100px" onchange="renderFindingsList()">
+                  <option value="all">All Sevs</option>
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                  <option value="info">Info</option>
+                </select>
+                <select id="finding-sort" class="vsc-input vsc-input--select" style="padding:.3rem 1.5rem .3rem .6rem;font-size:.75rem;width:100px" onchange="renderFindingsList()">
+                  <option value="id_desc">Newest</option>
+                  <option value="sev_desc">Highest Sev</option>
+                  <option value="title_asc">Title A-Z</option>
+                </select>
+              </div>
+            </div>
+          </div>
           <div id="findings-list" class="vsc-findings-grid"></div>
         </div>
       </section>
@@ -461,6 +481,9 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
                 <label class="vsc-field"><span>Full Writeup (Markdown)</span><textarea class="vsc-input vsc-input--code" id="finding-form-writeup"></textarea></label>
                 <div class="vsc-inline-actions">
                   <button class="vsc-btn vsc-btn--primary" type="button" onclick="saveFindingDetail()">Save Detail</button>
+                  <button class="vsc-btn vsc-btn--ghost" type="button" onclick="copyReport()">📋 Copy Report</button>
+                  <button class="vsc-btn vsc-btn--ghost" id="finding-btn-confirm" type="button" onclick="updateFindingStatus('confirmed')">✅ Confirm</button>
+                  <button class="vsc-btn vsc-btn--ghost" id="finding-btn-deny" type="button" onclick="updateFindingStatus('denied')">❌ Deny</button>
                   <button class="vsc-btn vsc-btn--ghost" type="button" onclick="deleteFindingDetail()">Delete Finding</button>
                 </div>
               </div>
@@ -533,7 +556,10 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
               <div class="vsc-ide__editor-tab">
                 <svg viewBox="0 0 16 16" width="12" height="12" style="flex-shrink:0;opacity:.5;fill:currentColor"><path d="M1 1h10l4 4v10H1V1z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
                 <span id="editor-path">No file selected</span>
-                <span class="vsc-ide__tab-ro">READ ONLY</span>
+              </div>
+              <div class="vsc-ide__editor-actions">
+                <button class="vsc-ctrl-btn" onclick="saveWorkspaceFile()" title="Save (Ctrl+S)">💾 Save</button>
+                <button class="vsc-ctrl-btn" onclick="runWorkspaceFile()" title="Run file">▶ Run</button>
               </div>
             </div>
             <div class="vsc-ide__monaco-wrap">
@@ -1130,6 +1156,28 @@ async function deleteFindingDetail() {
   } catch (_) {}
 }
 
+async function updateFindingStatus(status) {
+  if (!currentFindingId) return;
+  try {
+    const r = await fetch('/api/oec/' + CID + '/findings/' + currentFindingId, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ status: status })
+    });
+    if (r.ok) await refresh();
+  } catch (_) {}
+}
+
+function copyReport() {
+  const content = $('finding-form-writeup') ? $('finding-form-writeup').value : '';
+  if (!content) { alert('No report content to copy.'); return; }
+  navigator.clipboard.writeText(content).then(() => {
+    alert('Report markdown copied to clipboard!');
+  }).catch(err => {
+    console.error('Failed to copy: ', err);
+  });
+}
+
 function openFindingExploitFile() {
   const finding = getFindingById(state, currentFindingId);
   if (finding && finding.exploit_path) openFileRef(finding.exploit_path);
@@ -1257,6 +1305,91 @@ function render(data) {
   renderPlugins(data);
 }
 
+const _severity_rank = s => {
+  const v = String(s || '').toLowerCase();
+  if (v === 'critical') return 100;
+  if (v === 'high') return 80;
+  if (v === 'medium') return 50;
+  if (v === 'low') return 20;
+  return 0; // info/none
+};
+
+function renderFindingsList() {
+  const query = ($('finding-search') ? $('finding-search').value : '').toLowerCase();
+  const filterSev = $('finding-filter-sev') ? $('finding-filter-sev').value : 'all';
+  const sortBy = $('finding-sort') ? $('finding-sort').value : 'id_desc';
+
+  let items = (state.findings || []).slice();
+
+  // Filter
+  items = items.filter(it => {
+    const matchSearch = !query || (it.title||'').toLowerCase().includes(query) || (it.file_ref||'').toLowerCase().includes(query);
+    const matchSev = filterSev === 'all' || String(it.severity||'').toLowerCase() === filterSev;
+    return matchSearch && matchSev;
+  });
+
+  // Sort
+  items.sort((a, b) => {
+    if (sortBy === 'sev_desc') return _severity_rank(b.severity) - _severity_rank(a.severity);
+    if (sortBy === 'title_asc') return (a.title||'').localeCompare(b.title||'');
+    return Number(b.id || 0) - Number(a.id || 0); // Default id_desc
+  });
+
+  list('findings-list', items, it => {
+    const sev = (it.severity || 'info').toLowerCase();
+    const fileRef = it.file_ref ? `<button class="vsc-link-btn vsc-link-btn--file" type="button" onclick="openFileRef('${esc(it.file_ref)}')">${esc(it.file_ref)}</button>` : '<span class="vsc-chip vsc-chip--muted">no file ref</span>';
+    const exploitChip = `<span class="vsc-chip">${esc(it.exploit_status || 'not_started')}</span>`;
+    return `<div class="vsc-finding-card vsc-finding-card--${sev}"><div class="vsc-finding-card__head"><span class="vsc-sev-badge vsc-sev-badge--${sev}">${esc((it.severity || 'info').toUpperCase())}</span><strong>${esc(it.title || 'Finding')}</strong></div><div class="vsc-finding-card__meta"><span class="vsc-chip">${esc(it.category || 'issue')}</span>${exploitChip}${fileRef}</div><p class="vsc-finding-card__desc">${esc(it.description || '')}</p>${it.evidence ? `<pre class="vsc-evidence">${esc(it.evidence)}</pre>` : ''}<div class="vsc-inline-actions"><button class="vsc-link-btn" type="button" onclick="openFindingDetail(${Number(it.id || 0)})">View details</button>${it.exploit_output_path ? `<button class="vsc-link-btn" type="button" onclick="openFileRef('${esc(it.exploit_output_path)}')">Last exploit log</button>` : ''}</div></div>`;
+  }, 'No findings match the current filter.');
+}
+
+async function saveWorkspaceFile() {
+  if (!currentFile || !editor) return;
+  const content = editor.getValue();
+  try {
+    const r = await fetch('/api/oec/' + CID + '/save-file', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ path: currentFile, content: content })
+    });
+    if (r.ok) {
+      // Optional: Visual feedback
+      const btn = qs('.vsc-ide__editor-actions .vsc-ctrl-btn');
+      if (btn) {
+        const old = btn.textContent; btn.textContent = '✅ Saved';
+        setTimeout(() => btn.textContent = old, 1500);
+      }
+    } else {
+      alert('Failed to save file.');
+    }
+  } catch (e) {
+    alert('Error saving: ' + e.message);
+  }
+}
+
+async function runWorkspaceFile() {
+  if (!currentFile) return;
+  // If it's a finding exploit, we prefer the finding detail run
+  // But for generic run, we can prompt for command
+  const ext = currentFile.split('.').pop().toLowerCase();
+  let defaultCmd = '';
+  if (ext === 'py') defaultCmd = `python3 "/oec/asset/${currentFile}"`;
+  else if (ext === 'sh') defaultCmd = `bash "/oec/asset/${currentFile}"`;
+  
+  const cmd = prompt('Run command (container-relative):', defaultCmd);
+  if (!cmd) return;
+  
+  try {
+    openPane('logs');
+    const r = await fetch('/api/oec/' + CID + '/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text: `/run ${cmd}` })
+    });
+    if (r.ok) await refresh();
+  } catch (_) {}
+}
+
 /* ── Monaco ── */
 function guessLang(path) {
   const ext=(path||'').split('.').pop().toLowerCase();
@@ -1272,7 +1405,7 @@ function initMonaco() {
       colors:{'editor.background':'#0d1117','editor.foreground':'#c9d1d9','editor.lineHighlightBackground':'#161b22','editorLineNumber.foreground':'#30363d','editorLineNumber.activeForeground':'#6e7681','editor.selectionBackground':'#1f3a5c','editorCursor.foreground':'#58a6ff','scrollbarSlider.background':'#21262d80','scrollbarSlider.hoverBackground':'#30363d','editorGutter.background':'#0d1117','editorIndentGuide.background':'#21262d','editorBracketMatch.background':'#1f3a5c','editorBracketMatch.border':'#3b82f6'}
     });
     editor=monaco.editor.create($('oec-monaco'),{
-      value:'',language:'plaintext',theme:'oec',readOnly:true,automaticLayout:true,
+      value:'',language:'plaintext',theme:'oec',readOnly:false,automaticLayout:true,
       minimap:{enabled:window.innerWidth>1200,scale:1},
       fontSize:isMobile()?12:13,fontFamily:"'JetBrains Mono','Fira Code','Cascadia Code',monospace",
       lineHeight:isMobile()?18:21,letterSpacing:0.3,scrollBeyondLastLine:false,
@@ -1282,6 +1415,12 @@ function initMonaco() {
       scrollbar:{verticalScrollbarSize:isMobile()?4:6,horizontalScrollbarSize:isMobile()?4:6},
       wordWrap: isMobile() ? 'on' : 'off',
     });
+    
+    // Ctrl+S listener
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, function() {
+      saveWorkspaceFile();
+    });
+
     const welcome=$('vsc-welcome');if(welcome)welcome.style.display='none';
     if(currentFile)loadWorkspaceFile(currentFile);
   });
