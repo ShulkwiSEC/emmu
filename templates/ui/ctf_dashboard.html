@@ -3,33 +3,38 @@
 
 {% block content %}
 <div class="cm-root">
-  <div class="cm-grid-bg" aria-hidden="true"></div>
+  <div class="cm-noise" aria-hidden="true"></div>
+  <div class="cm-scanline" aria-hidden="true"></div>
 
   <!-- ══ HEADER ══════════════════════════════════════ -->
   <header class="cm-header">
-    <div class="cm-header__left">
-      <div class="cm-header__badge">
-        <span class="cm-pulse-dot"></span>
-        Autonomous mode active
-      </div>
-      <h1 class="cm-title">CTF <span class="cm-title__accent">Manager</span></h1>
-      <p class="cm-subtitle">Orchestrate specialist AI nodes to automate competition mangment, challenge soultions, and writeups generation.</p>
+    <div class="cm-header__eyebrow">
+      <span class="cm-status-orb"></span>
+      <span class="cm-status-text">Autonomous mode active</span>
+      <span class="cm-header__sep">·</span>
+      <span class="cm-status-clock" id="live-clock">--:--:--</span>
     </div>
-    <div class="cm-header__actions">
-      <a href="{{ url_for('ctf_templates') }}" class="cm-btn cm-btn--ghost">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><rect x="1.5" y="1.5" width="10" height="10" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 5h5M4 7.5h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-        Prompt Templates
-      </a>
-      <button class="cm-btn cm-btn--primary" onclick="openModal('addEventModal')">
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        Add Competition
-      </button>
+    <div class="cm-header__row">
+      <div class="cm-header__left">
+        <h1 class="cm-title">CTF<span class="cm-title__slash">/</span><span class="cm-title__accent">MGR</span></h1>
+        <p class="cm-subtitle">Orchestrate specialist AI nodes · automate challenge solutions · generate writeups.</p>
+      </div>
+      <div class="cm-header__actions">
+        <a href="{{ url_for('ctf_templates') }}" class="cm-btn cm-btn--ghost">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="1.5" y="1.5" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M4 5h6M4 7.5h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+          Templates
+        </a>
+        <button class="cm-btn cm-btn--primary" onclick="openModal('addEventModal')">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v10M1 6h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          New Competition
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- ══ STATS ════════════════════════════════════════ -->
+  <!-- ══ STATS STRIP ══════════════════════════════════════ -->
   <div class="cm-stats">
-    <div class="cm-stat cm-stat--wide">
+    <div class="cm-stat cm-stat--hero">
       <div class="cm-stat__icon">🚩</div>
       <div class="cm-stat__body">
         <span class="cm-stat__label">Total Score</span>
@@ -38,32 +43,41 @@
           <span class="cm-stat__denom">/ {{ stats.total_points }}</span>
         </div>
         {% set total_p = stats.total_points if stats.total_points > 0 else 1 %}
-        <div class="cm-prog-track">
-          <div class="cm-prog-fill" style="width: {{ (stats.earned_points / total_p * 100)|round }}%"></div>
+        <div class="cm-prog-wrap">
+          <div class="cm-prog-track">
+            <div class="cm-prog-fill" style="width: {{ (stats.earned_points / total_p * 100)|round }}%"></div>
+          </div>
+          <span class="cm-prog-pct">{{ (stats.earned_points / total_p * 100)|round }}%</span>
         </div>
       </div>
     </div>
     <div class="cm-stat">
-      <div class="cm-stat__icon cm-stat__icon--green">✓</div>
+      <div class="cm-stat__icon cm-stat__icon--green">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 9l4.5 4.5 7.5-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
       <div class="cm-stat__body">
-        <span class="cm-stat__label">Challenges Solved</span>
+        <span class="cm-stat__label">Solved</span>
         <div class="cm-stat__val-row">
-          <span class="cm-stat__val cm-stat__val--green">{{ stats.solved_challenges }}</span>
+          <span class="cm-stat__val cm-green">{{ stats.solved_challenges }}</span>
           <span class="cm-stat__denom">/ {{ stats.total_challenges }}</span>
         </div>
       </div>
     </div>
     <div class="cm-stat">
-      <div class="cm-stat__icon cm-stat__icon--blue">◈</div>
+      <div class="cm-stat__icon cm-stat__icon--blue">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M9 5v4l2.5 2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
       <div class="cm-stat__body">
         <span class="cm-stat__label">Active Solvers</span>
         <div class="cm-stat__val-row">
-          <span class="cm-stat__val cm-stat__val--blue">{{ stats.active_solvers }}</span>
+          <span class="cm-stat__val cm-blue">{{ stats.active_solvers }}</span>
         </div>
       </div>
     </div>
     <div class="cm-stat">
-      <div class="cm-stat__icon cm-stat__icon--amber">⚔</div>
+      <div class="cm-stat__icon cm-stat__icon--amber">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2l1.8 3.8 4.2.6-3 3 .7 4.2L9 11.6l-3.7 2 .7-4.2-3-3 4.2-.6z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      </div>
       <div class="cm-stat__body">
         <span class="cm-stat__label">Competitions</span>
         <div class="cm-stat__val-row">
@@ -80,7 +94,7 @@
     <main class="cm-events">
       <div class="cm-events__head">
         <h2 class="cm-events__title">Active Competitions</h2>
-        <span class="cm-events__count">{{ events|length }} Active</span>
+        <span class="cm-badge cm-badge--count">{{ events|length }} Active</span>
       </div>
 
       {% if not events %}
@@ -94,265 +108,312 @@
       <div class="cm-event-list">
         {% for event in events %}
         {% set percent = (event.solved_count / event.challenge_count * 100) if event.challenge_count > 0 else 0 %}
-        <div class="cm-event-row" id="event-card-{{ event.id }}" style="animation-delay: {{ loop.index0 * 60 }}ms">
+        <div class="cm-card" id="event-card-{{ event.id }}" style="animation-delay: {{ loop.index0 * 80 }}ms">
 
-          <!-- Platform icon — live favicon from the competition server -->
-          <div class="cm-event-row__plat cm-plat--{{ event.platform }}" title="{{ event.name }}">
-            <img
-              class="cm-plat__favicon"
-              src="https://www.google.com/s2/favicons?domain={{ event.domain }}&sz=64"
-              alt="{{ event.platform }}"
-              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
-            >
-            <!-- SVG fallback shown if favicon fails -->
-            <span class="cm-plat__fallback" style="display:none">
-              {% if event.platform == 'ctfd' %}
-                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M20 7C13 7 7 13 7 20c0 7 6 13 13 13s13-6 13-13c0-7-6-13-13-13zm0 4a9 9 0 1 1 0 18A9 9 0 0 1 20 11zm0 2.5A6.5 6.5 0 1 0 26.5 20 6.5 6.5 0 0 0 20 13.5zm0 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" fill="currentColor"/></svg>
-              {% elif event.platform == 'rctf' %}
-                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M12 26l5-10h6l-5 10H12zm7-10l5-10h6l-5 10H19z" fill="currentColor"/></svg>
-              {% else %}
-                <svg viewBox="0 0 40 40" fill="none" width="24" height="24"><path d="M13 14h14v2H13zm0 5h14v2H13zm0 5h9v2h-9z" fill="currentColor"/><rect x="27" y="23" width="5" height="5" rx="1" fill="currentColor"/></svg>
-              {% endif %}
-            </span>
-          </div>
-
-          <!-- Name + meta -->
-          <div class="cm-event-row__info">
-            <h3 class="cm-event-row__name">{{ event.name }}</h3>
-            <div class="cm-event-row__meta">
-              <span class="cm-event-row__platform">{{ event.platform }}</span>
-              {% if event.team_name %}
-              <span class="cm-campaign-pill">team: {{ event.team_name }}</span>
-              {% endif %}
-              {% if event.status == 'Scheduled' %}
-              <span class="cm-event-row__status cm-event-row__status--sched">
-                <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.5" stroke="currentColor" stroke-width="1.1"/><path d="M4.5 2.5v2.1l1.3 1.3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
-                {{ event.scheduled_at | format_datetime }}
-              </span>
-              {% else %}
-              <span class="cm-event-row__status cm-event-row__status--live">
-                <span class="cm-live-dot"></span>Live
-              </span>
-              {% endif %}
-              <span class="cm-campaign-pill {% if event.stats.autosolve.running %}cm-campaign-pill--running{% elif event.stats.autosolve.enabled %}cm-campaign-pill--armed{% endif %}" id="autosolve-pill-{{ event.id }}">
-                {% if event.stats.autosolve.running %}autosolve: live{% elif event.stats.autosolve.enabled %}autosolve: armed{% else %}autosolve: idle{% endif %}
+          <!-- TOP ROW -->
+          <div class="cm-card__top">
+            <!-- Platform favicon -->
+            <div class="cm-plat cm-plat--{{ event.platform }}" title="{{ event.platform }}">
+              <img
+                class="cm-plat__img"
+                src="https://www.google.com/s2/favicons?domain={{ event.domain }}&sz=64"
+                alt="{{ event.platform }}"
+                onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+              >
+              <span class="cm-plat__fallback" style="display:none">
+                {% if event.platform == 'ctfd' %}
+                  <svg viewBox="0 0 40 40" fill="none" width="22" height="22"><path d="M20 7C13 7 7 13 7 20c0 7 6 13 13 13s13-6 13-13c0-7-6-13-13-13zm0 4a9 9 0 1 1 0 18A9 9 0 0 1 20 11zm0 2.5A6.5 6.5 0 1 0 26.5 20 6.5 6.5 0 0 0 20 13.5zm0 3a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" fill="currentColor"/></svg>
+                {% else %}
+                  <svg viewBox="0 0 40 40" fill="none" width="22" height="22"><path d="M13 14h14v2H13zm0 5h14v2H13zm0 5h9v2h-9z" fill="currentColor"/></svg>
+                {% endif %}
               </span>
             </div>
-          </div>
 
-          <!-- Progress -->
-          <div class="cm-event-row__prog">
-            <div class="cm-event-row__prog-labels">
-              <span id="progress-text-{{ event.id }}">{{ event.solved_count }}/{{ event.challenge_count }}</span>
-              <span class="cm-event-row__pct">{{ percent|round }}%</span>
+            <!-- Info -->
+            <div class="cm-card__info">
+              <h3 class="cm-card__name">{{ event.name }}</h3>
+              <div class="cm-card__tags">
+                <span class="cm-tag cm-tag--dim">{{ event.platform }}</span>
+                {% if event.team_name %}
+                <span class="cm-tag">{{ event.team_name }}</span>
+                {% endif %}
+                {% if event.status == 'Scheduled' %}
+                <span class="cm-tag cm-tag--blue">
+                  <svg width="9" height="9" viewBox="0 0 9 9" fill="none"><circle cx="4.5" cy="4.5" r="3.5" stroke="currentColor" stroke-width="1.1"/><path d="M4.5 2.5v2.1l1.3 1.3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
+                  Scheduled
+                </span>
+                {% else %}
+                <span class="cm-tag cm-tag--live">
+                  <span class="cm-live-dot"></span>Live
+                </span>
+                {% endif %}
+                <span class="cm-tag {% if event.stats.autosolve.running %}cm-tag--running{% elif event.stats.autosolve.enabled %}cm-tag--armed{% else %}cm-tag--idle{% endif %}" id="autosolve-pill-{{ event.id }}">
+                  {% if event.stats.autosolve.running %}⚡ autosolve: live{% elif event.stats.autosolve.enabled %}⚙ autosolve: armed{% else %}autosolve: idle{% endif %}
+                </span>
+              </div>
             </div>
-            <div class="cm-prog-track">
-              <div class="cm-prog-fill" id="progress-bar-{{ event.id }}" style="width: {{ percent }}%"></div>
-            </div>
-          </div>
 
-          <!-- Quick stats -->
-          <div class="cm-event-row__qstats">
-            <div class="cm-qstat">
-              <span class="cm-qstat__label">DL</span>
-              <span class="cm-qstat__val" id="stat-downloaded-{{ event.id }}">{{ event.stats.downloaded }}</span>
+            <!-- Quick stats -->
+            <div class="cm-card__qstats">
+              <div class="cm-qs">
+                <span class="cm-qs__l">DL</span>
+                <span class="cm-qs__v" id="stat-downloaded-{{ event.id }}">{{ event.stats.downloaded }}</span>
+              </div>
+              <div class="cm-qs">
+                <span class="cm-qs__l">AI</span>
+                <span class="cm-qs__v cm-blue" id="stat-active-{{ event.id }}">{{ event.stats.active }}</span>
+              </div>
+              <div class="cm-qs">
+                <span class="cm-qs__l">OK</span>
+                <span class="cm-qs__v cm-green" id="stat-solved-{{ event.id }}">{{ event.stats.solved }}</span>
+              </div>
+              <div class="cm-qs">
+                <span class="cm-qs__l">RK</span>
+                <span class="cm-qs__v cm-amber" id="stat-rank-{{ event.id }}">
+                  {% if event.current_rank %}#{{ event.current_rank }}{% elif event.team_name %}--{% else %}—{% endif %}
+                </span>
+              </div>
             </div>
-            <div class="cm-qstat">
-              <span class="cm-qstat__label">AI</span>
-              <span class="cm-qstat__val cm-qstat__val--blue" id="stat-active-{{ event.id }}">{{ event.stats.active }}</span>
-            </div>
-            <div class="cm-qstat">
-              <span class="cm-qstat__label">OK</span>
-              <span class="cm-qstat__val cm-qstat__val--green" id="stat-solved-{{ event.id }}">{{ event.stats.solved }}</span>
-            </div>
-            <div class="cm-qstat">
-              <span class="cm-qstat__label">RK</span>
-              <span class="cm-qstat__val cm-qstat__val--amber" id="stat-rank-{{ event.id }}">
-                {% if event.current_rank %}#{{ event.current_rank }}{% elif event.team_name %}--{% else %}Unset{% endif %}
-              </span>
-            </div>
-          </div>
 
-          <!-- Actions -->
-          <div class="cm-event-row__actions">
-            <button type="button" class="cm-action-btn" title="Start Autosolve" id="autosolve-start-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', true)">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 2.5v9l8-4.5-8-4.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-            </button>
-            <button type="button" class="cm-action-btn" title="Stop Autosolve" id="autosolve-stop-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', false)">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="3.5" y="3.5" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.3"/></svg>
-            </button>
-            <a href="{{ url_for('ctf_event_detail', event_id=event.id) }}" class="cm-action-btn" title="Open Dashboard">
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7h9M7 2.5l4.5 4.5L7 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </a>
-            <form action="{{ url_for('ctf_event_delete', event_id=event.id) }}" method="POST" class="cm-inline-form"
-                  onsubmit="return confirm('WARNING: Delete all event data?')">
-              <button type="submit" class="cm-action-btn cm-action-btn--danger" title="Delete Event">
-                <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 3.25h10M4.75 3.25V2.17a.58.58 0 0 1 .58-.58h2.34a.58.58 0 0 1 .58.58v1.08M8.25 5.92v3.25M4.75 5.92v3.25M2.17 3.25l.54 7.58a.58.58 0 0 0 .58.58h6.42a.58.58 0 0 0 .58-.58l.54-7.58" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <!-- Actions -->
+            <div class="cm-card__actions">
+              <button type="button" class="cm-action" title="Start Autosolve" id="autosolve-start-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', true)">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 2.5v9l8-4.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
               </button>
-            </form>
+              <button type="button" class="cm-action" title="Stop Autosolve" id="autosolve-stop-{{ event.id }}" onclick="toggleEventAutosolve('{{ event.id }}', false)">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/></svg>
+              </button>
+              <a href="{{ url_for('ctf_event_detail', event_id=event.id) }}" class="cm-action cm-action--go" title="Open Dashboard">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.5 7h9M7 2.5l4.5 4.5L7 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </a>
+              <form action="{{ url_for('ctf_event_delete', event_id=event.id) }}" method="POST" class="cm-inline"
+                    onsubmit="return confirm('Delete ALL event data permanently?')">
+                <button type="submit" class="cm-action cm-action--del" title="Delete">
+                  <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 3.25h10M4.75 3.25V2.17c0-.32.26-.58.58-.58h2.34c.32 0 .58.26.58.58v1.08M8.25 5.92v3.25M4.75 5.92v3.25M2.17 3.25l.54 7.58c0 .32.26.58.58.58h6.42c.32 0 .58-.26.58-.58l.54-7.58" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </form>
+            </div>
           </div>
+
+          <!-- BOTTOM ROW: progress + countdown -->
+          <div class="cm-card__bottom">
+            <!-- Progress bar -->
+            <div class="cm-card__prog">
+              <div class="cm-card__prog-hd">
+                <span class="cm-card__prog-label">Progress</span>
+                <span class="cm-card__prog-nums">
+                  <span id="progress-text-{{ event.id }}">{{ event.solved_count }}/{{ event.challenge_count }}</span>
+                  <span class="cm-card__prog-pct">{{ percent|round }}%</span>
+                </span>
+              </div>
+              <div class="cm-track">
+                <div class="cm-track__fill" id="progress-bar-{{ event.id }}" style="width: {{ percent }}%"></div>
+              </div>
+            </div>
+
+            <!-- Countdown / live timer -->
+            <div class="cm-countdown" id="countdown-{{ event.id }}"
+                 data-scheduled="{{ event.scheduled_at if event.status == 'Scheduled' else '' }}"
+                 data-status="{{ event.status }}">
+              {% if event.status == 'Scheduled' %}
+              <span class="cm-countdown__label">Starts in</span>
+              <span class="cm-countdown__clock" id="countdown-clock-{{ event.id }}">--:--:--</span>
+              {% else %}
+              <span class="cm-countdown__label">Elapsed</span>
+              <span class="cm-countdown__clock cm-countdown__clock--live" id="countdown-clock-{{ event.id }}">--:--:--</span>
+              {% endif %}
+            </div>
+          </div>
+
         </div>
         {% endfor %}
       </div>
       {% endif %}
     </main>
 
-    <!-- Category sidebar -->
+    <!-- Sidebar -->
     <aside class="cm-sidebar">
-      <div class="cm-intel-card">
-        <div class="cm-intel-card__head">
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M6.5 1l1.5 3.2 3.4.5-2.45 2.38.58 3.37L6.5 8.83l-3.03 1.62.58-3.37L1.6 4.7l3.4-.5z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+      <!-- Intelligence map -->
+      <div class="cm-widget">
+        <div class="cm-widget__head">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1.5l1.6 3.4 3.7.55-2.65 2.6.62 3.65L7 9.75l-3.27 1.95.62-3.65L1.7 5.45l3.7-.55z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
           Intelligence Map
-          <span class="cm-intel-card__sub">Solved by category</span>
+          <span class="cm-widget__sub">by category</span>
         </div>
-        <div class="cm-intel-card__body">
+        <div class="cm-widget__body">
           {% for cat in stats.top_categories %}
-          <div class="cm-cat-item">
-            <div class="cm-cat-item__row">
-              <span class="cm-cat-item__name">{{ cat.name }}</span>
-              <span class="cm-cat-item__count">{{ cat.solved }}/{{ cat.total }}</span>
+          <div class="cm-cat">
+            <div class="cm-cat__row">
+              <span class="cm-cat__name">{{ cat.name }}</span>
+              <span class="cm-cat__count">{{ cat.solved }}/{{ cat.total }}</span>
             </div>
-            <div class="cm-prog-track cm-prog-track--mini">
-              <div class="cm-prog-fill cm-prog-fill--dim" style="width: {{ (cat.solved / cat.total * 100)|round }}%"></div>
+            <div class="cm-track cm-track--mini">
+              <div class="cm-track__fill cm-track__fill--dim" style="width: {{ (cat.solved / cat.total * 100)|round }}%"></div>
             </div>
           </div>
           {% endfor %}
         </div>
       </div>
+
+      <!-- Upcoming scheduled events -->
+      <div class="cm-widget">
+        <div class="cm-widget__head">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><rect x="2" y="3" width="10" height="9" rx="1.5" stroke="currentColor" stroke-width="1.2"/><path d="M5 2v2M9 2v2M2 6.5h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          Upcoming
+          <span class="cm-widget__sub">scheduled</span>
+        </div>
+        <div class="cm-widget__body">
+          {% set ns = namespace(found=false) %}
+          {% for event in events %}
+            {% if event.status == 'Scheduled' %}
+            {% set ns.found = true %}
+            <div class="cm-upcoming" id="upcoming-{{ event.id }}">
+              <span class="cm-upcoming__name">{{ event.name }}</span>
+              <span class="cm-upcoming__time" id="upcoming-time-{{ event.id }}" data-ts="{{ event.scheduled_at }}">…</span>
+            </div>
+            {% endif %}
+          {% endfor %}
+          {% if not ns.found %}
+          <p class="cm-widget__empty">No scheduled events</p>
+          {% endif %}
+        </div>
+      </div>
     </aside>
 
-  </div><!-- /.cm-dash-grid -->
-</div><!-- /.cm-root -->
+  </div>
+</div>
 
-<!-- ══ MODAL — Add Competition ══════════════════════ -->
-<div id="addEventModal" class="cm-modal" role="dialog" aria-modal="true">
+<!-- ══ MODAL ══════════════════════════════════════════ -->
+<div id="addEventModal" class="cm-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
   <div class="cm-modal__backdrop" onclick="closeModal('addEventModal')"></div>
   <div class="cm-modal__box">
 
     <div class="cm-modal__head">
       <div>
-        <h2 class="cm-modal__title">Initialize Competition</h2>
+        <h2 class="cm-modal__title" id="modal-title">Initialize Competition</h2>
         <p class="cm-modal__sub">Register a new CTF event to the autonomous pipeline.</p>
       </div>
       <button class="cm-icon-btn" onclick="closeModal('addEventModal')" aria-label="Close">
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1.5 1.5l11 11M12.5 1.5l-11 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1.5 1.5l11 11M12.5 1.5l-11 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
     </div>
 
     <form action="{{ url_for('ctf_event_add') }}" method="POST" class="cm-form">
       <div class="cm-form__body">
-        <div class="cm-form__grid">
 
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Event Name</label>
-            <input class="cm-input" type="text" name="name" placeholder="e.g. DEF CON Quals 2026" required>
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Platform Interface</label>
-            <div class="cm-sel-wrap">
-              <select class="cm-input cm-sel" name="platform">
-                <option value="ctfd">CTFd (Standard)</option>
-                <option value="rctf">rCTF (Alternative)</option>
-                <option value="custom">Custom Implementation</option>
-              </select>
-              <svg class="cm-sel-arr" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <!-- Section: Basic Info -->
+        <div class="cm-form__section">
+          <span class="cm-form__section-label">Basic Info</span>
+          <div class="cm-form__grid">
+            <div class="cm-fg cm-fg--full">
+              <label class="cm-label" for="f-name">Event Name</label>
+              <input id="f-name" class="cm-input" type="text" name="name" placeholder="e.g. DEF CON Quals 2026" required>
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-platform">Platform</label>
+              <div class="cm-sel-wrap">
+                <select id="f-platform" class="cm-input cm-sel" name="platform">
+                  <option value="ctfd">CTFd (Standard)</option>
+                  <option value="rctf">rCTF (Alternative)</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <svg class="cm-sel-arr" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-sched">Scheduled Activation</label>
+              <input id="f-sched" class="cm-input" type="datetime-local" name="scheduled_at">
+              <span class="cm-hint">Leave empty if already live</span>
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-flag">Flag Format</label>
+              <input id="f-flag" class="cm-input cm-mono" type="text" name="flag_format" placeholder="flag{.*}">
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-endpoint">API Endpoint</label>
+              <input id="f-endpoint" class="cm-input" type="url" name="endpoint" placeholder="https://ctf.domain.com" required>
+            </div>
+            <div class="cm-fg cm-fg--full">
+              <label class="cm-label" for="f-token">Auth Token</label>
+              <input id="f-token" class="cm-input cm-mono" type="text" name="token" placeholder="Bearer eyJ… or session=…">
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-team">Team Name</label>
+              <input id="f-team" class="cm-input" type="text" name="team_name" placeholder="Exact leaderboard name">
             </div>
           </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Scheduled Activation (keep it empty if its already active)</label>
-            <input class="cm-input" type="datetime-local" name="scheduled_at">
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Known Flag Format</label>
-            <input class="cm-input" type="text" name="flag_format" placeholder="flag{.*}">
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">API Discovery Endpoint</label>
-            <input class="cm-input" type="url" name="endpoint" placeholder="https://ctf.domain.com" required>
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Authentication Payload</label>
-            <input class="cm-input cm-input--mono" type="text" name="token" placeholder="Bearer eyJ… or session=…">
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Registered Team Name</label>
-            <input class="cm-input" type="text" name="team_name" placeholder="Exact leaderboard team name">
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Authorize Specialist Entities</label>
-            <div class="cm-agent-grid">
-              {% for agent in available_agents %}
-              <label class="cm-agent">
-                <input type="checkbox" name="agents" value="{{ agent.id }}" checked>
-                <div class="cm-agent__pill">
-                  <span class="cm-agent__name">{{ agent.name }}</span>
-                  <span class="cm-agent__type cm-agent__type--{{ agent.type|lower }}">{{ agent.type }}</span>
-                </div>
-              </label>
-              {% endfor %}
-            </div>
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Event Autosolve Campaign</label>
-            <label class="cm-toggle">
-              <input type="checkbox" name="autosolve_enabled">
-              <span class="cm-toggle__track"></span>
-              <span class="cm-toggle__text">Arm autosolve after the event is added</span>
-            </label>
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Max Parallel Solvers</label>
-            <input class="cm-input" type="number" min="1" max="12" name="max_concurrent_challenges" value="3">
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Refresh Interval (s)</label>
-            <input class="cm-input" type="number" min="5" max="300" name="refresh_interval_s" value="30">
-          </div>
-
-          <div class="cm-fg">
-            <label class="cm-label">Solver Workflow</label>
-            <select class="cm-input" name="solver_workflow">
-              <option value="collaborative_swarm" selected>Collaborative Swarm</option>
-              <option value="single_bridge">Single Bridge Per Challenge</option>
-              <option value="emmuaterasu">Emmuaterasu Multi-Agent</option>
-            </select>
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Discord Channel ID</label>
-            <input class="cm-input" type="text" name="discord_channel_id" placeholder="Optional: Discord text channel ID for challenge threads">
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-toggle">
-              <input type="checkbox" name="discord_verbose_threads" checked>
-              <span class="cm-toggle__track"></span>
-              <span class="cm-toggle__text">Enable verbose Discord challenge threads and solver log posts</span>
-            </label>
-          </div>
-
-          <div class="cm-fg cm-fg--full">
-            <label class="cm-label">Retry Failed After (s)</label>
-            <input class="cm-input" type="number" min="0" max="86400" name="retry_failed_after_s" value="900">
-          </div>
-
         </div>
-      </div><!-- /.cm-form__body -->
+
+        <!-- Section: Agents -->
+        <div class="cm-form__section">
+          <span class="cm-form__section-label">Authorize Agents</span>
+          <div class="cm-agent-grid">
+            {% for agent in available_agents %}
+            <label class="cm-agent">
+              <input type="checkbox" name="agents" value="{{ agent.id }}" checked>
+              <div class="cm-agent__pill">
+                <span class="cm-agent__name">{{ agent.name }}</span>
+                <span class="cm-agent__type cm-agent__type--{{ agent.type|lower }}">{{ agent.type }}</span>
+              </div>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Section: Autosolve -->
+        <div class="cm-form__section">
+          <span class="cm-form__section-label">Autosolve Campaign</span>
+          <div class="cm-form__grid">
+            <div class="cm-fg cm-fg--full">
+              <label class="cm-toggle">
+                <input type="checkbox" name="autosolve_enabled">
+                <span class="cm-toggle__track"></span>
+                <span class="cm-toggle__text">Arm autosolve after the event is added</span>
+              </label>
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-max">Max Parallel Solvers</label>
+              <input id="f-max" class="cm-input" type="number" min="1" max="12" name="max_concurrent_challenges" value="3">
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-refresh">Refresh Interval (s)</label>
+              <input id="f-refresh" class="cm-input" type="number" min="5" max="300" name="refresh_interval_s" value="30">
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-workflow">Solver Workflow</label>
+              <div class="cm-sel-wrap">
+                <select id="f-workflow" class="cm-input cm-sel" name="solver_workflow">
+                  <option value="collaborative_swarm" selected>Collaborative Swarm</option>
+                  <option value="single_bridge">Single Bridge</option>
+                  <option value="emmuaterasu">Emmuaterasu Multi-Agent</option>
+                </select>
+                <svg class="cm-sel-arr" width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 3.5l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-retry">Retry Failed After (s)</label>
+              <input id="f-retry" class="cm-input" type="number" min="0" max="86400" name="retry_failed_after_s" value="900">
+            </div>
+            <div class="cm-fg">
+              <label class="cm-label" for="f-discord">Discord Channel ID</label>
+              <input id="f-discord" class="cm-input" type="text" name="discord_channel_id" placeholder="Optional channel ID">
+            </div>
+            <div class="cm-fg cm-fg--full">
+              <label class="cm-toggle">
+                <input type="checkbox" name="discord_verbose_threads" checked>
+                <span class="cm-toggle__track"></span>
+                <span class="cm-toggle__text">Verbose Discord challenge threads &amp; solver logs</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+      </div>
 
       <div class="cm-form__footer">
-        <button type="button" class="cm-btn cm-btn--ghost cm-btn--flex" onclick="closeModal('addEventModal')">Cancel</button>
-        <button type="submit" class="cm-btn cm-btn--primary cm-btn--flex2">
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 6.5l3 3 7-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <button type="button" class="cm-btn cm-btn--ghost" onclick="closeModal('addEventModal')">Cancel</button>
+        <button type="submit" class="cm-btn cm-btn--primary">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M1.5 6.5l3 3 7-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Establish Bridge
         </button>
       </div>
@@ -362,768 +423,814 @@
 </div>
 
 <style>
-/* ── Token scope ─────────────────────────────── */
-.cm-root, .cm-modal {
-  --_bg:    var(--bg-primary);
-  --_surf:  var(--bg-secondary);
-  --_card:  var(--card-bg);
-  --_b:     var(--border-color);
-  --_bhi:   var(--gt-border-hi);
-  --_bmid:  var(--gt-border-mid);
-  --_text:  var(--text-primary);
-  --_muted: var(--text-secondary);
-  --_blue:  var(--primary-color);
-  --_green: var(--success-color);
-  --_amber: var(--warning-color);
-  --_red:   var(--danger-color);
-  --_glass: var(--glass-bg);
-  --_glow:  var(--accent-glow);
-  --_shad:  var(--card-shadow);
-  --_r:     var(--radius);
-  --_rsm:   var(--radius-sm);
-  --_mono:  var(--font-mono);
-  --_ui:    var(--font-ui);
-  --_t:     var(--t);
-  --_ease:  var(--ease);
+/* ── VARIABLES ─────────────────────────────── */
+:root {
+  --cm-font: 'DM Mono', 'Fira Code', 'Cascadia Code', monospace;
+  --cm-sans: 'DM Sans', 'Outfit', system-ui, sans-serif;
+  --cm-blue: #3b82f6;
+  --cm-blue-dim: rgba(59,130,246,.12);
+  --cm-blue-border: rgba(59,130,246,.28);
+  --cm-green: #10b981;
+  --cm-green-dim: rgba(16,185,129,.1);
+  --cm-green-border: rgba(16,185,129,.28);
+  --cm-amber: #f59e0b;
+  --cm-amber-dim: rgba(245,158,11,.1);
+  --cm-amber-border: rgba(245,158,11,.28);
+  --cm-red: #ef4444;
+  --cm-red-dim: rgba(239,68,68,.08);
+  --cm-red-border: rgba(239,68,68,.2);
+  --cm-text: var(--text-primary);
+  --cm-muted: var(--text-secondary);
+  --cm-bg: var(--bg-primary);
+  --cm-surf: var(--bg-secondary);
+  --cm-card: var(--card-bg);
+  --cm-border: var(--border-color);
+  --cm-border-hi: var(--gt-border-hi, rgba(255,255,255,.14));
+  --cm-r: 14px;
+  --cm-rsm: 8px;
+  --cm-t: 220ms cubic-bezier(.25,.8,.25,1);
+  --cm-shadow: 0 4px 32px -8px rgba(0,0,0,.45);
 }
 
-/* ── Root ────────────────────────────────────── */
+/* ── LAYOUT ROOT ─────────────────────────── */
 .cm-root {
   position: relative;
-  padding: 2rem 2rem 5rem;
-  font-family: var(--_ui);
-  color: var(--_text);
-  max-width: 1400px;
+  padding: clamp(1rem, 4vw, 2.5rem) clamp(1rem, 4vw, 2.5rem) 6rem;
+  font-family: var(--cm-sans);
+  color: var(--cm-text);
+  max-width: 1440px;
   margin: 0 auto;
-  animation: cm-page-in .6s cubic-bezier(.16,1,.3,1) both;
+  animation: cmFadeUp .5s cubic-bezier(.16,1,.3,1) both;
 }
-@keyframes cm-page-in {
-  from { opacity: 0; transform: translateY(16px); }
-  to   { opacity: 1; transform: translateY(0); }
+@keyframes cmFadeUp {
+  from { opacity:0; transform:translateY(14px); }
+  to   { opacity:1; transform:translateY(0); }
 }
 
-/* Grid texture */
-.cm-grid-bg {
+/* Noise overlay */
+.cm-noise {
   pointer-events: none;
-  position: fixed; inset: 0;
-  background-image:
-    linear-gradient(var(--_b) 1px, transparent 1px),
-    linear-gradient(90deg, var(--_b) 1px, transparent 1px);
-  background-size: 52px 52px;
-  opacity: .22;
-  z-index: 0;
+  position: fixed; inset: 0; z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  opacity: .3;
 }
-.cm-root > * { position: relative; z-index: 1; }
 
-/* ══════════════════════════════════════
-   HEADER
-══════════════════════════════════════ */
+/* Grid scanlines */
+.cm-scanline {
+  pointer-events: none;
+  position: fixed; inset: 0; z-index: 0;
+  background-image:
+    linear-gradient(var(--cm-border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--cm-border) 1px, transparent 1px);
+  background-size: 44px 44px;
+  opacity: .15;
+}
+.cm-root > *:not(.cm-noise):not(.cm-scanline) { position: relative; z-index: 1; }
+
+/* ── HEADER ──────────────────────────────── */
 .cm-header {
+  margin-bottom: 2rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--cm-border);
+}
+.cm-header__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-family: var(--cm-font);
+  font-size: .7rem;
+  color: var(--cm-muted);
+  margin-bottom: .85rem;
+}
+.cm-header__sep { opacity: .3; }
+.cm-status-clock { font-family: var(--cm-font); font-size: .7rem; color: var(--cm-muted); }
+
+.cm-status-orb {
+  width: 7px; height: 7px;
+  background: var(--cm-green);
+  border-radius: 50%;
+  box-shadow: 0 0 10px var(--cm-green);
+  animation: cmOrb 2.5s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes cmOrb {
+  0%,100%{transform:scale(1);opacity:1}
+  50%{transform:scale(1.6);opacity:.4}
+}
+.cm-status-text { color: var(--cm-green); font-weight: 600; }
+
+.cm-header__row {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 2rem;
-  margin-bottom: 2.5rem;
-  padding-bottom: 2rem;
-  border-bottom: 1px solid var(--_b);
+  gap: 1.5rem;
   flex-wrap: wrap;
 }
 .cm-header__left { flex: 1; min-width: 0; }
 
-/* Status badge */
-.cm-header__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.35rem 0.85rem;
-  background: rgba(16,185,129,.08);
-  border: 1px solid rgba(16,185,129,.2);
-  border-radius: 100px;
-  color: var(--_green);
-  font-size: 0.65rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 0.9rem;
-}
-
-/* Pulsing dot */
-.cm-pulse-dot {
-  width: 6px; height: 6px;
-  background: var(--_green);
-  border-radius: 50%;
-  box-shadow: 0 0 8px var(--_green);
-  animation: cm-pulse 2s ease-in-out infinite;
-  display: inline-block;
-  flex-shrink: 0;
-}
-@keyframes cm-pulse {
-  0%,100% { transform: scale(1); opacity: 1; }
-  50%     { transform: scale(1.5); opacity: .5; }
-}
-
 .cm-title {
-  font-size: clamp(2rem, 5vw, 3.2rem);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  margin: 0 0 0.5rem;
+  font-family: var(--cm-font);
+  font-size: clamp(2.2rem, 6vw, 3.8rem);
+  font-weight: 700;
+  letter-spacing: -.04em;
+  margin: 0 0 .4rem;
   line-height: 1;
 }
-.cm-title__accent {
-  color: var(--_blue);
-  text-shadow: 0 0 24px rgba(59,130,246,.35);
-}
-.cm-subtitle {
-  font-size: 0.85rem;
-  color: var(--_muted);
-  margin: 0;
-  max-width: 560px;
-  line-height: 1.6;
-}
+.cm-title__slash { color: var(--cm-border); margin: 0 .1em; }
+.cm-title__accent { color: var(--cm-blue); }
+.cm-subtitle { font-size: .82rem; color: var(--cm-muted); margin: 0; max-width: 520px; line-height: 1.7; }
 
 .cm-header__actions {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  flex-shrink: 0;
+  gap: .6rem;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
-/* ══════════════════════════════════════
-   STATS
-══════════════════════════════════════ */
+/* ── STATS STRIP ─────────────────────────── */
 .cm-stats {
   display: grid;
-  grid-template-columns: 1.8fr 1fr 1fr 1fr;
-  gap: 0.9rem;
-  margin-bottom: 2.5rem;
+  grid-template-columns: 2fr 1fr 1fr 1fr;
+  gap: .75rem;
+  margin-bottom: 2rem;
 }
+
 .cm-stat {
-  background: var(--_card);
-  border: 1px solid var(--_b);
-  border-radius: var(--_r);
-  padding: 1.25rem 1.4rem;
+  background: var(--cm-card);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-r);
+  padding: 1.1rem 1.25rem;
   display: flex;
   align-items: center;
-  gap: 1rem;
-  transition: var(--_t);
+  gap: .9rem;
+  transition: var(--cm-t);
   position: relative;
   overflow: hidden;
 }
-.cm-stat::after {
+.cm-stat::before {
   content: '';
   position: absolute;
   top: 0; left: 0; right: 0;
-  height: 2px;
-  background: var(--_bhi);
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--cm-border-hi), transparent);
 }
-.cm-stat:hover { border-color: var(--_bhi); transform: translateY(-2px); box-shadow: var(--_shad); }
-.cm-stat--wide { flex-wrap: nowrap; }
+.cm-stat:hover { border-color: var(--cm-border-hi); transform: translateY(-2px); box-shadow: var(--cm-shadow); }
 
 .cm-stat__icon {
-  width: 48px; height: 48px;
+  width: 44px; height: 44px;
   border-radius: 12px;
-  background: var(--_glass);
-  border: 1px solid var(--_b);
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--cm-border);
   display: flex; align-items: center; justify-content: center;
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   flex-shrink: 0;
 }
-.cm-stat__icon--green { color: var(--_green); }
-.cm-stat__icon--blue  { color: var(--_blue); }
-.cm-stat__icon--amber { color: var(--_amber); }
+.cm-stat__icon--green { color: var(--cm-green); border-color: var(--cm-green-border); background: var(--cm-green-dim); }
+.cm-stat__icon--blue  { color: var(--cm-blue);  border-color: var(--cm-blue-border);  background: var(--cm-blue-dim); }
+.cm-stat__icon--amber { color: var(--cm-amber); border-color: var(--cm-amber-border); background: var(--cm-amber-dim); }
 
-.cm-stat__body { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 0; }
+.cm-stat__body { display: flex; flex-direction: column; gap: .2rem; flex: 1; min-width: 0; }
 .cm-stat__label {
-  font-size: 0.6rem;
-  font-weight: 800;
+  font-family: var(--cm-font);
+  font-size: .58rem;
+  font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--_muted);
+  letter-spacing: .1em;
+  color: var(--cm-muted);
 }
-.cm-stat__val-row { display: flex; align-items: baseline; gap: 0.35rem; }
+.cm-stat__val-row { display: flex; align-items: baseline; gap: .3rem; }
 .cm-stat__val {
-  font-size: clamp(1.4rem, 2.5vw, 1.75rem);
-  font-weight: 800;
+  font-family: var(--cm-font);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.025em;
+  letter-spacing: -.02em;
 }
-.cm-stat__val--green { color: var(--_green); }
-.cm-stat__val--blue  { color: var(--_blue); }
-.cm-stat__denom { font-size: 0.8rem; color: var(--_muted); font-family: var(--_mono); }
+.cm-stat__denom { font-family: var(--cm-font); font-size: .75rem; color: var(--cm-muted); }
 
-/* Shared progress track */
-.cm-prog-track {
-  height: 4px;
-  background: var(--_b);
+.cm-prog-wrap { display: flex; align-items: center; gap: .6rem; margin-top: .5rem; }
+.cm-prog-pct { font-family: var(--cm-font); font-size: .6rem; color: var(--cm-blue); flex-shrink: 0; }
+
+/* Track (shared) */
+.cm-track {
+  height: 3px;
+  background: var(--cm-border);
   border-radius: 2px;
   overflow: hidden;
-  margin-top: 0.6rem;
+  flex: 1;
 }
-.cm-prog-track--mini { height: 3px; margin-top: 0; }
-.cm-prog-fill {
+.cm-track--mini { height: 2px; margin-top: 0; }
+.cm-track__fill {
   height: 100%;
-  background: linear-gradient(90deg, rgba(59,130,246,.6), var(--_blue));
+  background: var(--cm-blue);
   border-radius: 2px;
-  box-shadow: 0 0 10px rgba(59,130,246,.35);
-  transition: width .8s cubic-bezier(.25,.8,.25,1);
+  box-shadow: 0 0 8px rgba(59,130,246,.4);
+  transition: width .9s cubic-bezier(.25,.8,.25,1);
 }
-.cm-prog-fill--dim { background: rgba(59,130,246,.55); box-shadow: none; }
+.cm-track__fill--dim { background: rgba(59,130,246,.45); box-shadow: none; }
 
-/* ══════════════════════════════════════
-   DASHBOARD GRID
-══════════════════════════════════════ */
+/* Color helpers */
+.cm-green { color: var(--cm-green); }
+.cm-blue  { color: var(--cm-blue); }
+.cm-amber { color: var(--cm-amber); }
+
+/* ── MAIN GRID ─────────────────────────── */
 .cm-dash-grid {
   display: grid;
-  grid-template-columns: 1fr 288px;
-  gap: 1.75rem;
+  grid-template-columns: 1fr 260px;
+  gap: 1.5rem;
   align-items: start;
 }
 
-/* ── Events section ──────────────────── */
+/* ── EVENTS SECTION ──────────────────── */
 .cm-events__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1.1rem;
+  margin-bottom: 1rem;
 }
 .cm-events__title {
-  font-size: 0.98rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: .92rem;
+  font-weight: 600;
+  letter-spacing: -.01em;
   margin: 0;
 }
-.cm-events__count {
-  font-size: 0.65rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--_muted);
-}
 
-/* ── Empty state ─────────────────────── */
+.cm-badge {
+  font-family: var(--cm-font);
+  font-size: .6rem;
+  font-weight: 400;
+  padding: .22rem .6rem;
+  border-radius: 999px;
+  background: rgba(255,255,255,.05);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-muted);
+  letter-spacing: .06em;
+}
+.cm-badge--count { text-transform: uppercase; }
+
+/* ── EMPTY ──────────────────────────── */
 .cm-empty {
   text-align: center;
   padding: 5rem 2rem;
-  border: 1px dashed var(--_bhi);
-  border-radius: var(--_r);
-  background: var(--_card);
+  border: 1px dashed var(--cm-border-hi);
+  border-radius: var(--cm-r);
+  background: var(--cm-card);
 }
-.cm-empty__art { font-size: 3.5rem; opacity: .2; margin-bottom: 1.5rem; }
-.cm-empty__heading { font-size: 1.2rem; font-weight: 800; margin: 0 0 0.5rem; }
-.cm-empty__sub { font-size: 0.8rem; color: var(--_muted); margin: 0 0 1.5rem; }
+.cm-empty__art { font-size: 3rem; opacity: .15; margin-bottom: 1.25rem; }
+.cm-empty__heading { font-size: 1.1rem; font-weight: 700; margin: 0 0 .4rem; }
+.cm-empty__sub { font-size: .8rem; color: var(--cm-muted); margin: 0 0 1.5rem; }
 
-/* ── Event row card ──────────────────── */
-.cm-event-list { display: flex; flex-direction: column; gap: 0.85rem; }
+/* ── EVENT CARD ─────────────────────── */
+.cm-event-list { display: flex; flex-direction: column; gap: .75rem; }
 
-.cm-event-row {
-  display: grid;
-  grid-template-columns: 52px 1fr auto auto auto;
-  align-items: center;
-  gap: 1.1rem;
-  padding: 1.2rem 1.4rem;
-  background: var(--_card);
-  border: 1px solid var(--_b);
-  border-radius: var(--_r);
-  transition: var(--_t);
-  animation: cm-slide-up .5s cubic-bezier(.16,1,.3,1) both;
+.cm-card {
+  background: var(--cm-card);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-r);
+  overflow: hidden;
+  transition: var(--cm-t);
+  animation: cmSlideUp .5s cubic-bezier(.16,1,.3,1) both;
 }
-@keyframes cm-slide-up {
-  from { opacity: 0; transform: translateY(20px); }
-  to   { opacity: 1; transform: translateY(0); }
+@keyframes cmSlideUp {
+  from{opacity:0;transform:translateY(18px)}
+  to{opacity:1;transform:translateY(0)}
 }
-.cm-event-row:hover {
-  border-color: var(--_bhi);
-  background: rgba(255,255,255,.025);
-  box-shadow: var(--_shad);
+.cm-card:hover {
+  border-color: var(--cm-border-hi);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.04), var(--cm-shadow);
   transform: translateY(-2px);
 }
 
-/* Platform indicator — icon container */
-.cm-event-row__plat {
-  width: 52px; height: 52px;
-  border-radius: 14px;
-  display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--_b);
-  background: var(--_glass);
-  flex-shrink: 0;
-  transition: var(--_t);
-}
-.cm-plat--ctfd   { color: #3b82f6; border-color: rgba(59,130,246,.25);  background: rgba(59,130,246,.07); }
-.cm-plat--rctf   { color: #ef4444; border-color: rgba(239,68,68,.25);   background: rgba(239,68,68,.07); }
-.cm-plat--custom { color: #f59e0b; border-color: rgba(245,158,11,.25);  background: rgba(245,158,11,.07); }
-.cm-event-row:hover .cm-event-row__plat { transform: scale(1.06); box-shadow: 0 0 16px rgba(59,130,246,.18); }
-
-/* Favicon img inside the platform badge */
-.cm-plat__favicon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  object-fit: contain;
-  animation: cm-fade-in .4s ease both;
-}
-@keyframes cm-fade-in {
-  from { opacity: 0; transform: scale(.85); }
-  to   { opacity: 1; transform: scale(1); }
-}
-/* Fallback SVG wrapper */
-.cm-plat__fallback {
+.cm-card__top {
+  display: grid;
+  grid-template-columns: 48px 1fr auto auto;
   align-items: center;
-  justify-content: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
 }
 
-/* Info col */
-.cm-event-row__name {
-  font-size: 0.94rem;
+/* Platform icon */
+.cm-plat {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--cm-border);
+  background: rgba(255,255,255,.04);
+  flex-shrink: 0;
+  transition: var(--cm-t);
+}
+.cm-plat--ctfd   { color: var(--cm-blue);  border-color: var(--cm-blue-border);  background: var(--cm-blue-dim); }
+.cm-plat--rctf   { color: var(--cm-red);   border-color: var(--cm-red-border);   background: var(--cm-red-dim); }
+.cm-plat--custom { color: var(--cm-amber); border-color: var(--cm-amber-border); background: var(--cm-amber-dim); }
+.cm-card:hover .cm-plat { transform: scale(1.07); }
+
+.cm-plat__img {
+  width: 26px; height: 26px;
+  border-radius: 5px;
+  object-fit: contain;
+}
+.cm-plat__fallback { display: flex; align-items: center; justify-content: center; }
+
+/* Card info */
+.cm-card__info { min-width: 0; }
+.cm-card__name {
+  font-size: .9rem;
   font-weight: 700;
-  margin: 0 0 0.25rem;
-  letter-spacing: -0.01em;
+  letter-spacing: -.01em;
+  margin: 0 0 .3rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.cm-event-row__meta {
+.cm-card__tags {
   display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
   align-items: center;
-  gap: 0.75rem;
-  font-size: 0.65rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
-.cm-event-row__platform { color: var(--_muted); }
 
-.cm-campaign-pill {
+/* Tags / pills */
+.cm-tag {
   display: inline-flex;
   align-items: center;
-  padding: 0.18rem 0.5rem;
+  gap: .3rem;
+  font-family: var(--cm-font);
+  font-size: .58rem;
+  font-weight: 400;
+  padding: .18rem .55rem;
   border-radius: 999px;
-  border: 1px solid var(--_b);
-  background: var(--_glass);
-  color: var(--_muted);
+  border: 1px solid var(--cm-border);
+  background: rgba(255,255,255,.04);
+  color: var(--cm-muted);
+  letter-spacing: .04em;
 }
+.cm-tag--dim   { opacity: .6; }
+.cm-tag--blue  { color: var(--cm-blue);  border-color: var(--cm-blue-border);  background: var(--cm-blue-dim); }
+.cm-tag--live  { color: var(--cm-green); border-color: var(--cm-green-border); background: var(--cm-green-dim); }
+.cm-tag--armed { color: var(--cm-amber); border-color: var(--cm-amber-border); background: var(--cm-amber-dim); }
+.cm-tag--running { color: var(--cm-green); border-color: var(--cm-green-border); background: var(--cm-green-dim); }
+.cm-tag--idle  { color: var(--cm-muted); }
 
-.cm-campaign-pill--armed {
-  color: var(--_amber);
-  border-color: rgba(245,158,11,.28);
-  background: rgba(245,158,11,.08);
-}
-
-.cm-campaign-pill--running {
-  color: var(--_green);
-  border-color: rgba(16,185,129,.28);
-  background: rgba(16,185,129,.08);
-}
-
-.cm-event-row__status--sched {
-  display: flex; align-items: center; gap: 0.3rem;
-  color: var(--_blue);
-}
-.cm-event-row__status--live {
-  display: flex; align-items: center; gap: 0.35rem;
-  color: var(--_green);
-}
 .cm-live-dot {
   width: 5px; height: 5px;
+  background: var(--cm-green);
   border-radius: 50%;
-  background: var(--_green);
-  box-shadow: 0 0 6px var(--_green);
-  animation: cm-pulse 2s ease-in-out infinite;
+  box-shadow: 0 0 6px var(--cm-green);
+  animation: cmOrb 2s ease-in-out infinite;
+  flex-shrink: 0;
 }
 
-/* Progress col */
-.cm-event-row__prog { display: flex; flex-direction: column; gap: 0.4rem; }
-.cm-event-row__prog-labels {
+/* Quick stats */
+.cm-card__qstats {
   display: flex;
-  justify-content: space-between;
-  font-family: var(--_mono);
-  font-size: 0.68rem;
-  color: var(--_muted);
+  gap: .9rem;
 }
-.cm-event-row__pct { color: var(--_blue); font-weight: 600; }
-
-/* Quick stats col */
-.cm-event-row__qstats { display: flex; gap: 1rem; justify-content: center; }
-.cm-qstat { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; }
-.cm-qstat__label {
-  font-size: 0.55rem;
-  font-weight: 800;
+.cm-qs { display: flex; flex-direction: column; align-items: center; gap: .1rem; }
+.cm-qs__l {
+  font-family: var(--cm-font);
+  font-size: .5rem;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--_muted);
+  letter-spacing: .1em;
+  color: var(--cm-muted);
+  opacity: .6;
 }
-.cm-qstat__val {
-  font-family: var(--_mono);
-  font-size: 0.9rem;
+.cm-qs__v {
+  font-family: var(--cm-font);
+  font-size: .88rem;
   font-weight: 700;
 }
-.cm-qstat__val--blue  { color: var(--_blue); }
-.cm-qstat__val--green { color: var(--_green); }
-.cm-qstat__val--amber { color: var(--_amber); }
 
-/* Actions col */
-.cm-event-row__actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
-.cm-inline-form { display: inline; }
+/* Actions */
+.cm-card__actions { display: flex; gap: .4rem; }
+.cm-inline { display: inline; }
 
-.cm-action-btn {
-  width: 36px; height: 36px;
-  border-radius: 10px;
-  background: var(--_glass);
-  border: 1px solid var(--_b);
-  color: var(--_text);
+.cm-action {
+  width: 34px; height: 34px;
+  border-radius: 9px;
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-muted);
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
   text-decoration: none;
-  transition: var(--_t);
+  transition: var(--cm-t);
   flex-shrink: 0;
 }
-.cm-action-btn:hover {
-  background: rgba(59,130,246,.12);
-  border-color: rgba(59,130,246,.35);
-  color: var(--_blue);
+.cm-action:hover {
+  background: var(--cm-blue-dim);
+  border-color: var(--cm-blue-border);
+  color: var(--cm-blue);
 }
-.cm-action-btn--danger { background: rgba(239,68,68,.06); border-color: rgba(239,68,68,.15); color: var(--_red); }
-.cm-action-btn--danger:hover { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.4); }
+.cm-action--go:hover { color: var(--cm-green); background: var(--cm-green-dim); border-color: var(--cm-green-border); }
+.cm-action--del { background: var(--cm-red-dim); border-color: var(--cm-red-border); color: var(--cm-red); }
+.cm-action--del:hover { background: rgba(239,68,68,.2); }
 
-/* ══════════════════════════════════════
-   INTELLIGENCE SIDEBAR
-══════════════════════════════════════ */
-.cm-intel-card {
-  background: var(--_card);
-  border: 1px solid var(--_b);
-  border-radius: var(--_r);
+/* Card bottom: progress + countdown */
+.cm-card__bottom {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: .75rem 1.25rem;
+  border-top: 1px solid var(--cm-border);
+  background: rgba(0,0,0,.06);
+}
+
+.cm-card__prog { flex: 1; }
+.cm-card__prog-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: .35rem;
+}
+.cm-card__prog-label {
+  font-family: var(--cm-font);
+  font-size: .55rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--cm-muted);
+}
+.cm-card__prog-nums {
+  font-family: var(--cm-font);
+  font-size: .65rem;
+  color: var(--cm-muted);
+  display: flex;
+  gap: .5rem;
+}
+.cm-card__prog-pct { color: var(--cm-blue); }
+
+/* Countdown */
+.cm-countdown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .1rem;
+  flex-shrink: 0;
+}
+.cm-countdown__label {
+  font-family: var(--cm-font);
+  font-size: .52rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--cm-muted);
+}
+.cm-countdown__clock {
+  font-family: var(--cm-font);
+  font-size: .88rem;
+  font-weight: 700;
+  color: var(--cm-amber);
+  letter-spacing: .04em;
+  min-width: 80px;
+  text-align: right;
+}
+.cm-countdown__clock--live { color: var(--cm-green); }
+
+/* ── SIDEBAR ──────────────────────── */
+.cm-widget {
+  background: var(--cm-card);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-r);
   overflow: hidden;
+  margin-bottom: .75rem;
   position: sticky;
   top: 1.5rem;
 }
-.cm-intel-card__head {
+.cm-widget + .cm-widget { position: static; }
+
+.cm-widget__head {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  padding: 0.9rem 1.1rem;
-  border-bottom: 1px solid var(--_b);
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--_text);
+  gap: .45rem;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--cm-border);
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--cm-text);
 }
-.cm-intel-card__sub {
-  font-size: 0.63rem;
-  font-weight: 500;
-  color: var(--_muted);
+.cm-widget__sub {
+  font-size: .6rem;
+  color: var(--cm-muted);
   margin-left: auto;
+  font-weight: 400;
 }
-.cm-intel-card__body { padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.85rem; }
+.cm-widget__body { padding: .9rem 1rem; display: flex; flex-direction: column; gap: .7rem; }
+.cm-widget__empty { font-size: .75rem; color: var(--cm-muted); margin: 0; opacity: .6; }
 
-.cm-cat-item { display: flex; flex-direction: column; gap: 0.3rem; }
-.cm-cat-item__row { display: flex; justify-content: space-between; align-items: center; }
-.cm-cat-item__name  { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
-.cm-cat-item__count { font-family: var(--_mono); font-size: 0.65rem; color: var(--_muted); }
+.cm-cat { display: flex; flex-direction: column; gap: .28rem; }
+.cm-cat__row { display: flex; justify-content: space-between; align-items: center; }
+.cm-cat__name { font-size: .73rem; font-weight: 600; letter-spacing: .03em; }
+.cm-cat__count { font-family: var(--cm-font); font-size: .6rem; color: var(--cm-muted); }
 
-/* ══════════════════════════════════════
-   BUTTONS
-══════════════════════════════════════ */
+.cm-upcoming { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.cm-upcoming__name { font-size: .75rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.cm-upcoming__time { font-family: var(--cm-font); font-size: .6rem; color: var(--cm-amber); white-space: nowrap; flex-shrink: 0; }
+
+/* ── BUTTONS ──────────────────────── */
 .cm-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  font-family: var(--_ui);
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 0.6rem 1.2rem;
-  border-radius: var(--_rsm);
+  gap: .4rem;
+  font-family: var(--cm-font);
+  font-size: .75rem;
+  font-weight: 400;
+  padding: .55rem 1.1rem;
+  border-radius: var(--cm-rsm);
   border: 1px solid transparent;
   cursor: pointer;
-  transition: var(--_t);
+  transition: var(--cm-t);
   text-decoration: none;
   white-space: nowrap;
   line-height: 1;
 }
-.cm-btn:disabled { opacity: .4; cursor: not-allowed; }
+.cm-btn:disabled { opacity: .35; cursor: not-allowed; }
 
 .cm-btn--primary {
-  background: var(--_blue);
-  border-color: var(--_blue);
+  background: var(--cm-blue);
+  border-color: var(--cm-blue);
   color: #fff;
 }
-.cm-btn--primary:hover:not(:disabled) { background: #2563eb; box-shadow: 0 0 24px rgba(59,130,246,.4); }
+.cm-btn--primary:hover:not(:disabled) { background: #2563eb; box-shadow: 0 0 20px rgba(59,130,246,.35); }
 
 .cm-btn--outline {
   background: transparent;
-  border-color: var(--_bhi);
-  color: var(--_text);
+  border-color: var(--cm-border-hi);
+  color: var(--cm-text);
 }
-.cm-btn--outline:hover:not(:disabled) { background: var(--_glass); border-color: var(--_blue); color: var(--_blue); }
+.cm-btn--outline:hover:not(:disabled) { background: rgba(255,255,255,.05); border-color: var(--cm-blue-border); color: var(--cm-blue); }
 
 .cm-btn--ghost {
   background: none;
-  border-color: var(--_b);
-  color: var(--_muted);
+  border-color: var(--cm-border);
+  color: var(--cm-muted);
 }
-.cm-btn--ghost:hover { border-color: var(--_bhi); color: var(--_text); }
-
-.cm-btn--flex  { flex: 1; }
-.cm-btn--flex2 { flex: 2; }
+.cm-btn--ghost:hover { border-color: var(--cm-border-hi); color: var(--cm-text); }
 
 .cm-icon-btn {
-  background: none; border: 1px solid var(--_b); color: var(--_muted);
-  border-radius: var(--_rsm); width: 30px; height: 30px;
+  background: none; border: 1px solid var(--cm-border); color: var(--cm-muted);
+  border-radius: var(--cm-rsm); width: 30px; height: 30px;
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: var(--_t); padding: 0; flex-shrink: 0;
+  cursor: pointer; transition: var(--cm-t); padding: 0;
 }
-.cm-icon-btn:hover { border-color: var(--_bhi); color: var(--_text); }
+.cm-icon-btn:hover { border-color: var(--cm-border-hi); color: var(--cm-text); }
 
-/* ══════════════════════════════════════
-   MODAL
-══════════════════════════════════════ */
+/* ── MODAL ─────────────────────────── */
 .cm-modal {
   display: none;
   position: fixed; inset: 0;
   z-index: 1000;
   align-items: center; justify-content: center;
-  height: 100vh;
-  overflow: auto
+  overflow: auto; padding: 1rem;
 }
 .cm-modal[style*="flex"] { display: flex !important; }
-
 .cm-modal__backdrop {
-  position: absolute; inset: 0;
-  background: rgba(0,0,0,.7);
-  backdrop-filter: blur(8px);
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.75);
+  backdrop-filter: blur(10px);
 }
 .cm-modal__box {
   position: relative;
-  background: var(--_surf);
-  border: 1px solid var(--_bhi);
-  border-radius: var(--_r);
-  width: 100%;
-  max-width: 700px;
-  max-height: 90vh;
+  background: var(--cm-surf);
+  border: 1px solid var(--cm-border-hi);
+  border-radius: var(--cm-r);
+  width: 100%; max-width: 660px;
+  max-height: 88vh;
   display: flex; flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 32px 80px -16px rgba(0,0,0,.75);
-  animation: cm-pop .25s cubic-bezier(.34,1.56,.64,1) both;
+  box-shadow: 0 40px 100px -20px rgba(0,0,0,.8);
+  animation: cmPop .25s cubic-bezier(.34,1.56,.64,1) both;
 }
-@keyframes cm-pop {
-  from { opacity: 0; transform: scale(.95) translateY(-12px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
+@keyframes cmPop {
+  from{opacity:0;transform:scale(.94)translateY(-10px)}
+  to{opacity:1;transform:scale(1)translateY(0)}
 }
 
 .cm-modal__head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 1.5rem 1.75rem;
-  border-bottom: 1px solid var(--_b);
+  padding: 1.4rem 1.6rem;
+  border-bottom: 1px solid var(--cm-border);
   flex-shrink: 0;
   gap: 1rem;
 }
-.cm-modal__title { font-size: 1.1rem; font-weight: 800; margin: 0 0 0.2rem; letter-spacing: -0.02em; }
-.cm-modal__sub   { font-size: 0.76rem; color: var(--_muted); margin: 0; }
+.cm-modal__title { font-size: 1rem; font-weight: 700; margin: 0 0 .18rem; letter-spacing: -.02em; }
+.cm-modal__sub   { font-size: .73rem; color: var(--cm-muted); margin: 0; }
 
 /* Form */
 .cm-form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.cm-form__body {
-  flex: 1; overflow-y: auto;
-  padding: 1.5rem 1.75rem;
-  min-height: 0;
-}
+.cm-form__body { flex: 1; overflow-y: auto; padding: 0 1.6rem; min-height: 0; }
 .cm-form__body::-webkit-scrollbar { width: 4px; }
-.cm-form__body::-webkit-scrollbar-thumb { background: var(--_bhi); border-radius: 2px; }
+.cm-form__body::-webkit-scrollbar-thumb { background: var(--cm-border-hi); border-radius: 2px; }
 
-.cm-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.cm-fg { display: flex; flex-direction: column; gap: 0.4rem; }
+.cm-form__section { padding: 1.2rem 0; border-bottom: 1px solid var(--cm-border); }
+.cm-form__section:last-child { border-bottom: none; }
+.cm-form__section-label {
+  display: block;
+  font-family: var(--cm-font);
+  font-size: .58rem;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: var(--cm-blue);
+  margin-bottom: .8rem;
+}
+.cm-form__grid { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; }
+.cm-fg { display: flex; flex-direction: column; gap: .3rem; }
 .cm-fg--full { grid-column: 1 / -1; }
+.cm-hint { font-family: var(--cm-font); font-size: .58rem; color: var(--cm-muted); opacity: .6; }
 
 .cm-label {
-  font-size: 0.63rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
+  font-family: var(--cm-font);
+  font-size: .58rem;
+  font-weight: 400;
+  letter-spacing: .1em;
   text-transform: uppercase;
-  color: var(--_muted);
+  color: var(--cm-muted);
 }
 .cm-input {
-  background: var(--_bg);
-  border: 1px solid var(--_bhi);
-  border-radius: var(--_rsm);
-  color: var(--_text);
-  font-family: var(--_ui);
-  font-size: 0.85rem;
-  padding: 0.65rem 0.9rem;
+  background: var(--cm-bg);
+  border: 1px solid var(--cm-border-hi);
+  border-radius: var(--cm-rsm);
+  color: var(--cm-text);
+  font-family: var(--cm-sans);
+  font-size: .82rem;
+  padding: .6rem .85rem;
   width: 100%; box-sizing: border-box;
-  outline: none; transition: var(--_t);
+  outline: none; transition: var(--cm-t);
 }
-.cm-input:focus { border-color: var(--_blue); box-shadow: 0 0 0 3px rgba(59,130,246,.1); }
-.cm-input::placeholder { color: var(--_muted); opacity: .45; }
-.cm-input--mono { font-family: var(--_mono); font-size: 0.77rem; }
+.cm-input:focus { border-color: var(--cm-blue); box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.cm-input::placeholder { color: var(--cm-muted); opacity: .4; }
+.cm-mono { font-family: var(--cm-font); font-size: .75rem; }
 
 .cm-sel-wrap { position: relative; }
 .cm-sel { appearance: none; padding-right: 2rem; cursor: pointer; }
-.cm-sel-arr { position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); color: var(--_muted); pointer-events: none; }
+.cm-sel-arr { position: absolute; right: .7rem; top: 50%; transform: translateY(-50%); color: var(--cm-muted); pointer-events: none; }
 
-/* Agent grid — pill style */
+/* Agents */
 .cm-agent-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 0.55rem;
-  max-height: 220px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: .5rem;
+  max-height: 190px;
   overflow-y: auto;
 }
 .cm-agent-grid::-webkit-scrollbar { width: 4px; }
-.cm-agent-grid::-webkit-scrollbar-thumb { background: var(--_bhi); border-radius: 2px; }
-
+.cm-agent-grid::-webkit-scrollbar-thumb { background: var(--cm-border-hi); border-radius: 2px; }
 .cm-agent { cursor: pointer; }
 .cm-agent input { display: none; }
-
 .cm-agent__pill {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.75rem 0.9rem;
-  background: var(--_glass);
-  border: 1px solid var(--_b);
-  border-radius: var(--_rsm);
-  transition: var(--_t);
+  display: flex; flex-direction: column; gap: .18rem;
+  padding: .65rem .85rem;
+  background: rgba(255,255,255,.03);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-rsm);
+  transition: var(--cm-t);
 }
-.cm-agent:hover .cm-agent__pill {
-  background: rgba(255,255,255,.04);
-  border-color: var(--_bhi);
-}
-.cm-agent input:checked ~ .cm-agent__pill {
-  background: rgba(59,130,246,.1);
-  border-color: rgba(59,130,246,.35);
-}
+.cm-agent:hover .cm-agent__pill { border-color: var(--cm-border-hi); background: rgba(255,255,255,.05); }
+.cm-agent input:checked ~ .cm-agent__pill { background: var(--cm-blue-dim); border-color: var(--cm-blue-border); }
+.cm-agent__name { font-size: .78rem; font-weight: 600; }
+.cm-agent__type { font-family: var(--cm-font); font-size: .55rem; text-transform: uppercase; letter-spacing: .08em; color: var(--cm-muted); opacity: .7; }
+.cm-agent__type--bridge { color: var(--cm-blue); opacity: 1; }
 
-.cm-agent__name { font-size: 0.8rem; font-weight: 700; }
-.cm-agent__type {
-  font-size: 0.58rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--_muted);
-  opacity: .7;
-}
-.cm-agent__type--bridge { color: var(--_blue); opacity: 1; }
-
-.cm-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  cursor: pointer;
-}
-
+/* Toggle */
+.cm-toggle { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; }
 .cm-toggle input { display: none; }
-
 .cm-toggle__track {
-  position: relative;
-  width: 36px;
-  height: 20px;
+  position: relative; width: 34px; height: 18px;
   border-radius: 999px;
-  background: var(--_glass);
-  border: 1px solid var(--_bhi);
-}
-
-.cm-toggle__track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--_muted);
-  transition: var(--_t);
-}
-
-.cm-toggle input:checked + .cm-toggle__track {
-  background: rgba(59,130,246,.12);
-  border-color: rgba(59,130,246,.35);
-}
-
-.cm-toggle input:checked + .cm-toggle__track::after {
-  transform: translateX(16px);
-  background: var(--_blue);
-}
-
-.cm-toggle__text {
-  font-size: 0.78rem;
-  color: var(--_muted);
-}
-
-/* Sticky footer */
-.cm-form__footer {
-  display: flex;
-  gap: 0.75rem;
+  background: rgba(255,255,255,.06);
+  border: 1px solid var(--cm-border-hi);
   flex-shrink: 0;
-  padding: 1rem 1.75rem 1.25rem;
-  border-top: 1px solid var(--_b);
-  background: var(--_surf);
+}
+.cm-toggle__track::after {
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--cm-muted); transition: var(--cm-t);
+}
+.cm-toggle input:checked + .cm-toggle__track { background: var(--cm-blue-dim); border-color: var(--cm-blue-border); }
+.cm-toggle input:checked + .cm-toggle__track::after { transform: translateX(16px); background: var(--cm-blue); }
+.cm-toggle__text { font-size: .78rem; color: var(--cm-muted); }
+
+.cm-form__footer {
+  display: flex; gap: .65rem; flex-shrink: 0;
+  padding: .9rem 1.6rem 1.1rem;
+  border-top: 1px solid var(--cm-border);
+  background: var(--cm-surf);
+  justify-content: flex-end;
 }
 
-/* ══════════════════════════════════════
-   RESPONSIVE
-══════════════════════════════════════ */
+/* ── RESPONSIVE ───────────────────── */
 @media (max-width: 1100px) {
   .cm-stats { grid-template-columns: 1fr 1fr; }
-  .cm-stat--wide { grid-column: 1 / -1; flex-direction: row; }
+  .cm-stat:first-child { grid-column: 1 / -1; flex-direction: row; }
   .cm-dash-grid { grid-template-columns: 1fr; }
-  .cm-intel-card { position: static; }
-  .cm-intel-card__body { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; }
+  .cm-widget { position: static; }
+  .cm-widget:first-child { position: static; }
+  .cm-sidebar { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .cm-widget { margin-bottom: 0; }
 }
 
-/* Tablet — 768px */
-@media (max-width: 768px) {
-  .cm-root { padding: 1.5rem 1.25rem 4rem; }
-  .cm-event-row {
-    grid-template-columns: 48px 1fr auto;
-    grid-template-rows: auto auto;
-    gap: 0.7rem 1rem;
-    padding: 1rem 1.1rem;
-  }
-  .cm-event-row__prog   { grid-column: 2 / 4; }
-  .cm-event-row__qstats { display: none; }
-  .cm-event-row__actions { grid-row: 1; grid-column: 3; align-self: start; }
+@media (max-width: 860px) {
+  .cm-card__top { grid-template-columns: 42px 1fr auto; }
+  .cm-card__qstats { display: none; }
+  .cm-card__actions { grid-column: 3; }
 }
 
-/* Mobile — 640px */
 @media (max-width: 640px) {
-  .cm-root { padding: 1rem 0.85rem 4rem; }
-  .cm-header { flex-direction: column; align-items: flex-start; gap: 0.85rem; }
+  .cm-header__row { flex-direction: column; align-items: flex-start; }
   .cm-header__actions { width: 100%; }
   .cm-header__actions .cm-btn { flex: 1; justify-content: center; }
-  .cm-title { font-size: 2rem; }
-  .cm-stats { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .cm-stat { padding: 1rem; gap: 0.75rem; }
-  .cm-stat__icon { width: 38px; height: 38px; font-size: 1.1rem; }
-  .cm-modal__box { max-width: 100%; max-height: 95vh; border-radius: var(--_rsm); }
-  .cm-modal__head { padding: 1rem 1.1rem; }
-  .cm-form__body { padding: 1rem 1.1rem; }
-  .cm-form__footer { padding: 0.85rem 1.1rem 1rem; }
+  .cm-stats { grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .cm-stat:first-child { grid-column: 1 / -1; }
+  .cm-card__bottom { flex-direction: column; align-items: stretch; gap: .7rem; }
+  .cm-countdown { align-items: flex-start; flex-direction: row; justify-content: space-between; align-items: center; }
+  .cm-countdown__clock { text-align: left; }
+  .cm-sidebar { grid-template-columns: 1fr; }
+  .cm-modal__box { max-height: 94vh; }
   .cm-form__grid { grid-template-columns: 1fr; }
   .cm-fg--full { grid-column: 1; }
 }
 
-/* Small mobile — 480px */
 @media (max-width: 480px) {
-  .cm-root { padding: 0.85rem 0.65rem 4rem; }
-  .cm-stats { grid-template-columns: 1fr; }
-  .cm-stat--wide { grid-column: 1; }
-  .cm-event-row {
-    grid-template-columns: 44px 1fr;
-    grid-template-rows: auto auto auto;
-    gap: 0.55rem 0.85rem;
-    padding: 0.9rem 1rem;
-  }
-  .cm-event-row__actions {
-    grid-column: 2; justify-content: flex-start;
-  }
-  .cm-event-row__prog { grid-column: 1 / -1; }
-  .cm-event-row__qstats { display: none; }
+  .cm-root { padding: .85rem .75rem 5rem; }
+  .cm-stats { grid-template-columns: 1fr 1fr; }
+  .cm-card__top { grid-template-columns: 40px 1fr; grid-template-rows: auto auto; }
+  .cm-card__actions { grid-row: 1; grid-column: 2; justify-content: flex-end; }
+  .cm-card__name { padding-right: 3rem; }
+  .cm-card__tags { flex-wrap: wrap; }
+  .cm-modal__box { max-height: 96vh; }
+  .cm-modal__head { padding: 1rem 1.1rem; }
+  .cm-form__body { padding: 0 1.1rem; }
+  .cm-form__footer { padding: .8rem 1.1rem 1rem; }
 }
 </style>
 
 <script>
+/* ── Clock ───────────────────────────────── */
+function tickClock() {
+  const el = document.getElementById('live-clock');
+  if (!el) return;
+  const now = new Date();
+  el.textContent = now.toTimeString().slice(0, 8);
+}
+tickClock();
+setInterval(tickClock, 1000);
+
+/* ── Countdown / elapsed timers ─────────── */
+function formatDuration(ms) {
+  if (ms < 0) return '00:00:00';
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+
+function formatDurationShort(ms) {
+  if (ms < 0) return 'now';
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return `${h}h ${rm}m`;
+}
+
+function tickCountdowns() {
+  const now = Date.now();
+  document.querySelectorAll('[id^="countdown-"]').forEach(el => {
+    const id = el.id.replace('countdown-', '');
+    const status = el.dataset.status;
+    const scheduled = el.dataset.scheduled;
+    const clockEl = document.getElementById(`countdown-clock-${id}`);
+    if (!clockEl) return;
+
+    if (status === 'Scheduled' && scheduled) {
+      const target = new Date(scheduled).getTime();
+      const diff = target - now;
+      if (diff > 0) {
+        clockEl.textContent = formatDuration(diff);
+      } else {
+        clockEl.textContent = 'Starting…';
+        clockEl.className = 'cm-countdown__clock cm-countdown__clock--live';
+      }
+    }
+  });
+
+  document.querySelectorAll('[id^="upcoming-time-"]').forEach(el => {
+    const ts = el.dataset.ts;
+    if (!ts) return;
+    const target = new Date(ts).getTime();
+    const diff = target - now;
+    el.textContent = diff > 0 ? `in ${formatDurationShort(diff)}` : 'starting';
+  });
+}
+
+tickCountdowns();
+setInterval(tickCountdowns, 1000);
+
+/* ── Modal ───────────────────────────────── */
 function openModal(id) {
   document.getElementById(id).style.display = 'flex';
   document.body.style.overflow = 'hidden';
@@ -1139,7 +1246,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* ── Live stat polling ───────────────────────── */
+/* ── Autosolve toggle ────────────────────── */
 async function toggleEventAutosolve(eventId, shouldStart) {
   const btn = document.getElementById(`${shouldStart ? 'autosolve-start' : 'autosolve-stop'}-${eventId}`);
   if (btn) btn.disabled = true;
@@ -1159,6 +1266,7 @@ async function toggleEventAutosolve(eventId, shouldStart) {
   }
 }
 
+/* ── Live stat polling ───────────────────── */
 async function updateEventStats() {
   try {
     const resp = await fetch('/api/ctf/events/stats');
@@ -1173,20 +1281,21 @@ async function updateEventStats() {
       const rk   = document.getElementById(`stat-rank-${e.id}`);
       const pill = document.getElementById(`autosolve-pill-${e.id}`);
       if (text) text.textContent = `${e.solved_count}/${e.challenge_count}`;
-      if (bar)  bar.style.width  = `${(e.challenge_count ? e.solved_count / e.challenge_count * 100 : 0).toFixed(1)}%`;
+      if (bar)  bar.style.width  = `${e.challenge_count ? (e.solved_count / e.challenge_count * 100).toFixed(1) : 0}%`;
       if (dl)   dl.textContent   = e.stats.downloaded;
       if (ai)   ai.textContent   = e.stats.active;
       if (ok)   ok.textContent   = e.stats.solved;
-      if (rk)   rk.textContent   = e.current_rank ? `#${e.current_rank}` : (e.team_name ? '--' : 'Unset');
+      if (rk)   rk.textContent   = e.current_rank ? `#${e.current_rank}` : (e.team_name ? '--' : '—');
       if (pill) {
-        pill.className = 'cm-campaign-pill';
+        pill.className = 'cm-tag';
         if (e.stats.autosolve?.running) {
-          pill.classList.add('cm-campaign-pill--running');
-          pill.textContent = 'autosolve: live';
+          pill.classList.add('cm-tag--running');
+          pill.textContent = '⚡ autosolve: live';
         } else if (e.stats.autosolve?.enabled) {
-          pill.classList.add('cm-campaign-pill--armed');
-          pill.textContent = 'autosolve: armed';
+          pill.classList.add('cm-tag--armed');
+          pill.textContent = '⚙ autosolve: armed';
         } else {
+          pill.classList.add('cm-tag--idle');
           pill.textContent = 'autosolve: idle';
         }
       }
