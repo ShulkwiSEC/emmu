@@ -40,7 +40,7 @@ sys.modules.setdefault("cai.sdk.agents.items", items_mock)
 
 from core.ctf.emmuaterasu.coordinator import EmmuaterasuCoordinator
 from core.ctf.emmuaterasu.models import EmmuaterasuBackend
-from core.ctf.emmuaterasu.prompts import build_critic_prompt, build_role_prompt, phase_plan
+from core.ctf.prompt_engine import build_critic_prompt, build_role_prompt, phase_plan
 
 for module_name in [
     "core.core.bridges.manager",

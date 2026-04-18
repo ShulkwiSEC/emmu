@@ -7,7 +7,7 @@ from core.ctf.emmuaterasu.backends import execute_backend, get_max_emmuaterasu_w
 from core.ctf.emmuaterasu.loop_detect import ResponseLoopDetector
 from core.ctf.emmuaterasu.message_bus import EmmuaterasuBus
 from core.ctf.emmuaterasu.models import EmmuaterasuBackend, EmmuaterasuResult, EmmuaterasuTurn
-from core.ctf.emmuaterasu.prompts import (
+from core.ctf.prompt_engine import (
     build_critic_prompt,
     build_manager_prompt,
     build_role_prompt,

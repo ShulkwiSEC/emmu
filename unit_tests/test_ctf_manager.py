@@ -285,9 +285,11 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         with patch.object(manager, "_summarize_similar_solves", return_value=""):
             prompt = manager._build_prompt(chall, event, "/tmp/workspace")
         self.assertIn("No downloadable attachments were recorded", prompt)
+        self.assertIn("EMMU_SCOPE.txt", prompt)
         self.assertIn("CHALLENGE SCOPE GUARD", prompt)
         self.assertIn("Do not inspect sibling challenge folders", prompt)
         self.assertIn("remote service", prompt.lower())
+        self.assertIn("remote target", prompt)
 
     def test_build_prompt_rewrites_localhost_connection_info(self):
         manager = CTFManager()
@@ -360,8 +362,11 @@ class TestCTFManagerSolverReset(unittest.TestCase):
         )
         event = SimpleNamespace(name="Event")
         manifest = manager._build_scope_manifest_text(chall, event, "/tmp/workspace")
+        self.assertIn("EMMU_SCOPE.txt is the main scope brief", manifest)
+        self.assertIn("workspace/EMMU_SCOPE.txt", manifest)
         self.assertIn("If distfiles is empty and platform attachments are none", manifest)
         self.assertIn("Do not inspect sibling challenge folders", manifest)
+        self.assertIn("remote target", manifest)
 
 
 class TestCTFManagerAsync(unittest.IsolatedAsyncioTestCase):

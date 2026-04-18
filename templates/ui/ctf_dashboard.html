@@ -893,10 +893,8 @@
   border-radius: var(--cm-r);
   overflow: hidden;
   margin-bottom: .75rem;
-  position: sticky;
-  top: 1.5rem;
 }
-.cm-widget + .cm-widget { position: static; }
+
 
 .cm-widget__head {
   display: flex;
@@ -1207,13 +1205,16 @@ function tickCountdowns() {
     if (!clockEl) return;
 
     if (status === 'Scheduled' && scheduled) {
-      const target = new Date(scheduled).getTime();
+      const target = new Date(scheduled.replace(' ', 'T')).getTime();
+      if (isNaN(target)) {
+        return;
+      }
       const diff = target - now;
       if (diff > 0) {
         clockEl.textContent = formatDuration(diff);
       } else {
         clockEl.textContent = 'Starting…';
-        clockEl.className = 'cm-countdown__clock cm-countdown__clock--live';
+        setTimeout(() => window.location.reload(), 2000);
       }
     }
   });
@@ -1221,9 +1222,19 @@ function tickCountdowns() {
   document.querySelectorAll('[id^="upcoming-time-"]').forEach(el => {
     const ts = el.dataset.ts;
     if (!ts) return;
-    const target = new Date(ts).getTime();
+    const target = new Date(ts.replace(' ', 'T')).getTime();
+    if (isNaN(target)) {
+      return;
+    }
     const diff = target - now;
-    el.textContent = diff > 0 ? `in ${formatDurationShort(diff)}` : 'starting';
+    if (diff > 0) {
+      el.textContent = `in ${formatDurationShort(diff)}`;
+    } else if (diff > -60000) {
+      el.textContent = 'Starting…';
+      el.style.color = 'var(--cm-green)';
+    } else {
+      el.closest('.cm-upcoming').remove();
+    }
   });
 }
 
