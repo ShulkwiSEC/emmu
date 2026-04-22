@@ -18,7 +18,6 @@ import asyncio
 import json
 import time
 import yaml
-from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Callable, Any, Optional, Tuple
 from urllib.parse import quote, urljoin, urlparse
 from pathlib import Path
@@ -53,14 +52,14 @@ if PLUGIN_REGISTRY:
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="exposure_audit",
         name="Security Audits",
-        icon="🔍",
+        icon="??",
         color="blue",
         render_js='''
         const sev = (it.severity || 'info').toLowerCase();
         const sc = (sev === 'critical' || sev === 'high') ? 'sev-critical-b sev-high-b' : (sev === 'medium' ? 'sev-medium-b' : 'sev-info-b');
         return `<div class="finding-card sev-${sev}">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.45rem;">
-            <div style="font-family:'Space Mono',monospace;font-size:0.78rem;font-weight:800;color:white;">🔍 ${it.type}</div>
+            <div style="font-family:'Space Mono',monospace;font-size:0.78rem;font-weight:800;color:white;">?? ${it.type}</div>
             <span class="sev-badge ${sc}">${sev.toUpperCase()}</span>
           </div>
           <div style="font-size:0.7rem;color:var(--text-secondary);margin-bottom:0.4rem;"><strong style="color:var(--primary-color);">URL:</strong> <code>${it.url}</code></div>
@@ -71,27 +70,17 @@ if PLUGIN_REGISTRY:
     )
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="js_recon",
-        name="JS & Secrets",
-        icon="📜",
+        name="JS Assets",
+        icon="??",
         color="yellow",
         render_js='''
-        if (it.type === "secret") {
-            return `<div class="finding-card" style="border-left: 3px solid #fbbf24;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
-                <strong style="color:#fbbf24;font-size:0.8rem;">🔑 Secret Found</strong>
-                <span class="sev-badge sev-critical-b">CRITICAL</span>
-              </div>
-              <div style="font-size:0.7rem;color:var(--text-secondary);margin-bottom:0.4rem;"><strong style="color:var(--primary-color);">Source:</strong> <code>${it.source}</code></div>
-              <div style="background:rgba(0,0,0,0.3);border-radius:6px;padding:0.6rem;font-family:'Space Mono',monospace;font-size:0.72rem;color:white;word-break:break-all;border:1px solid rgba(251,191,36,0.2);">${it.detail}</div>
-            </div>`;
-        }
-        return `<div class="finding-card"><strong>📜 JS Asset</strong><br/><code>${it.url}</code></div>`;
+        return `<div class="finding-card"><strong>JS Asset</strong><br/><code>${it.url || it.source || ''}</code></div>`;
         '''
     )
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="api_mapper",
         name="API Routes",
-        icon="🗺️",
+        icon="???",
         color="green",
         render_js='return `<div class="finding-card"><strong>Route:</strong> <code style="color:#34d399;">${it.route}</code><br/><small style="color:var(--text-secondary);">Source: ${it.source}</small></div>`;'
     )
@@ -99,14 +88,9 @@ if PLUGIN_REGISTRY:
 # ── Config-driven paths ───────────────────────────────────────────────────────
 
 _GO_PATHS = Config.GO_BIN_PATH
-_THREAD_POOL = ThreadPoolExecutor(max_workers=8)
 _SAFE_HEADERS = {"Accept-Encoding": "gzip, deflate", "User-Agent": "Mozilla/5.0"}
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
-
-async def _run_sync_in_thread(func, *args):
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(_THREAD_POOL, func, *args)
 
 def _normalize_url(ep: str, origin: str) -> str:
     if not ep: return ""
@@ -531,8 +515,7 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
 
 @register_step("js_recon")
 async def step_js_recon(ctx: ScanContext, batch: List[str], tm) -> None:
-    """Consolidated JS asset discovery, LinkFinding, and Secret Hunting."""
-    from core.bugbounty.utils.tools.secretfinder import secretfinder_scan
+    """Consolidated JS asset discovery and LinkFinder-based endpoint extraction."""
     from core.bugbounty.utils.tools.linkfinder import linkfinder_scan
 
     JS_EXTS = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx"}
@@ -555,12 +538,11 @@ async def step_js_recon(ctx: ScanContext, batch: List[str], tm) -> None:
 
     if not js_urls: return
 
-    # 2. Second pass: Deep Analysis (LinkFinder + SecretFinder)
+    # 2. Second pass: Deep Analysis (LinkFinder only)
     sem = asyncio.Semaphore(10)
     async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=40, limit_per_host=6, ssl=False), headers=_SAFE_HEADERS) as session:
         async def _process(url: str):
             async with sem:
-                # LinkFinder
                 try:
                     endpoints = await linkfinder_scan(session, url)
                     for item in endpoints:
@@ -570,23 +552,6 @@ async def step_js_recon(ctx: ScanContext, batch: List[str], tm) -> None:
                             tm.add_endpoint(ctx.target_id, normalize_endpoint_url(ep))
                 except Exception as e:
                     logger.debug(f"linkfinder processing failed for {url}: {e}")
-
-                # SecretFinder
-                try:
-                    secrets = await _run_sync_in_thread(secretfinder_scan, url)
-                    for s in secrets:
-                        kind = s.get("name", "secret") if isinstance(s, dict) else "secret"
-                        val = s.get("matched", str(s)) if isinstance(s, dict) else str(s)
-                        tm.add_secret(ctx.target_id, f"[{kind}] {val} (source: {url})")
-                        tm.add_finding(ctx.target_id, "critical", f"Verified Secret Leak ({kind})", f"Source: {url}\nMatch: {val}")
-                        tm.add_plugin_data(ctx.target_id, "js_recon", {
-                            "type": "secret", 
-                            "detail": f"[{kind.upper()}] Found potential secret in JS source.",
-                            "source": url,
-                            "match": val
-                        })
-                except Exception as e:
-                    logger.debug(f"secretfinder processing failed for {url}: {e}")
 
         await asyncio.gather(*(_process(u) for u in js_urls[:50]))
 
