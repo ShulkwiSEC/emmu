@@ -381,6 +381,12 @@
   .finding-card.sev-critical, .finding-card.sev-high { border-left-color: var(--danger-color); }
   .finding-card.sev-medium { border-left-color: var(--warning-color); }
   .finding-card.sev-low, .finding-card.sev-info { border-left-color: var(--success-color); }
+  .finding-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
   .finding-name { font-size: 0.9rem; font-weight: 800; color: white; margin-bottom: 0.25rem; }
   .finding-desc {
     font-size: 0.75rem; color: var(--text-secondary); line-height: 1.55;
@@ -388,12 +394,102 @@
     margin-top: 0.45rem; overflow-x: auto; white-space: pre-wrap; word-break: break-word;
   }
   .finding-meta { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.55rem; }
+  .finding-actions { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; margin-top: 0.7rem; }
   .finding-chip {
     display: inline-flex; align-items: center; gap: 3px;
     font-size: 0.58rem; font-weight: 700; padding: 2px 7px; border-radius: 5px;
     font-family: 'Space Mono', monospace; border: 1px solid rgba(255,255,255,0.08);
     background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.6);
   }
+  .finding-toolbar-spacer { flex: 1 1 auto; }
+  .finding-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    z-index: 1000;
+  }
+  .finding-modal-backdrop[hidden] { display: none; }
+  .finding-modal {
+    width: min(100%, 620px);
+    background: #0b1220;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    overflow: hidden;
+  }
+  .finding-modal-head,
+  .finding-modal-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .finding-modal-actions {
+    justify-content: flex-end;
+    border-bottom: none;
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .finding-modal-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: white;
+  }
+  .finding-modal-body {
+    display: grid;
+    gap: 0.9rem;
+    padding: 1rem 1.1rem 1.1rem;
+  }
+  .finding-field {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .finding-field-label {
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+  .finding-input,
+  .finding-textarea,
+  .finding-select {
+    width: 100%;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px;
+    color: white;
+    padding: 0.7rem 0.8rem;
+    font: 600 0.78rem/1.45 'Space Mono', monospace;
+  }
+  .finding-textarea {
+    min-height: 140px;
+    resize: vertical;
+  }
+  .finding-input:focus,
+  .finding-textarea:focus,
+  .finding-select:focus {
+    outline: none;
+    border-color: rgba(59,130,246,0.45);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.14);
+  }
+  .finding-form-error {
+    display: none;
+    background: rgba(239,68,68,0.1);
+    border: 1px solid rgba(239,68,68,0.22);
+    color: #fca5a5;
+    border-radius: 10px;
+    padding: 0.7rem 0.8rem;
+    font-size: 0.72rem;
+    line-height: 1.5;
+  }
+  .finding-form-error.is-visible { display: block; }
   .sev-badge {
     display: inline-flex; align-items: center;
     font-size: 0.56rem; font-weight: 800; letter-spacing: 0.08em;
@@ -755,6 +851,8 @@
           <option value="newest">Newest</option>
           <option value="name">Name A–Z</option>
         </select>
+        <div class="finding-toolbar-spacer"></div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openFindingEditor()">Add Finding</button>
       </div>
       <div id="list-findings" style="margin-top:0.65rem;"></div>
       <div id="pager-findings" class="pagination"></div>
@@ -995,6 +1093,40 @@
   </main>
 </div>
 
+<div id="finding-modal" class="finding-modal-backdrop" hidden>
+  <div class="finding-modal" role="dialog" aria-modal="true" aria-labelledby="finding-modal-title">
+    <div class="finding-modal-head">
+      <h3 id="finding-modal-title" class="finding-modal-title">Add Finding</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeFindingEditor()">Close</button>
+    </div>
+    <div class="finding-modal-body">
+      <label class="finding-field">
+        <span class="finding-field-label">Severity</span>
+        <select id="finding-severity" class="finding-select">
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="info">Info</option>
+        </select>
+      </label>
+      <label class="finding-field">
+        <span class="finding-field-label">Name</span>
+        <input id="finding-name" class="finding-input" type="text" maxlength="255" placeholder="Finding title">
+      </label>
+      <label class="finding-field">
+        <span class="finding-field-label">Description</span>
+        <textarea id="finding-description" class="finding-textarea" placeholder="Describe the issue, impact, or evidence"></textarea>
+      </label>
+      <div id="finding-form-error" class="finding-form-error"></div>
+    </div>
+    <div class="finding-modal-actions">
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeFindingEditor()">Cancel</button>
+      <button id="finding-save-btn" type="button" class="btn btn-primary btn-sm" onclick="submitFindingEditor()">Save</button>
+    </div>
+  </div>
+</div>
+
 <script>
   const TARGET_ID   = {{ target.id | tojson }};
   const TOTAL_STEPS = {{ total_steps }};
@@ -1002,9 +1134,121 @@
   let currentTab = 'pipeline';
   let paneState  = {};
   const PG = 15;
+  const findingEditorState = { id: null, busy: false };
 
   const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+
+  function esc(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function findingById(findingId) {
+    return (window.all_findings || []).find(it => Number(it.id) === Number(findingId)) || null;
+  }
+
+  function setFindingEditorError(message) {
+    const err = document.getElementById('finding-form-error');
+    if (!err) return;
+    err.textContent = message || '';
+    err.classList.toggle('is-visible', Boolean(message));
+  }
+
+  function setFindingEditorBusy(isBusy) {
+    findingEditorState.busy = isBusy;
+    const saveBtn = document.getElementById('finding-save-btn');
+    const buttons = document.querySelectorAll('#finding-modal button');
+    buttons.forEach(btn => { btn.disabled = isBusy; });
+    if (saveBtn) saveBtn.textContent = isBusy ? 'Saving...' : 'Save';
+  }
+
+  function closeFindingEditor() {
+    if (findingEditorState.busy) return;
+    const modal = document.getElementById('finding-modal');
+    if (modal) modal.hidden = true;
+    findingEditorState.id = null;
+    setFindingEditorError('');
+  }
+
+  function openFindingEditor(findingId = null) {
+    const modal = document.getElementById('finding-modal');
+    const title = document.getElementById('finding-modal-title');
+    const severity = document.getElementById('finding-severity');
+    const name = document.getElementById('finding-name');
+    const description = document.getElementById('finding-description');
+    if (!modal || !title || !severity || !name || !description) return;
+
+    const finding = findingId ? findingById(findingId) : null;
+    findingEditorState.id = finding ? Number(finding.id) : null;
+    title.textContent = finding ? 'Edit Finding' : 'Add Finding';
+    severity.value = finding?.severity ? String(finding.severity).toLowerCase() : 'medium';
+    name.value = finding?.name || '';
+    description.value = finding?.description || '';
+    setFindingEditorError('');
+    setFindingEditorBusy(false);
+    modal.hidden = false;
+    window.setTimeout(() => name.focus(), 0);
+  }
+
+  async function submitFindingEditor() {
+    if (findingEditorState.busy) return;
+
+    const severity = document.getElementById('finding-severity')?.value || 'info';
+    const name = document.getElementById('finding-name')?.value.trim() || '';
+    const description = document.getElementById('finding-description')?.value.trim() || '';
+
+    if (!name) {
+      setFindingEditorError('Finding name is required.');
+      return;
+    }
+
+    setFindingEditorBusy(true);
+    setFindingEditorError('');
+    try {
+      const url = findingEditorState.id
+        ? `/api/targets/${TARGET_ID}/findings/${findingEditorState.id}`
+        : `/api/targets/${TARGET_ID}/findings`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ severity, name, description }),
+      });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(payload.error || 'Failed to save finding.');
+      }
+      await poll();
+      renderPane('findings');
+      setFindingEditorBusy(false);
+      closeFindingEditor();
+    } catch (err) {
+      setFindingEditorError(err.message || 'Failed to save finding.');
+      setFindingEditorBusy(false);
+    }
+  }
+
+  async function deleteFinding(findingId) {
+    const finding = findingById(findingId);
+    const label = finding?.name || `Finding #${findingId}`;
+    if (!window.confirm(`Delete "${label}"?`)) return;
+
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/findings/${findingId}/delete`, { method: 'POST' });
+      const payload = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(payload.error || 'Failed to delete finding.');
+      }
+      await poll();
+      renderPane('findings');
+    } catch (err) {
+      window.alert(err.message || 'Failed to delete finding.');
+    }
+  }
 
   // ── Regex state per pane ──────────────────────────────
   // rxMode[id] = { on: bool }
@@ -1350,6 +1594,24 @@
       const sev=(it.severity||'info').toLowerCase();
       const sc=(sev==='critical'||sev==='high')?'sev-critical-b sev-high-b':(sev==='medium'?'sev-medium-b':'sev-info-b');
       const cc=(sev==='critical'||sev==='high')?'sev-critical sev-high':'sev-'+sev;
+      const findingId = Number(it.id || 0);
+      const loc=it.location?`<span class="finding-chip">📍 ${esc(it.location)}</span>`:'';
+      const cwe=it.cwe?`<span class="finding-chip">CWE-${esc(it.cwe)}</span>`:'';
+      const actions = findingId ? `<div class="finding-actions"><button type="button" class="btn btn-outline btn-sm" onclick="openFindingEditor(${findingId})">Edit</button><button type="button" class="btn btn-danger btn-sm" onclick="deleteFinding(${findingId})">Delete</button></div>` : '';
+      return `<div class="finding-card ${cc}">
+        <div class="finding-head">
+          <div class="finding-name">${esc(it.name || 'Unnamed finding')}</div>
+          <span class="sev-badge ${sc}">${sev.toUpperCase()}</span>
+        </div>
+        <div class="finding-desc">${esc(it.description || '—')}</div>
+        <div class="finding-meta">${loc}${cwe}</div>
+        ${actions}
+      </div>`;
+    }
+    if (false && id==='findings') {
+      const sev=(it.severity||'info').toLowerCase();
+      const sc=(sev==='critical'||sev==='high')?'sev-critical-b sev-high-b':(sev==='medium'?'sev-medium-b':'sev-info-b');
+      const cc=(sev==='critical'||sev==='high')?'sev-critical sev-high':'sev-'+sev;
       const loc=it.location?`<span class="finding-chip">📍 ${it.location}</span>`:'';
       const cwe=it.cwe?`<span class="finding-chip">CWE-${it.cwe}</span>`:'';
       return `<div class="finding-card ${cc}">
@@ -1509,6 +1771,10 @@
   async function runStep(step)  { await fetch(`/api/targets/${TARGET_ID}/run-step/${step}`,{method:'POST'}); poll(); }
   async function skipStep(step) { await fetch(`/api/targets/${TARGET_ID}/skip-step/${step}`,{method:'POST'}); poll(); }
   function copyLogs() { navigator.clipboard.writeText(document.getElementById('log-pre').textContent); }
+
+  document.getElementById('finding-modal')?.addEventListener('click', (event) => {
+    if (event.target?.id === 'finding-modal') closeFindingEditor();
+  });
 
   setInterval(poll, isScanning ? 3000 : 10000);
   window.onload = poll;

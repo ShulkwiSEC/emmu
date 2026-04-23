@@ -193,9 +193,11 @@ class TargetManager:
         for f in t.findings:
             res["findings"].append(
                 {
+                    "id": f.id,
                     "severity": f.severity,
                     "name": f.name,
                     "description": f.description,
+                    "evidence": f.evidence,
                     "timestamp": f.timestamp,
                 }
             )
@@ -573,6 +575,86 @@ class TargetManager:
                 t.v = v
 
             session.commit()
+            return {
+                "id": f.id,
+                "name": f.name,
+                "severity": f.severity,
+                "description": f.description,
+                "evidence": f.evidence,
+                "timestamp": f.timestamp,
+            }
+        finally:
+            session.close()
+
+    def update_finding(
+        self,
+        target_id: str,
+        finding_id: int,
+        *,
+        severity: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        evidence: Optional[str] = None,
+    ) -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            finding = (
+                session.query(Finding)
+                .filter(Finding.target_id == target_id, Finding.id == finding_id)
+                .first()
+            )
+            if not finding:
+                return None
+
+            if severity is not None:
+                finding.severity = severity
+            if name is not None:
+                finding.name = name
+            if description is not None:
+                finding.description = description
+            if evidence is not None:
+                finding.evidence = evidence
+            finding.timestamp = time.time()
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                v = dict(t.v or {})
+                v["findings"] = v.get("findings", 0) + 1
+                t.v = v
+
+            session.commit()
+            return {
+                "id": finding.id,
+                "name": finding.name,
+                "severity": finding.severity,
+                "description": finding.description,
+                "evidence": finding.evidence,
+                "timestamp": finding.timestamp,
+            }
+        finally:
+            session.close()
+
+    def delete_finding(self, target_id: str, finding_id: int) -> bool:
+        session = SessionLocal()
+        try:
+            finding = (
+                session.query(Finding)
+                .filter(Finding.target_id == target_id, Finding.id == finding_id)
+                .first()
+            )
+            if not finding:
+                return False
+
+            session.delete(finding)
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                v = dict(t.v or {})
+                v["findings"] = v.get("findings", 0) + 1
+                t.v = v
+            session.commit()
+            return True
         finally:
             session.close()
 

@@ -1422,6 +1422,72 @@ def target_refresh(target_id):
         return jsonify({"error": "Not Found"}), 404
     return jsonify(target)
 
+
+@app.route("/api/targets/<target_id>/findings", methods=["POST"])
+def api_target_finding_create(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Not Found"}), 404
+
+    payload = request.get_json(silent=True) or request.form or {}
+    severity = str(payload.get("severity") or "info").strip().lower()
+    if severity not in {"critical", "high", "medium", "low", "info"}:
+        severity = "info"
+
+    name = str(payload.get("name") or "").strip()
+    description = str(payload.get("description") or "").strip()
+    if not name:
+        return jsonify({"error": "Finding name is required"}), 400
+
+    finding = TARGET_MANAGER.add_finding(target_id, severity, name, description)
+    return jsonify({"ok": True, "finding": finding})
+
+
+@app.route("/api/targets/<target_id>/findings/<int:finding_id>", methods=["POST"])
+def api_target_finding_update(target_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Not Found"}), 404
+
+    payload = request.get_json(silent=True) or request.form or {}
+    patch = {}
+    if "severity" in payload:
+        severity = str(payload.get("severity") or "info").strip().lower()
+        patch["severity"] = severity if severity in {"critical", "high", "medium", "low", "info"} else "info"
+    if "name" in payload:
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            return jsonify({"error": "Finding name is required"}), 400
+        patch["name"] = name
+    if "description" in payload:
+        patch["description"] = str(payload.get("description") or "").strip()
+
+    finding = TARGET_MANAGER.update_finding(target_id, finding_id, **patch)
+    if not finding:
+        return jsonify({"error": "Finding not found"}), 404
+    return jsonify({"ok": True, "finding": finding})
+
+
+@app.route("/api/targets/<target_id>/findings/<int:finding_id>/delete", methods=["POST"])
+def api_target_finding_delete(target_id, finding_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Not Found"}), 404
+
+    deleted = TARGET_MANAGER.delete_finding(target_id, finding_id)
+    if not deleted:
+        return jsonify({"error": "Finding not found"}), 404
+    return jsonify({"ok": True})
+
 @app.route("/api/targets/<target_id>/files")
 def api_target_files(target_id):
     if not session.get("authed"):
