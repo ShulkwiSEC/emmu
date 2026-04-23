@@ -1,3 +1,5 @@
+import copy
+import re
 import time
 import uuid
 from typing import Dict, List, Optional,Any
@@ -110,6 +112,37 @@ class TargetManager:
         finally:
             session.close()
 
+    @staticmethod
+    def _flatten_mobile_findings_data(data: Any) -> List[Dict]:
+        flat: List[Dict] = []
+        if not isinstance(data, dict):
+            return flat
+
+        for category, items in data.items():
+            if not isinstance(items, list):
+                continue
+            for idx, item in enumerate(items):
+                if isinstance(item, dict):
+                    record = copy.deepcopy(item)
+                else:
+                    record = {"value": str(item or "")}
+                record["category"] = str(record.get("category") or category or "manual")
+                if not record.get("id"):
+                    seed = (
+                        str(record.get("value") or "").strip()
+                        or str(record.get("title") or "").strip()
+                        or f"{record['category']}-{idx + 1}"
+                    )
+                    slug = re.sub(r"[^a-z0-9]+", "-", seed.lower()).strip("-") or f"finding-{idx + 1}"
+                    record["id"] = f"{record['category']}:{slug[:80]}"
+                flat.append(record)
+        flat.sort(key=lambda item: float(item.get("updated_at") or item.get("timestamp") or 0), reverse=True)
+        return flat
+
+    @classmethod
+    def _count_mobile_findings_data(cls, data: Any) -> int:
+        return len(cls._flatten_mobile_findings_data(data))
+
     def _target_to_dict(self, t: Target) -> Dict:
         """Serialize a Target ORM object to a dictionary for UI compatibility."""
         res = {
@@ -148,6 +181,12 @@ class TargetManager:
             "js_findings": [],
             "hunter_logs": [],
             "ports": [],
+            "mobile_findings": {},
+            "mobile_findings_flat": [],
+            "mobile_findings_total": 0,
+            "mobile_vulnerabilities": {},
+            "mobile_vulnerabilities_flat": [],
+            "mobile_vulnerability_count": 0,
         }
 
         # Load findings
@@ -192,6 +231,8 @@ class TargetManager:
             res["hunter_logs"] = t.security_data.hunter_logs or []
             res["shodan_intel"] = t.security_data.shodan_intel or []
             res["mobile_findings"] = t.security_data.mobile_findings or {}
+            res["mobile_findings_flat"] = self._flatten_mobile_findings_data(res["mobile_findings"])
+            res["mobile_findings_total"] = len(res["mobile_findings_flat"])
             res["ports"] = t.security_data.ports or []
             
             # Extract plugin_data safely and FLATTEN any weird nested lists from previous bug
@@ -211,6 +252,12 @@ class TargetManager:
                     clean_pd[pk] = flat
                 else: clean_pd[pk] = pv
             res["plugin_data"] = clean_pd
+            ai_mobile_findings = clean_pd.get("ai_mobile_findings") or {}
+            if not isinstance(ai_mobile_findings, dict):
+                ai_mobile_findings = {}
+            res["mobile_vulnerabilities"] = ai_mobile_findings
+            res["mobile_vulnerabilities_flat"] = self._flatten_mobile_findings_data(ai_mobile_findings)
+            res["mobile_vulnerability_count"] = len(res["mobile_vulnerabilities_flat"])
 
         return res
 
@@ -1156,6 +1203,91 @@ class TargetManager:
         finally:
             session.close()
         return False
+
+    def save_mobile_finding(self, target_id: str, category: str, item: Any):
+        session = SessionLocal()
+        try:
+            sd = (
+                session.query(SecurityData)
+                .filter(SecurityData.target_id == target_id)
+                .first()
+            )
+            if not sd:
+                return False
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+
+            data = copy.deepcopy(pd.get("ai_mobile_findings") or {})
+            if not isinstance(data, dict):
+                data = {}
+
+            normalized = copy.deepcopy(item) if isinstance(item, dict) else {"value": str(item or "")}
+            category = str(category or normalized.get("category") or "manual").strip() or "manual"
+            normalized["category"] = category
+
+            finding_id = str(normalized.get("id") or "").strip()
+            match_value = str(
+                normalized.get("value")
+                or normalized.get("title")
+                or normalized.get("description")
+                or ""
+            ).strip()
+
+            bucket = list(data.get(category) or [])
+            updated = False
+            for idx, existing in enumerate(bucket):
+                if not isinstance(existing, dict):
+                    existing = {"value": str(existing or "")}
+                existing_id = str(existing.get("id") or "").strip()
+                existing_value = str(
+                    existing.get("value")
+                    or existing.get("title")
+                    or existing.get("description")
+                    or ""
+                ).strip()
+                if (finding_id and finding_id == existing_id) or (match_value and match_value == existing_value):
+                    merged = copy.deepcopy(existing)
+                    for key, value in normalized.items():
+                        if value is None:
+                            continue
+                        if isinstance(value, str) and not value.strip() and key not in {"markdown", "description"}:
+                            continue
+                        merged[key] = value
+                    bucket[idx] = merged
+                    updated = True
+                    break
+
+            if not updated:
+                bucket.append(normalized)
+
+            data[category] = bucket
+            pd["ai_mobile_findings"] = copy.deepcopy(data)
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                v = dict(t.v or {})
+                v["ai_mobile_findings"] = v.get("ai_mobile_findings", 0) + 1
+                t.v = v
+
+            session.commit()
+            return True
+        except Exception as e:
+            session.rollback()
+            print(f"[DB ERROR] {e}")
+            raise
+        finally:
+            session.close()
 
     def delete_target(self, target_id: str):
         session = SessionLocal()

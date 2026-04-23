@@ -2,7 +2,9 @@ import json
 import logging
 import os
 import pprint
+import re
 import requests
+import time
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 
@@ -70,6 +72,263 @@ def _coerce_loop_max(value: Optional[int], default: int = 10) -> int:
         return default
     return max(0, coerced)
 
+
+def _count_mobile_findings(target: Optional[Dict[str, Any]]) -> int:
+    if not isinstance(target, dict):
+        return 0
+    cached = target.get("mobile_vulnerability_count")
+    if cached is not None:
+        try:
+            return int(cached)
+        except Exception:
+            pass
+    total = 0
+    for items in (target.get("mobile_vulnerabilities") or {}).values():
+        if isinstance(items, list):
+            total += len(items)
+    return total
+
+
+def _flatten_mobile_findings(target: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    if not isinstance(target, dict):
+        return []
+    cached = target.get("mobile_vulnerabilities_flat")
+    if isinstance(cached, list):
+        return cached
+
+    flat: List[Dict[str, Any]] = []
+    for category, items in (target.get("mobile_vulnerabilities") or {}).items():
+        if not isinstance(items, list):
+            continue
+        for idx, item in enumerate(items):
+            if isinstance(item, dict):
+                record = dict(item)
+            else:
+                record = {"value": str(item or "")}
+            record["category"] = str(record.get("category") or category or "manual")
+            if not record.get("id"):
+                seed = (
+                    str(record.get("value") or "").strip()
+                    or str(record.get("title") or "").strip()
+                    or f"{record['category']}-{idx + 1}"
+                )
+                slug = re.sub(r"[^a-z0-9]+", "-", seed.lower()).strip("-") or f"finding-{idx + 1}"
+                record["id"] = f"{record['category']}:{slug[:80]}"
+            flat.append(record)
+    flat.sort(key=lambda item: float(item.get("updated_at") or item.get("timestamp") or 0), reverse=True)
+    return flat
+
+
+def _markdown_excerpt(markdown: str, limit: int = 220) -> str:
+    clean = re.sub(r"`{1,3}.*?`{1,3}", " ", str(markdown or ""), flags=re.DOTALL)
+    clean = re.sub(r"[*_>#\\-\\[\\]\\(\\)!]", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if len(clean) <= limit:
+        return clean
+    return clean[: limit - 3].rstrip() + "..."
+
+
+def _slugify(value: str, fallback: str = "finding") -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", str(value or "").lower()).strip("-")
+    return slug or fallback
+
+
+def _get_hackerone_csrf_token(session: requests.Session) -> str:
+    resp = session.get("https://hackerone.com/hacktivity", timeout=20)
+    resp.raise_for_status()
+    match = re.search(r'<meta name="csrf-token" content="([^"]+)"', resp.text)
+    if not match:
+        raise RuntimeError("Could not locate HackerOne CSRF token.")
+    return match.group(1)
+
+
+def _fetch_hackerone_latest_report(
+    handle: str,
+    *,
+    size: int = 1,
+    sort_field: str = "disclosed_at",
+    sort_direction: str = "DESC",
+) -> list[Dict[str, Any]]:
+    clean_handle = str(handle or "").strip()
+    if not clean_handle:
+        return []
+
+    with requests.Session() as session:
+        token = _get_hackerone_csrf_token(session)
+        query_string = f'disclosed:true team:"{clean_handle}"'
+        payload = {
+            "operationName": "HacktivitySearchQuery",
+            "variables": {
+                "queryString": query_string,
+                "from": 0,
+                "size": max(1, int(size or 1)),
+                "sort": {"field": sort_field, "direction": sort_direction},
+                "product_area": "hacktivity",
+                "product_feature": "overview",
+            },
+            "query": (
+                "query HacktivitySearchQuery("
+                "$queryString: String!, $from: Int, $size: Int, $sort: SortInput!,"
+                " $product_area: String, $product_feature: String) {"
+                " search(index: CompleteHacktivityReportIndex, query_string: $queryString,"
+                " from: $from, size: $size, sort: $sort) {"
+                "  nodes {"
+                "   __typename"
+                "   ... on HacktivityDocument {"
+                "    report { databaseId title url disclosed_at }"
+                "    team { handle name }"
+                "    reporter { username }"
+                "    cve_ids"
+                "    severity_rating"
+                "    total_awarded_amount"
+                "   }"
+                "  }"
+                " }"
+                "}"
+            ),
+        }
+        headers = {
+            "x-csrf-token": token,
+            "Content-Type": "application/json",
+        }
+        resp = session.post(
+            "https://hackerone.com/graphql",
+            json=payload,
+            headers=headers,
+            timeout=30,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        nodes = (((data or {}).get("data") or {}).get("search") or {}).get("nodes") or []
+
+    reports: list[Dict[str, Any]] = []
+    for node in nodes:
+        report = node.get("report") or {}
+        team = node.get("team") or {}
+        reporter = node.get("reporter") or {}
+        disclosed_at = report.get("disclosed_at")
+        disclosed_dt = None
+        if disclosed_at:
+            try:
+                disclosed_dt = datetime.fromisoformat(str(disclosed_at).replace("Z", "+00:00"))
+            except Exception:
+                disclosed_dt = None
+        reports.append(
+            {
+                "platform": "hackerone",
+                "program": team.get("handle") or clean_handle,
+                "program_name": team.get("name") or "",
+                "title": report.get("title") or "",
+                "url": report.get("url") or "",
+                "disclosed_at": disclosed_at or "",
+                "disclosed_at_datetime": disclosed_dt.isoformat() if disclosed_dt else "",
+                "report_id": report.get("databaseId"),
+                "severity": node.get("severity_rating") or "",
+                "cve_ids": node.get("cve_ids") or [],
+                "reporter": reporter.get("username") or "",
+                "bounty": node.get("total_awarded_amount"),
+            }
+        )
+    return reports
+
+
+def _fetch_hackerone_latest_report_via_api(handle: str) -> Optional[Dict[str, Any]]:
+    clean_handle = str(handle or "").strip()
+    if not clean_handle:
+        return None
+
+    client = HackerOneClient()
+    query = f"team:{clean_handle} AND disclosed:true"
+    latest: Optional[Dict[str, Any]] = None
+    latest_dt: Optional[datetime] = None
+    page = 1
+
+    while True:
+        payload = client.get_hacktivity(query_string=query, page=page, page_size=100)
+        items = payload.get("data", []) or []
+        if not items:
+            break
+
+        for item in items:
+            attrs = item.get("attributes") or {}
+            rel = item.get("relationships") or {}
+            reporter_attrs = (((rel.get("reporter") or {}).get("data")) or {}).get("attributes") or {}
+            program_attrs = (((rel.get("program") or {}).get("data")) or {}).get("attributes") or {}
+            disclosed_at = attrs.get("disclosed_at")
+            disclosed_dt = None
+            if disclosed_at:
+                try:
+                    disclosed_dt = datetime.fromisoformat(str(disclosed_at).replace("Z", "+00:00"))
+                except Exception:
+                    disclosed_dt = None
+            if not disclosed_dt:
+                continue
+
+            record = {
+                "platform": "hackerone",
+                "program": program_attrs.get("handle") or clean_handle,
+                "program_name": program_attrs.get("name") or "",
+                "title": attrs.get("title") or "",
+                "url": attrs.get("url") or "",
+                "disclosed_at": disclosed_at,
+                "disclosed_at_datetime": disclosed_dt.isoformat(),
+                "report_id": item.get("id"),
+                "severity": attrs.get("severity_rating") or "",
+                "cve_ids": attrs.get("cve_ids") or [],
+                "reporter": reporter_attrs.get("username") or "",
+                "bounty": attrs.get("total_awarded_amount"),
+                "source": "hackerone_hacker_api",
+            }
+            if latest_dt is None or disclosed_dt > latest_dt:
+                latest = record
+                latest_dt = disclosed_dt
+
+        links = payload.get("links") or {}
+        if not links.get("next"):
+            break
+        page += 1
+
+    return latest
+
+
+def _build_mobile_finding_payload(
+    category: str,
+    title: str,
+    markdown: str,
+    severity: str = "Info",
+    summary: str = "",
+    status: str = "CONFIRMED",
+    file: str = "",
+    line: int = 0,
+    finding_id: str = "",
+) -> Dict[str, Any]:
+    clean_category = str(category or "manual").strip() or "manual"
+    clean_title = str(title or "").strip() or "Untitled mobile finding"
+    clean_markdown = str(markdown or "").strip()
+    clean_summary = str(summary or "").strip() or _markdown_excerpt(clean_markdown) or clean_title
+    clean_severity = str(severity or "Info").strip().title()
+    clean_status = str(status or "CONFIRMED").strip().upper()
+    try:
+        clean_line = max(0, int(line or 0))
+    except Exception:
+        clean_line = 0
+
+    return {
+        "id": str(finding_id or "").strip() or f"{clean_category}:{_slugify(clean_title)}",
+        "category": clean_category,
+        "title": clean_title,
+        "value": clean_title,
+        "description": clean_summary,
+        "markdown": clean_markdown,
+        "severity": clean_severity,
+        "status": clean_status,
+        "file": str(file or "").strip(),
+        "line": clean_line,
+        "source": "ai_agent",
+        "updated_at": time.time(),
+        "timestamp": time.time(),
+    }
+
 @function_tool
 def search_skills_knowledge(query: str) -> str:
     """
@@ -95,6 +354,62 @@ async def notify_user(message: str, severity: str = "info") -> str:
     logger.info(f"🦾 Agent triggered notification: {message[:50]}...")
     await NOTIFICATION_MANAGER.broadcast(message, severity)
     return "Notification broadcast successfully."
+
+
+@function_tool
+async def notify_discord(
+    message: str,
+    channel_id: str = "",
+    thread_id: str = "",
+    thread_name: str = "",
+    create_thread: bool = False,
+    severity: str = "info",
+) -> str:
+    """
+    Send a generic Discord notification directly to a channel or thread.
+    Use this when the agent needs to push findings or progress updates out-of-band.
+    """
+    clean_message = str(message or "").strip()
+    if not clean_message:
+        return "Error: Message is required."
+    if not NOTIFICATION_MANAGER.discord_enabled:
+        return "Error: Discord bot token is not configured."
+
+    prefix = str(severity or "").strip().upper()
+    final_message = clean_message if not prefix else f"[{prefix}] {clean_message}"
+
+    clean_thread_id = str(thread_id or "").strip()
+    if clean_thread_id:
+        ok = await NOTIFICATION_MANAGER.send_discord_thread_message(clean_thread_id, final_message)
+        if not ok:
+            return f"Error: Failed to send Discord message to thread {clean_thread_id}."
+        return f"Discord notification sent to thread {clean_thread_id}."
+
+    clean_channel_id = str(channel_id or "").strip()
+    if not clean_channel_id:
+        return "Error: Provide channel_id or thread_id."
+
+    root_message = await NOTIFICATION_MANAGER.send_discord_channel_message(clean_channel_id, final_message)
+    if not root_message:
+        return f"Error: Failed to send Discord message to channel {clean_channel_id}."
+
+    if not create_thread:
+        return f"Discord notification sent to channel {clean_channel_id}."
+
+    thread = await NOTIFICATION_MANAGER.create_discord_thread(
+        clean_channel_id,
+        str(root_message.get("id") or ""),
+        str(thread_name or "emmu update"),
+    )
+    if not thread:
+        return (
+            f"Discord notification sent to channel {clean_channel_id}, "
+            "but thread creation failed."
+        )
+    return (
+        f"Discord notification sent to channel {clean_channel_id} and thread "
+        f"{thread.get('id', 'unknown')} created."
+    )
 
 
 @function_tool
@@ -190,7 +505,10 @@ def get_mobile_targets() -> str:
         step = t.get("current_step", "")
         progress = t.get("scan_progress", 0)
         phase_info = f" | Phase: {phase}/{step} ({progress}%)" if phase else ""
-        summary += f"- ID: {t['id']} | Package: {t['package_name']} | Status: {t['status']}{phase_info} | Findings: {len(t['findings'])}\n"
+        summary += (
+            f"- ID: {t['id']} | Package: {t['package_name']} | Status: {t['status']}"
+            f"{phase_info} | Findings: {_count_mobile_findings(t)}\n"
+        )
     return summary
 
 
@@ -271,6 +589,8 @@ def get_target_details(target_id: str) -> str:
     import json
 
     details = {
+        "target_type": target.get("target_type"),
+        "package_name": target.get("package_name"),
         "domain": target["domain"],
         "status": target["status"],
         "current_phase": target.get("current_phase", ""),
@@ -282,6 +602,11 @@ def get_target_details(target_id: str) -> str:
         "param_count": len(target.get("parameters", [])),
         "findings": target["findings"],
     }
+    if target.get("target_type") == "mobile":
+        details["mobile_finding_count"] = _count_mobile_findings(target)
+        details["mobile_vulnerabilities"] = target.get("mobile_vulnerabilities") or {}
+        details["mobile_vulnerabilities_flat"] = _flatten_mobile_findings(target)
+        details["mobile_recon_findings"] = target.get("mobile_findings") or {}
     return f"Target Details:\n{json.dumps(details, indent=2)}"
 
 
@@ -307,6 +632,17 @@ def add_target_finding(
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
         return f"Error: Target {target_id} not found."
+
+    if target.get("target_type") == "mobile":
+        return save_mobile_target_finding(
+            target_id=target_id,
+            category="manual",
+            title=name,
+            markdown=description,
+            severity=severity,
+            summary=name,
+            status="CONFIRMED",
+        )
     
     target_domain = target.get("domain")
     
@@ -328,6 +664,53 @@ def add_target_finding(
     TARGET_MANAGER.add_finding(target_id, severity, name, description)
     logger.info(f"🐛 Agent added manual finding to {target_id}: {name}")
     return f"Successfully added {severity} finding '{name}' to target dashboard."
+
+
+@function_tool
+def save_mobile_target_finding(
+    target_id: str,
+    category: str,
+    title: str,
+    markdown: str,
+    severity: str = "Info",
+    summary: str = "",
+    status: str = "CONFIRMED",
+    file: str = "",
+    line: int = 0,
+    finding_id: str = "",
+) -> str:
+    """
+    Save or update a mobile bug bounty finding for an Android target.
+    Markdown is preserved so the AI can store detailed notes, exploitation guidance, and remediation.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+
+    payload = _build_mobile_finding_payload(
+        category=category,
+        title=title,
+        markdown=markdown,
+        severity=severity,
+        summary=summary,
+        status=status,
+        file=file,
+        line=line,
+        finding_id=finding_id,
+    )
+    TARGET_MANAGER.save_mobile_finding(target_id, payload["category"], payload)
+    logger.info(
+        "Saved mobile finding for %s category=%s id=%s",
+        target_id,
+        payload["category"],
+        payload["id"],
+    )
+    return (
+        f"Saved mobile finding '{payload['title']}' to target {target_id} "
+        f"in category '{payload['category']}'."
+    )
 
 
 @function_tool
@@ -417,6 +800,61 @@ def get_hackerone_program_details(handle: str) -> str:
     except Exception as e:
         logger.error(f"[HACKERONE] Error fetching {handle}: {e}")
         return f"Error: {str(e)}"
+
+
+@function_tool
+def get_latest_bug_bounty_report(program_name: str, platform: str = "hackerone") -> str:
+    """
+    Fetch the latest publicly disclosed bug bounty report for a program.
+
+    Args:
+        program_name: Program handle or slug. For HackerOne this is the program handle.
+        platform: Bug bounty platform. Supported values: hackerone, auto.
+    """
+    clean_program = str(program_name or "").strip()
+    clean_platform = str(platform or "hackerone").strip().lower()
+    if not clean_program:
+        return "Error: program_name is required."
+    if clean_platform not in {"hackerone", "auto"}:
+        return "Error: platform must be 'hackerone' or 'auto'."
+
+    try:
+        report = None
+        if clean_platform in {"hackerone", "auto"}:
+            try:
+                report = _fetch_hackerone_latest_report_via_api(clean_program)
+            except Exception as api_error:
+                logger.warning(
+                    "[BUG_BOUNTY_LATEST_REPORT] HackerOne API path failed for %s: %s",
+                    clean_program,
+                    api_error,
+                )
+                reports = _fetch_hackerone_latest_report(clean_program, size=1)
+                report = reports[0] if reports else None
+        if not report:
+            return json.dumps(
+                {
+                    "program": clean_program,
+                    "platform": clean_platform,
+                    "found": False,
+                    "report": None,
+                },
+                indent=2,
+                default=str,
+            )
+        return json.dumps(
+            {
+                "program": clean_program,
+                "platform": report.get("platform") or clean_platform,
+                "found": True,
+                "report": report,
+            },
+            indent=2,
+            default=str,
+        )
+    except Exception as e:
+        logger.error(f"[BUG_BOUNTY_LATEST_REPORT] Error fetching {clean_program}: {e}")
+        return f"Error fetching latest bug bounty report: {str(e)}"
 
 
 

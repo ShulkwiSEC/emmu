@@ -17,9 +17,14 @@ except Exception:
             self.name = kwargs.get('name') if isinstance(kwargs.get('name'), str) else None
 
 from core.core.config import Config
-from core.emmu.agents.factory import AgentFactory
 
 logger = logging.getLogger("emmu-manager")
+
+
+def _load_agent_factory():
+    from core.emmu.agents.factory import AgentFactory
+
+    return AgentFactory
 
 
 class EmmuManager:
@@ -81,7 +86,11 @@ class EmmuManager:
         asyncio.create_task(self._load_mcp_servers_task())
 
         # Create the initial in-process agent set immediately.
-        self.agents = AgentFactory.create_fallback_agents(self.mcp_servers)
+        try:
+            self.agents = _load_agent_factory().create_fallback_agents(self.mcp_servers)
+        except Exception as e:
+            self.agents = []
+            logger.error(f"Failed to initialize in-process agents: {e}")
 
         logger.info(
             "Engine initialized. Execution backends ready. MCP servers connecting in background..."
@@ -101,7 +110,11 @@ class EmmuManager:
     async def refresh_agents(self):
         """Dynamically reload agents based on current config and MCP servers"""
         logger.info("Refreshing Emmu Agents...")
-        self.agents = AgentFactory.create_fallback_agents(self.mcp_servers)
+        try:
+            self.agents = _load_agent_factory().create_fallback_agents(self.mcp_servers)
+        except Exception as e:
+            self.agents = []
+            logger.error(f"Failed to refresh in-process agents: {e}")
         logger.info(
             "Agents refreshed. "
             f"Internal active: {len(self.agents)} | "

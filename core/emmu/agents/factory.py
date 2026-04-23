@@ -125,6 +125,7 @@ class AgentFactory:
             get_active_targets,
             get_target_details,
             init_mission_workspace,
+            notify_discord,
             notify_user,
             record_achievement,
             record_writeup,
@@ -132,6 +133,7 @@ class AgentFactory:
             start_target_scan,
             start_mobile_scan,
             get_mobile_targets,
+            save_mobile_target_finding,
             get_mobile_patterns,
             add_mobile_pattern,
             get_hackerone_programs,
@@ -202,7 +204,9 @@ class AgentFactory:
             "`run_emmuoec_finding_exploit(...)` to execute and debug it until the proof is real, "
             "`update_emmuoec_finding(...)` to store the final deep writeup, and "
             "`delete_emmuoec_finding(..., confirm=True)` if later evidence shows the finding is a false positive. "
-            "If a flag is correct, use `broadcast_finding(task_id, agent_id, finding)` or `notify_user` to notify operators. "
+            "For mobile targets, use `save_mobile_target_finding(...)` to persist markdown-backed findings. "
+            "If a flag is correct or operator visibility matters, use `broadcast_finding(task_id, agent_id, finding)`, "
+            "`notify_user`, or `notify_discord` to notify operators. "
             "Prefer calling tools rather than asserting actions in plain text."
         )
         instructions = (instructions or "") + bridge_parity_note
@@ -216,6 +220,7 @@ class AgentFactory:
                 # Core enrichment & workspace tools
                 search_skills_knowledge,
                 generic_linux_command,
+                notify_discord,
                 notify_user,
                 record_achievement,
                 record_writeup,
@@ -228,6 +233,7 @@ class AgentFactory:
                 add_target_finding,
                 start_mobile_scan,
                 get_mobile_targets,
+                save_mobile_target_finding,
                 get_mobile_patterns,
                 add_mobile_pattern,
 

@@ -125,7 +125,7 @@
     {% for t in targets %}
 
     {% set has_critical = namespace(v=false) %}
-    {% for cat, finds in t.mobile_findings.items() %}
+    {% for cat, finds in t.mobile_vulnerabilities.items() %}
       {% for f in finds %}{% if f.status == 'CONFIRMED' %}{% set has_critical.v = true %}{% endif %}{% endfor %}
     {% endfor %}
 
@@ -136,7 +136,7 @@
       data-target-id="{{ t.id }}"
       data-status="{{ t.status }}"
       data-domain="{{ t.package_name|lower }}"
-      data-findings="{{ t.findings|length }}"
+      data-findings="{{ t.mobile_vulnerability_count or 0 }}"
       data-paused="{{ 'true' if t.paused else 'false' }}">
 
       <!-- Status stripe -->
@@ -386,9 +386,10 @@ async function pollTargets(){
       const c_{{ cid }}=(t.mobile_findings?.['{{ cid }}']||[]).length;
       const e_{{ cid }}=card.querySelector('.count-{{ cid }}');
       if(e_{{ cid }})e_{{ cid }}.textContent=c_{{ cid }};
-      catTotals['{{ cid }}']=+c_{{ cid }};
+      catTotals['{{ cid }}']+=c_{{ cid }};
       {% endfor %}
-      card.dataset.status=t.status;card.dataset.findings=(t.findings||[]).length;
+      const totalFindings=Number(t.mobile_vulnerability_count||Object.values(t.mobile_vulnerabilities||{}).reduce((sum,items)=>sum+(Array.isArray(items)?items.length:0),0));
+      card.dataset.status=t.status;card.dataset.findings=totalFindings;
     }catch(_){}
   }
   document.getElementById('stat-total-scanning').textContent=scanningCount;
@@ -864,6 +865,7 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
   color: var(--ma-text);
   word-break: break-all;
   margin-bottom: .3rem;
+  margin-left: 10px;
 }
 .ma-card__tags { display: flex; gap: .3rem; flex-wrap: wrap; }
 

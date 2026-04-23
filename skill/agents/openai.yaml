@@ -1,0 +1,4 @@
+interface:
+  display_name: "EMMU Pro"
+  short_description: "Operate and extend EMMU with repo-specific guidance"
+  default_prompt: "Use $emmu-pro to work correctly inside the EMMU repo and choose the right EMMU workflows and tools."

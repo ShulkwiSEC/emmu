@@ -253,6 +253,42 @@ body::before {
 .gt-finding-val::-webkit-scrollbar { height: 2px; }
 .gt-finding-val::-webkit-scrollbar-thumb { background: var(--gt-border-mid); border-radius: 2px; }
 .gt-finding-desc { font-size: 0.68rem; color: var(--gt-text-mid); line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
+.gt-finding-md {
+  margin-top: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--gt-border);
+  background: rgba(2, 6, 23, 0.5);
+  color: var(--gt-text-mid);
+  font-size: 0.68rem;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+.gt-finding-md > *:first-child { margin-top: 0; }
+.gt-finding-md > *:last-child { margin-bottom: 0; }
+.gt-finding-md code,
+.gt-finding-md pre {
+  font-family: var(--gt-mono);
+  font-size: 0.64rem;
+}
+.gt-finding-md pre {
+  padding: 0.6rem 0.7rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  overflow-x: auto;
+}
+.gt-finding-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+.gt-chip-cat {
+  color: var(--gt-amber);
+  border-color: rgba(251,191,36,0.22);
+  background: rgba(251,191,36,0.08);
+}
 .gt-empty { padding: 2.5rem 1rem; text-align: center; color: var(--gt-text-dim); }
 .gt-empty-icon { font-size: 1.8rem; margin-bottom: 0.5rem; opacity: 0.25; }
 .gt-empty-title { font-size: 0.75rem; font-weight: 700; color: var(--gt-text-mid); margin-bottom: 0.2rem; }
@@ -676,6 +712,10 @@ body::before {
       <button onclick="switchTab('pipeline')" id="tab-btn-pipeline" class="gt-nav-link active">
         <span class="nav-icon">⚡</span><span>Pipeline</span>
       </button>
+      <button onclick="switchTab('findings')" id="tab-btn-findings" class="gt-nav-link">
+        <span class="nav-icon">🎯</span><span>Findings</span>
+        <span class="gt-nav-badge" id="nav-count-findings">{{ target.mobile_vulnerability_count or 0 }}</span>
+      </button>
       <button onclick="switchTab('source_code')" id="tab-btn-source_code" class="gt-nav-link">
         <span class="nav-icon">💻</span><span>Code</span>
       </button>
@@ -715,8 +755,13 @@ body::before {
 
     <!-- Stats -->
     <div class="gt-stats">
+      <div class="gt-stat" data-pane="findings" style="--cat-color:var(--gt-red);" onclick="switchTab('findings')">
+        <div class="gt-stat-icon">🎯</div>
+        <div class="gt-stat-label">All Findings</div>
+        <div class="gt-stat-val" id="stat-findings-count" style="color:var(--gt-red);">{{ target.mobile_vulnerability_count or 0 }}</div>
+      </div>
       {% for cat_id, cat in mobile_categories.items() %}
-      <div class="gt-stat" style="--cat-color:{{ cat.color }};" onclick="switchTab('mobile_{{ cat_id }}')">
+      <div class="gt-stat" data-pane="mobile_{{ cat_id }}" style="--cat-color:{{ cat.color }};" onclick="switchTab('mobile_{{ cat_id }}')">
         <div class="gt-stat-icon">{{ cat.icon }}</div>
         <div class="gt-stat-label">{{ cat.label }}</div>
         <div class="gt-stat-val" id="stat-mobile_{{ cat_id }}_count" style="color:{{ cat.color }};">{{ target.mobile_findings.get(cat_id, [])|length }}</div>
@@ -841,6 +886,18 @@ body::before {
     </div>
 
     <!-- ── FINDINGS ── -->
+    <div id="tab-findings" class="tab-pane" style="display:none;">
+      <div class="gt-card">
+        <div class="gt-findings-toolbar">
+          <span style="font-size:.95rem;">🎯</span>
+          <input type="text" placeholder="Search all findings…"
+            class="gt-search filter-input" data-pane="findings"
+            oninput="updatePane('findings')">
+        </div>
+        <div id="list-findings" class="gt-findings-list"></div>
+      </div>
+    </div>
+
     {% for cat_id, cat in mobile_categories.items() %}
     <div id="tab-mobile_{{ cat_id }}" class="tab-pane" style="display:none;">
       <div class="gt-card">
@@ -874,7 +931,7 @@ body::before {
   const TARGET_PKG  = {{ target.package_name | tojson }};
   const MOBILE_CATS = {{ mobile_categories.keys() | list | tojson }};
 
-  let currentTab = 'pipeline', editor = null, lineDec = null;
+  let currentTab = 'pipeline', editor = null, lineDec = null, monacoReady = null;
   let filesLoaded = false, paneState = {}, aiHistory = [], aiOpen = false, drawerOpen = false;
 
   // ── Tab ──────────────────────────────────────────────────
@@ -885,68 +942,72 @@ body::before {
     const pane = document.getElementById('tab-' + name);
     if (pane) pane.style.display = 'block';
     document.getElementById('tab-btn-' + name)?.classList.add('active');
-    if (name === 'source_code') { if (!filesLoaded) loadFiles(); initMonaco(); }
-    if (name.startsWith('mobile_')) renderPane(name);
-    document.querySelectorAll('.gt-stat').forEach(c => c.classList.remove('is-active'));
-    if (name.startsWith('mobile_')) {
-      const cid = name.replace('mobile_','');
-      document.querySelector(`.gt-stat[onclick*="${cid}"]`)?.classList.add('is-active');
+    if (name === 'source_code') {
+      if (!filesLoaded) loadFiles();
+      initMonaco();
     }
+    if (name === 'findings' || name.startsWith('mobile_')) renderPane(name);
+    document.querySelectorAll('.gt-stat').forEach(c => c.classList.toggle('is-active', c.dataset.pane === name));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // ── Monaco ───────────────────────────────────────────────
   function initMonaco() {
-    if (editor) return;
-    require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs' } });
-    require(['vs/editor/editor.main'], () => {
-      monaco.editor.defineTheme('ghost', {
-        base: 'vs-dark', inherit: true,
-        rules: [
-          { token: 'comment', foreground: '3d5166', fontStyle: 'italic' },
-          { token: 'string',  foreground: '34d399' },
-          { token: 'keyword', foreground: '38bdf8' },
-          { token: 'number',  foreground: 'fbbf24' },
-          { token: 'type',    foreground: 'a78bfa' },
-          { token: 'annotation', foreground: 'f87171' },
-        ],
-        colors: {
-          'editor.background': '#080b0f',
-          'editor.foreground': '#e2e8f0',
-          'editor.lineHighlightBackground': '#0d1117',
-          'editorLineNumber.foreground': '#273a4a',
-          'editorLineNumber.activeForeground': '#38bdf8',
-          'editor.selectionBackground': '#1e3a5f',
-          'editorCursor.foreground': '#38bdf8',
-          'minimap.background': '#05080c',
-          'scrollbarSlider.background': '#1a2a38',
-          'scrollbarSlider.hoverBackground': '#253c52',
-          'editorIndentGuide.background1': '#111820',
-          'editorIndentGuide.activeBackground1': '#1e3052',
-        }
-      });
-      editor = monaco.editor.create(document.getElementById('monaco-container'), {
-        theme: 'ghost', automaticLayout: true,
-        fontSize: 13, fontFamily: "'JetBrains Mono','Fira Code',monospace",
-        fontLigatures: true, readOnly: true,
-        minimap: { enabled: window.innerWidth > 900 },
-        scrollBeyondLastLine: false, lineNumbers: 'on',
-        renderLineHighlight: 'all', smoothScrolling: true,
-        cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'on',
-        padding: { top: 12, bottom: 12 }, wordWrap: 'off',
-        bracketPairColorization: { enabled: true },
-        guides: { bracketPairs: true, indentation: true },
-      });
-      editor.onDidChangeCursorPosition(e => {
-        document.getElementById('s-cursor').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
-        if (aiOpen) updateAiCtx();
-      });
-      editor.onDidChangeModelContent(() => { if (window._tabId) markMod(window._tabId, true); });
-      window.addEventListener('resize', () => {
-        editor?.updateOptions({ minimap: { enabled: window.innerWidth > 900 } });
-        if (drawerOpen && window.innerWidth > 900) closeMobileDrawer();
+    if (editor) return Promise.resolve(editor);
+    if (monacoReady) return monacoReady;
+    monacoReady = new Promise(resolve => {
+      require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs' } });
+      require(['vs/editor/editor.main'], () => {
+        monaco.editor.defineTheme('ghost', {
+          base: 'vs-dark', inherit: true,
+          rules: [
+            { token: 'comment', foreground: '3d5166', fontStyle: 'italic' },
+            { token: 'string',  foreground: '34d399' },
+            { token: 'keyword', foreground: '38bdf8' },
+            { token: 'number',  foreground: 'fbbf24' },
+            { token: 'type',    foreground: 'a78bfa' },
+            { token: 'annotation', foreground: 'f87171' },
+          ],
+          colors: {
+            'editor.background': '#080b0f',
+            'editor.foreground': '#e2e8f0',
+            'editor.lineHighlightBackground': '#0d1117',
+            'editorLineNumber.foreground': '#273a4a',
+            'editorLineNumber.activeForeground': '#38bdf8',
+            'editor.selectionBackground': '#1e3a5f',
+            'editorCursor.foreground': '#38bdf8',
+            'minimap.background': '#05080c',
+            'scrollbarSlider.background': '#1a2a38',
+            'scrollbarSlider.hoverBackground': '#253c52',
+            'editorIndentGuide.background1': '#111820',
+            'editorIndentGuide.activeBackground1': '#1e3052',
+          }
+        });
+        editor = monaco.editor.create(document.getElementById('monaco-container'), {
+          theme: 'ghost', automaticLayout: true,
+          fontSize: 13, fontFamily: "'JetBrains Mono','Fira Code',monospace",
+          fontLigatures: true, readOnly: true,
+          minimap: { enabled: window.innerWidth > 900 },
+          scrollBeyondLastLine: false, lineNumbers: 'on',
+          renderLineHighlight: 'all', smoothScrolling: true,
+          cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'on',
+          padding: { top: 12, bottom: 12 }, wordWrap: 'off',
+          bracketPairColorization: { enabled: true },
+          guides: { bracketPairs: true, indentation: true },
+        });
+        editor.onDidChangeCursorPosition(e => {
+          document.getElementById('s-cursor').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
+          if (aiOpen) updateAiCtx();
+        });
+        editor.onDidChangeModelContent(() => { if (window._tabId) markMod(window._tabId, true); });
+        window.addEventListener('resize', () => {
+          editor?.updateOptions({ minimap: { enabled: window.innerWidth > 900 } });
+          if (drawerOpen && window.innerWidth > 900) closeMobileDrawer();
+        });
+        resolve(editor);
       });
     });
+    return monacoReady;
   }
 
   // ── File tabs ─────────────────────────────────────────────
@@ -1039,6 +1100,7 @@ body::before {
 
   // ── Unified file loading ──────────────────────────────────
   async function loadFiles() {
+    if (filesLoaded) return;
     const tree = document.getElementById('file-tree');
     tree.innerHTML = '<div style="padding:.8rem .6rem;color:var(--gt-text-dim);font-size:.6rem;font-family:var(--gt-mono);">Loading…</div>';
     try {
@@ -1078,10 +1140,33 @@ body::before {
     } else { box.style.display='none'; fi.textContent = isExp(path)?'🧨':'📁'; }
   }
 
+  function normalizeTargetPath(path) {
+    let clean = String(path || '').trim();
+    if (!clean) return '';
+    clean = clean.replace(/\\/g, '/');
+    const targetRoot = `/workspace/targets/${TARGET_ID}/`;
+    const lower = clean.toLowerCase();
+    const rootIdx = lower.indexOf(targetRoot.toLowerCase());
+    if (rootIdx >= 0) clean = clean.slice(rootIdx + targetRoot.length);
+    clean = clean.replace(/^\.?\//, '').replace(/^\/+/, '');
+    return clean;
+  }
+
+  function findTreeItem(path) {
+    if (window.CSS?.escape) {
+      return document.querySelector(`.tree-item[data-path="${window.CSS.escape(path)}"]`);
+    }
+    const safePath = path.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return document.querySelector(`.tree-item[data-path="${safePath}"]`);
+  }
+
   async function loadFile(path) {
+    path = normalizeTargetPath(path);
+    if (!path) return;
+    await initMonaco();
     showEd();
     document.querySelectorAll('.tree-item').forEach(i=>i.classList.remove('active'));
-    document.querySelector(`.tree-item[data-path="${path}"]`)?.classList.add('active');
+    findTreeItem(path)?.classList.add('active');
     if (drawerOpen) closeMobileDrawer();
     const exp = isExp(path);
     try {
@@ -1104,6 +1189,9 @@ body::before {
   }
 
   async function loadByPath(path) {
+    path = normalizeTargetPath(path);
+    if (!path) return;
+    await initMonaco();
     showEd();
     const exp = isExp(path);
     try {
@@ -1291,44 +1379,172 @@ body::before {
     renderPane(paneId);
   }
 
+  function esc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  }
+
+  function buildSourceHash(file, startLine = 0, endLine = 0) {
+    const path = normalizeTargetPath(file);
+    if (!path) return '#source_code';
+    const encodedPath = encodeURIComponent(path).replace(/%2F/g, '/');
+    const from = Math.max(0, Number(startLine || 0));
+    const to = Math.max(from, Number(endLine || from || 0));
+    const linePart = from > 0 ? (to > from ? `#L${from}-L${to}` : `#L${from}`) : '';
+    return `#${encodedPath}${linePart}`;
+  }
+
+  function parseSourceHash(hash = window.location.hash) {
+    const raw = String(hash || '').replace(/^#/, '');
+    if (!raw || raw === 'source_code') return null;
+    const lineMarker = raw.match(/#L(\d+)(?:-L(\d+))?$/i);
+    const encodedPath = lineMarker ? raw.slice(0, lineMarker.index) : raw;
+    const path = normalizeTargetPath(decodeURIComponent(encodedPath || ''));
+    if (!path) return null;
+    const startLine = lineMarker ? Number(lineMarker[1] || 0) : 0;
+    const endLine = lineMarker ? Number(lineMarker[2] || lineMarker[1] || 0) : startLine;
+    return { path, startLine, endLine };
+  }
+
+  function highlightSourceRange(startLine, endLine) {
+    if (!editor || !startLine) return;
+    const from = Math.max(1, Number(startLine || 1));
+    const to = Math.max(from, Number(endLine || from));
+    editor.revealLineInCenter(from);
+    editor.setPosition({ lineNumber: from, column: 1 });
+    editor.setSelection(new monaco.Range(from, 1, to, 1));
+    const decs = editor.deltaDecorations(
+      lineDec ? [lineDec] : [],
+      [{ range: new monaco.Range(from, 1, to, 1), options: { isWholeLine: true, className: 'line-highlight' } }]
+    );
+    lineDec = decs[0];
+  }
+
+  async function openSourceFromHash() {
+    const sourceRef = parseSourceHash();
+    if (!sourceRef) return;
+    switchTab('source_code');
+    if (!filesLoaded) await loadFiles();
+    await loadFile(sourceRef.path);
+    highlightSourceRange(sourceRef.startLine, sourceRef.endLine);
+  }
+
+  function renderMarkdownBlock(v) {
+    const text = String(v ?? '').trim();
+    if (!text) return '';
+    try {
+      return marked?.parse ? marked.parse(text) : `<pre>${esc(text)}</pre>`;
+    } catch {
+      return `<pre>${esc(text)}</pre>`;
+    }
+  }
+
+  function getAllMobileFindings() {
+    const flat = [];
+    Object.entries(window.mobile_vulns || {}).forEach(([category, items]) => {
+      (Array.isArray(items) ? items : []).forEach((item, idx) => {
+        const record = item && typeof item === 'object' ? { ...item } : { value: String(item ?? '') };
+        record.category = record.category || category;
+        record.id = record.id || `${category}-${idx}`;
+        flat.push(record);
+      });
+    });
+    flat.sort((a, b) => Number(b.updated_at || b.timestamp || 0) - Number(a.updated_at || a.timestamp || 0));
+    return flat;
+  }
+
+  function getPaneItems(paneId) {
+    if (paneId === 'findings') return getAllMobileFindings();
+    const cat = paneId.replace('mobile_', '');
+    return ((window.mobile_findings || {})[cat] || []).map((item, idx) => {
+      const record = item && typeof item === 'object' ? { ...item } : { value: String(item ?? '') };
+      record.category = record.category || cat;
+      record.id = record.id || `${cat}-${idx}`;
+      return record;
+    });
+  }
+
   function renderPane(paneId) {
     if (!paneState[paneId]) paneState[paneId]={filter:''};
-    const cat=paneId.replace('mobile_',''), items=(window.mobile_findings||{})[cat]||[], f=paneState[paneId].filter;
-    const filtered = items.filter(it=>it.value.toLowerCase().includes(f)||it.description.toLowerCase().includes(f));
+    const items = getPaneItems(paneId);
+    const f = paneState[paneId].filter;
+    const filtered = items.filter(it => {
+      const haystack = [
+        it.title,
+        it.value,
+        it.description,
+        it.markdown,
+        it.category,
+        it.file,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(f);
+    });
     const el = document.getElementById('list-'+paneId); if (!el) return;
     if (!filtered.length) {
       el.innerHTML=`<div class="gt-empty"><div class="gt-empty-icon">🔍</div><div class="gt-empty-title">${f?'No results':'No findings yet'}</div><div class="gt-empty-sub">${f?'Try different terms':'Run the scan first'}</div></div>`;
       return;
     }
-    el.innerHTML = filtered.map(it=>`
-      <div class="gt-finding ${it.status==='CONFIRMED'?'is-confirmed':'is-info'}">
+    el.innerHTML = filtered.map(it => {
+      const status = String(it.status || 'INFO').toUpperCase();
+      const severity = String(it.severity || '').toUpperCase();
+      const isConfirmed = status === 'CONFIRMED' || ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(severity);
+      const title = esc(it.title || it.value || 'Untitled finding');
+      const summary = esc(it.description || '');
+      const markdown = String(it.markdown || '').trim();
+      const categoryChip = paneId === 'findings'
+        ? `<span class="gt-chip gt-chip-cat">${esc(String(it.category || 'manual').toUpperCase())}</span>`
+        : '';
+      const locationHref = buildSourceHash(String(it.file || ''), Number(it.line || 0));
+      const locationChips = it.file ? `
+            <a class="gt-chip gt-chip-loc" href="${locationHref}" onclick='jumpToSrc(event,${JSON.stringify(String(it.file || ''))},${Number(it.line || 0)})'>📍 ${esc(it.file)}:${Number(it.line || 0)}</a>
+            <span class="gt-chip gt-chip-ai" onclick='jumpAndReview(${JSON.stringify(String(it.file || ''))},${Number(it.line || 0)},${JSON.stringify(String(it.title || it.value || ''))},${JSON.stringify(String(it.markdown || it.description || ''))})'>🤖 Review</span>
+          ` : '';
+      return `
+      <div class="gt-finding ${isConfirmed ? 'is-confirmed' : 'is-info'}">
         <div class="gt-finding-hdr">
           <div class="gt-finding-hdr-left">
-            <div class="gt-finding-name">${it.value}</div>
+            <div class="gt-finding-name">${title}</div>
+            <div class="gt-finding-meta">${categoryChip}</div>
           </div>
-          <span class="gt-badge ${it.status==='CONFIRMED'?'badge-confirmed':'badge-info'}">${it.status==='CONFIRMED'?'🔥 Confirmed':'ℹ Info'}</span>
+          <span class="gt-badge ${isConfirmed ? 'badge-confirmed' : 'badge-info'}">${esc(severity || status || 'INFO')}</span>
         </div>
-        <div class="gt-finding-val">${it.description}</div>
+        ${summary ? `<div class="gt-finding-val">${summary}</div>` : ''}
+        ${markdown ? `<div class="gt-finding-md">${renderMarkdownBlock(markdown)}</div>` : ''}
         <div class="gt-finding-actions">
-          ${it.file?`
-            <span class="gt-chip gt-chip-loc" onclick="jumpToSrc('${it.file}',${it.line})">📍 ${it.file}:${it.line}</span>
-            <span class="gt-chip gt-chip-ai" onclick="jumpAndReview('${it.file}',${it.line},${JSON.stringify(it.value)},${JSON.stringify(it.description)})">🤖 Review</span>
-          `:''}
+          ${locationChips}
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   }
 
-  async function jumpToSrc(file, line) {
-    switchTab('source_code'); await loadFile(file);
-    if (editor&&line) setTimeout(()=>{
-      editor.revealLineInCenter(line); editor.setPosition({lineNumber:line,column:1});
-      const decs = editor.deltaDecorations(lineDec?[lineDec]:[], [{range:new monaco.Range(line,1,line,1),options:{isWholeLine:true,className:'line-highlight'}}]);
-      lineDec = decs[0];
-    }, 220);
+  async function jumpToSrc(eventOrFile, fileOrLine, maybeLine) {
+    let event = null;
+    let file = eventOrFile;
+    let line = fileOrLine;
+    if (eventOrFile && typeof eventOrFile.preventDefault === 'function') {
+      event = eventOrFile;
+      file = fileOrLine;
+      line = maybeLine;
+    }
+    event?.preventDefault();
+    const nextHash = buildSourceHash(file, line);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+      return;
+    }
+    await openSourceFromHash();
+  }
+
+  async function jumpToSourceRange(file, startLine, endLine) {
+    const nextHash = buildSourceHash(file, startLine, endLine);
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+      return;
+    }
+    await openSourceFromHash();
   }
 
   async function jumpAndReview(file, line, val, desc) {
-    await jumpToSrc(file, line);
+    await jumpToSourceRange(file, line, line);
     setTimeout(()=>{ openAi(); aiSend(`Line ${line}: ${val}\n\nDescription: ${desc}\n\nAnalyze this finding and suggest exploitation and remediation.`); }, 450);
   }
 
@@ -1340,6 +1556,8 @@ body::before {
       const t = await r.json();
       document.getElementById('phase-label').textContent = `${t.current_phase||'Idle'} · ${t.current_step||'Ready'}`;
       window.mobile_findings = t.mobile_findings||{};
+      window.mobile_vulns = t.mobile_vulnerabilities||{};
+      const totalFindings = Number(t.mobile_vulnerability_count || getAllMobileFindings().length || 0);
       if (t.logs) {
         const lp = document.getElementById('log-pre'); lp.textContent=t.logs; lp.scrollTop=lp.scrollHeight;
         document.getElementById('mini-log').textContent = t.logs.split('\n').slice(-12).join('\n');
@@ -1349,12 +1567,14 @@ body::before {
           tp.scrollTop = tp.scrollHeight;
         }
       }
+      const totalStat=document.getElementById('stat-findings-count'); if(totalStat) totalStat.textContent=totalFindings;
+      const totalNav=document.getElementById('nav-count-findings'); if(totalNav) totalNav.textContent=totalFindings;
       MOBILE_CATS.forEach(c=>{
         const count=(t.mobile_findings[c]||[]).length;
         const sv=document.getElementById(`stat-mobile_${c}_count`); if(sv) sv.textContent=count;
         const nb=document.getElementById(`nav-count-${c}`); if(nb) nb.textContent=count;
       });
-      if (currentTab.startsWith('mobile_')) renderPane(currentTab);
+      if (currentTab === 'findings' || currentTab.startsWith('mobile_')) renderPane(currentTab);
       if (aiOpen) updateAiCtx();
     } catch {}
   }
@@ -1371,6 +1591,8 @@ body::before {
     if (window.innerWidth <= 900) {
       document.getElementById('ide-explorer').classList.remove('drawer-open');
     }
+    if (window.location.hash) openSourceFromHash();
   };
+  window.addEventListener('hashchange', openSourceFromHash);
 </script>
 {% endblock %}

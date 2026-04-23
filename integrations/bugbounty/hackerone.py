@@ -94,3 +94,13 @@ class HackerOneClient:
             "structured_scopes": scopes,
             "weaknesses": weaknesses
         }
+
+    def get_hacktivity(self, query_string: str = "", page: int = 1, page_size: int = 100) -> dict:
+        """Fetch HackerOne Hacktivity items via the official Hacker API."""
+        params = {
+            "page[number]": max(1, int(page or 1)),
+            "page[size]": max(1, min(int(page_size or 100), 100)),
+        }
+        if query_string:
+            params["queryString"] = query_string
+        return self._get("/hackers/hacktivity", params)
