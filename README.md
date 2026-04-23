@@ -262,6 +262,10 @@ git clone https://github.com/ShulkwiSEC/emmu.git
 cd emmu
 pip install -r requirements.txt
 pip install -e ./cai
+cp skills/* ~/.gemini/skills/
+cp skills/* ~/.codex/skills/
+cp skills/* ~/.claude/skills/
+cp skills/* ~/.<other_llm_provider>/skills/
 ```
 
 ### 2. Configuration
