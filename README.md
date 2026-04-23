@@ -265,7 +265,11 @@ pip install -e ./cai
 cp skills/* ~/.gemini/skills/
 cp skills/* ~/.codex/skills/
 cp skills/* ~/.claude/skills/
-cp skills/* ~/.<other_llm_provider>/skills/
+cp skills/* ~/.<other_llm_provider>/skills/ # or setup it as it should be setuped
+# SAME THING FOR THE AGENTS
+cp agents/* ~/.gemini/agents/
+cp agents/* ~/codex/agents/
+cp agents/* ~/<other_llm_provider/agents/> # or setup it as it should be setuped
 ```
 
 ### 2. Configuration
