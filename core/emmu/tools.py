@@ -596,6 +596,8 @@ def get_target_details(target_id: str) -> str:
         "current_phase": target.get("current_phase", ""),
         "current_step": target.get("current_step", ""),
         "scan_progress": target.get("scan_progress", 0),
+        "workspace_root": target.get("workspace_root"),
+        "config": target.get("config") or {},
         "subdomain_count": len(target["subdomains"]),
         "endpoint_count": len(target["endpoints"]),
         "ip_count": len(target.get("ips", [])),

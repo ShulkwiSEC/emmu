@@ -58,6 +58,7 @@ class Target(Base):
     completed_steps= Column(JSON, default=list)
     enabled_steps  = Column(JSON, default=list)
     skipped_steps  = Column(JSON, default=list)
+    config         = Column(JSON, default=dict)
 
     logs = Column(Text, default="")
 
@@ -565,6 +566,7 @@ def init_db():
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN skipped_steps JSON DEFAULT '[]'")
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN target_type VARCHAR(20) DEFAULT 'web'")
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN package_name VARCHAR(255)")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN config JSON DEFAULT '{}'")
 
         # ── SecurityData migrations ───────────────────────────────────────
         _safe_alter(con, "ALTER TABLE security_data ADD COLUMN endpoints JSON DEFAULT '[]'")

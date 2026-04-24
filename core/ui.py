@@ -22,10 +22,12 @@ from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    session, url_for)
 
 from core.bugbounty.targets import TARGET_MANAGER
+from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
 from core.core.config import Config
 from core.emmu.achievements import ACHIEVEMENT_MANAGER
 from core.emmu.writeups import WRITEUP_MANAGER
 from core.bugbounty.web.scanner import PIPELINE
+from core.bugbounty.web.ai_workflow import AI_WORKFLOW_MANAGER
 from core.bugbounty.mobile import MOBILE_PIPELINE
 from core.bugbounty.web.scanner.plugin_registry import PLUGIN_REGISTRY
 from core.bugbounty.mobile.patterns import CATEGORIES
@@ -60,8 +62,56 @@ def format_datetime_filter(ts):
 
 # --- Helpers ---
 
-def queue_target_cleanup(tid, delete_apk=False, preserve_source=False):
+
+def _target_workspace_root(target_id: str) -> str:
+    root = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def _ensure_target_workspace_layout(target_id: str) -> Dict[str, str]:
+    root = _target_workspace_root(target_id)
+    mapping = {"root": root}
+    for folder in ("ai", "reports", "notes", "terminal"):
+        path = os.path.join(root, folder)
+        os.makedirs(path, exist_ok=True)
+        mapping[folder] = path
+    return mapping
+
+
+def _resolve_target_workspace_path(target_id: str, rel_path: str = "") -> str:
+    root = _target_workspace_root(target_id)
+    resolved = os.path.abspath(os.path.join(root, str(rel_path or "")))
+    if not resolved.startswith(root):
+        raise ValueError("Invalid path")
+    return resolved
+
+
+def _list_target_workspace_entries(target_id: str, rel_path: str = "") -> list[Dict[str, str]]:
+    target_dir = _resolve_target_workspace_path(target_id, rel_path)
+    if not os.path.exists(target_dir) or not os.path.isdir(target_dir):
+        return []
+    entries = []
+    for item in os.listdir(target_dir):
+        item_path = os.path.join(target_dir, item)
+        entries.append(
+            {
+                "name": item,
+                "type": "folder" if os.path.isdir(item_path) else "file",
+                "path": os.path.relpath(item_path, _target_workspace_root(target_id)).replace("\\", "/"),
+            }
+        )
+    entries.sort(key=lambda row: (row["type"] != "folder", row["name"].lower()))
+    return entries
+
+
+def _preferred_python_cmd() -> str:
+    return "python" if os.name == "nt" else "python3"
+
+def queue_target_cleanup(tid, delete_apk=False, preserve_source=False, preserve_entries=None):
     """Background cleanup of target filesystem data"""
+    preserve_entries = set(preserve_entries or [])
+
     def background_task(target_id, clean_apk, keep_source):
         try:
             # Workspace cleanup
@@ -70,14 +120,27 @@ def queue_target_cleanup(tid, delete_apk=False, preserve_source=False):
             
             if os.path.exists(ws_path):
                 if keep_source:
-                    # Granular cleanup: delete everything EXCEPT the 'source' folder
+                    # Granular cleanup: delete everything EXCEPT preserved folders.
                     for item in os.listdir(ws_path):
-                        if item == "source": continue
+                        if item == "source" or item in preserve_entries:
+                            continue
                         item_path = os.path.join(ws_path, item)
                         try:
                             if os.path.isdir(item_path): shutil.rmtree(item_path, ignore_errors=True)
                             else: os.remove(item_path)
                         except: pass
+                elif preserve_entries:
+                    for item in os.listdir(ws_path):
+                        if item in preserve_entries:
+                            continue
+                        item_path = os.path.join(ws_path, item)
+                        try:
+                            if os.path.isdir(item_path):
+                                shutil.rmtree(item_path, ignore_errors=True)
+                            else:
+                                os.remove(item_path)
+                        except Exception:
+                            pass
                 else:
                     # Move to a temporary name first to free up the path immediately
                     temp_tid = f"{target_id}_del_{uuid.uuid4().hex}"
@@ -124,9 +187,12 @@ def _get_uploaded_apk_path(target_id):
 def _stop_target_scan(target):
     pipeline = _get_target_pipeline(target)
     pipeline.stop_scan(target["id"])
+    AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
 
 
 def _start_target_scan(target):
+    _ensure_target_workspace_layout(target["id"])
+    AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
     TARGET_MANAGER.resume_target(target["id"])
     TARGET_MANAGER.update_target_status(target["id"], "Scanning")
 
@@ -523,6 +589,7 @@ def targets_view():
         return redirect(url_for("login"))
     
     targets = TARGET_MANAGER.get_all_targets(target_type="web")
+    available_bridges = _get_oec_bridge_choices()
     return render_template(
         "ui/targets.html",
         active_page="targets",
@@ -531,6 +598,10 @@ def targets_view():
         target_type="web",
         ui_plugins=PLUGIN_REGISTRY.get_ui_plugins(),
         suggestions=[],
+        available_agents=_get_analysis_agent_choices(),
+        default_allowed_ids=ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
+        available_bridges=available_bridges,
+        default_allowed_bridge_ids=_get_default_oec_bridge_ids(),
     )
 
 
@@ -1023,6 +1094,16 @@ def target_add():
     enabled_steps = request.form.getlist("steps")
 
     if target_type == "web":
+        allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
+        allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
+        target_config = {
+            "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
+            "allowed_agent_ids": allowed_agent_ids or ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
+            "allowed_bridge_ids": allowed_bridge_ids or _get_default_oec_bridge_ids(),
+            "discord_main_reports_channel": str(request.form.get("discord_main_reports_channel") or "").strip(),
+            "discord_logs_channel": str(request.form.get("discord_logs_channel") or "").strip(),
+            "operator_notes": str(request.form.get("operator_notes") or ""),
+        }
         raw = request.form.get("domains", "")
         domains = [d.strip() for d in raw.replace(",", "\n").splitlines() if d.strip()]
         if not domains:
@@ -1038,7 +1119,11 @@ def target_add():
                     continue
 
                 target = TARGET_MANAGER.add_target(
-                    domain, schedule, enabled_steps=enabled_steps, target_type="web"
+                    domain,
+                    schedule,
+                    enabled_steps=enabled_steps,
+                    target_type="web",
+                    config=target_config,
                 )
                 PIPELINE.start_scan(target["id"], domain)
                 added += 1
@@ -1099,7 +1184,12 @@ def target_relaunch(target_id):
 
     # 1. Queue background cleanup. 
     # For mobile, default to PRESERVING source unless 'full' is specified.
-    queue_target_cleanup(target_id, delete_apk=full_relaunch, preserve_source=(is_mobile and not full_relaunch))
+    queue_target_cleanup(
+        target_id,
+        delete_apk=full_relaunch,
+        preserve_source=(is_mobile and not full_relaunch),
+        preserve_entries=([] if is_mobile or full_relaunch else ["ai", "reports", "notes", "terminal"]),
+    )
 
     # 2. Reset target data in DB
     TARGET_MANAGER.reset_target(target_id)
@@ -1191,6 +1281,7 @@ def api_target_stop(target_id):
 
     _stop_target_scan(target)
     TARGET_MANAGER.resume_target(target_id)
+    TARGET_MANAGER.update_target_phase(target_id, "Stopped", "Stopped by operator", progress=target.get("scan_progress", 0))
     TARGET_MANAGER.update_target_status(target_id, "Stopped")
     return jsonify({"status": "stopped"})
 
@@ -1488,47 +1579,22 @@ def api_target_finding_delete(target_id, finding_id):
         return jsonify({"error": "Finding not found"}), 404
     return jsonify({"ok": True})
 
+
 @app.route("/api/targets/<target_id>/files")
 def api_target_files(target_id):
     if not session.get("authed"):
         return jsonify({"error": "Unauthorized"}), 401
     
     target = TARGET_MANAGER.get_target(target_id)
-    if not target or target.get("target_type") != "mobile":
-        return jsonify({"error": "Mobile target not found"}), 404
-    
-    source_root = os.path.join(BASE_DIR, "workspace", "targets", target_id) # all files are under the target's main folder, not just "source", to allow access to pocs and other files as well
-    if not os.path.exists(source_root):
-        return jsonify({"files": []})
-
-    # Support lazy loading via path parameter
-    requested_rel_path = request.args.get("path", "")
-    target_dir = os.path.abspath(os.path.join(source_root, requested_rel_path))
-    
-    # Security: ensure requested path is inside source_root
-    if not target_dir.startswith(os.path.abspath(source_root)):
-        return jsonify({"error": "Invalid path"}), 403
-
-    if not os.path.exists(target_dir) or not os.path.isdir(target_dir):
-        return jsonify({"files": []})
-
-    entries = []
     try:
-        for item in os.listdir(target_dir):
-            item_path = os.path.join(target_dir, item)
-            rel_path = os.path.relpath(item_path, source_root).replace("\\", "/")
-            is_dir = os.path.isdir(item_path)
-            entries.append({
-                "name": item,
-                "type": "folder" if is_dir else "file",
-                "path": rel_path
-            })
+        if not target:
+            return jsonify({"error": "Target not found"}), 404
+        _ensure_target_workspace_layout(target_id)
+        return jsonify({"files": _list_target_workspace_entries(target_id, request.args.get("path", ""))})
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-            
-    # Sort: folders first, then alphabetical
-    entries.sort(key=lambda x: (x["type"] != "folder", x["name"].lower()))
-    return jsonify({"files": entries})
 
 @app.route("/api/targets/<target_id>/file-content")
 def api_target_file_content(target_id):
@@ -1542,12 +1608,10 @@ def api_target_file_content(target_id):
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
-        
-    abs_path = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id, file_path))
-    # Security check: ensure path is within target source dir , UPDATED to allow access to any file under the target's main folder, not just "source"
-    if not abs_path.startswith(os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))):
+    try:
+        abs_path = _resolve_target_workspace_path(target_id, file_path)
+    except ValueError:
         return jsonify({"error": "Invalid path"}), 403
-        
     if not os.path.exists(abs_path):
         return jsonify({"error": "File not found"}), 404
         
@@ -1555,6 +1619,86 @@ def api_target_file_content(target_id):
         with open(abs_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
         return jsonify({"content": content})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/workspace-entry", methods=["POST"])
+def api_target_workspace_entry_create(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    if not TARGET_MANAGER.get_target(target_id):
+        return jsonify({"error": "Target not found"}), 404
+    data = request.get_json(silent=True) or {}
+    rel_path = str(data.get("path") or "").strip()
+    entry_type = str(data.get("type") or "file").strip().lower()
+    if not rel_path:
+        return jsonify({"error": "Path required"}), 400
+    try:
+        abs_path = _resolve_target_workspace_path(target_id, rel_path)
+        if os.path.exists(abs_path):
+            return jsonify({"error": "Path already exists"}), 409
+        if entry_type == "folder":
+            os.makedirs(abs_path, exist_ok=False)
+        else:
+            os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+            with open(abs_path, "w", encoding="utf-8") as handle:
+                handle.write(str(data.get("content") or ""))
+        return jsonify({"ok": True})
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/workspace-entry/rename", methods=["POST"])
+def api_target_workspace_entry_rename(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    if not TARGET_MANAGER.get_target(target_id):
+        return jsonify({"error": "Target not found"}), 404
+    data = request.get_json(silent=True) or {}
+    src_rel = str(data.get("path") or "").strip()
+    dst_rel = str(data.get("new_path") or "").strip()
+    if not src_rel or not dst_rel:
+        return jsonify({"error": "Both path and new_path are required"}), 400
+    try:
+        src = _resolve_target_workspace_path(target_id, src_rel)
+        dst = _resolve_target_workspace_path(target_id, dst_rel)
+        if not os.path.exists(src):
+            return jsonify({"error": "Path not found"}), 404
+        if os.path.exists(dst):
+            return jsonify({"error": "Destination already exists"}), 409
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        os.rename(src, dst)
+        return jsonify({"ok": True})
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/workspace-entry/delete", methods=["POST"])
+def api_target_workspace_entry_delete(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    if not TARGET_MANAGER.get_target(target_id):
+        return jsonify({"error": "Target not found"}), 404
+    data = request.get_json(silent=True) or {}
+    rel_path = str(data.get("path") or "").strip()
+    if not rel_path:
+        return jsonify({"error": "Path required"}), 400
+    try:
+        abs_path = _resolve_target_workspace_path(target_id, rel_path)
+        if not os.path.exists(abs_path):
+            return jsonify({"error": "Path not found"}), 404
+        if os.path.isdir(abs_path):
+            shutil.rmtree(abs_path, ignore_errors=False)
+        else:
+            os.remove(abs_path)
+        return jsonify({"ok": True})
+    except ValueError:
+        return jsonify({"error": "Invalid path"}), 403
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1625,14 +1769,13 @@ def api_target_save_file(target_id):
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
-        
-    base_ws = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))
-    abs_path = os.path.abspath(os.path.join(base_ws, file_path))
-    
-    if not abs_path.startswith(base_ws):
+    try:
+        abs_path = _resolve_target_workspace_path(target_id, file_path)
+    except ValueError:
         return jsonify({"error": "Invalid path"}), 403
         
     try:
+        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
         with open(abs_path, "w", encoding="utf-8") as f:
             f.write(content)
         return jsonify({"status": "saved"})
@@ -1654,11 +1797,10 @@ def api_target_run_script(target_id):
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
-        
-    base_ws = os.path.abspath(os.path.join(BASE_DIR, "workspace", "targets", target_id))
-    abs_path = os.path.abspath(os.path.join(base_ws, script_path))
-    
-    if not abs_path.startswith(base_ws):
+    try:
+        base_ws = _target_workspace_root(target_id)
+        abs_path = _resolve_target_workspace_path(target_id, script_path)
+    except ValueError:
         return jsonify({"error": "Invalid path"}), 403
         
     if not os.path.exists(abs_path):
@@ -1666,9 +1808,11 @@ def api_target_run_script(target_id):
         
     # Determine execution command
     if abs_path.endswith(".py"):
-        cmd = ["python3", "-u", abs_path] # -u for unbuffered output
+        cmd = [_preferred_python_cmd(), "-u", abs_path]
     elif abs_path.endswith(".sh"):
         cmd = ["bash", abs_path]
+    elif abs_path.endswith(".ps1"):
+        cmd = ["powershell.exe", "-ExecutionPolicy", "Bypass", "-File", abs_path]
     else:
         return jsonify({"error": "Unsupported script type"}), 400
         
@@ -1702,6 +1846,57 @@ def api_target_run_script(target_id):
 
     threading.Thread(target=run_background, daemon=True).start()
     return jsonify({"status": "running"})
+
+
+@app.route("/api/targets/<target_id>/terminal/open", methods=["POST"])
+def api_target_terminal_open(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    if not TARGET_MANAGER.get_target(target_id):
+        return jsonify({"error": "Target not found"}), 404
+    workspace = _ensure_target_workspace_layout(target_id)["root"]
+    payload = TERMINAL_MANAGER.open_session(target_id, workspace)
+    return jsonify({"ok": True, **payload})
+
+
+@app.route("/api/targets/<target_id>/terminal/input", methods=["POST"])
+def api_target_terminal_input(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    session_id = str(data.get("session_id") or "").strip()
+    text = str(data.get("input") or "")
+    if not session_id:
+        return jsonify({"error": "session_id required"}), 400
+    if not TERMINAL_MANAGER.send_input(session_id, text, target_id=target_id):
+        return jsonify({"error": "Session not found"}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/api/targets/<target_id>/terminal/output")
+def api_target_terminal_output(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    session_id = str(request.args.get("session_id") or "").strip()
+    if not session_id:
+        return jsonify({"error": "session_id required"}), 400
+    payload = TERMINAL_MANAGER.poll_output(session_id, offset=request.args.get("offset", 0), target_id=target_id)
+    if payload is None:
+        return jsonify({"error": "Session not found"}), 404
+    return jsonify({"ok": True, **payload})
+
+
+@app.route("/api/targets/<target_id>/terminal/close", methods=["POST"])
+def api_target_terminal_close(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    session_id = str(data.get("session_id") or "").strip()
+    if not session_id:
+        return jsonify({"error": "session_id required"}), 400
+    if not TERMINAL_MANAGER.close_session(session_id, target_id=target_id):
+        return jsonify({"error": "Session not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.route("/api/targets/<target_id>/export")
@@ -1758,7 +1953,6 @@ def api_screenshot(target_id, filename):
     from flask import send_file
 
     return send_file(ss_path)
-
 
 # --- Mission Template Management ---
 

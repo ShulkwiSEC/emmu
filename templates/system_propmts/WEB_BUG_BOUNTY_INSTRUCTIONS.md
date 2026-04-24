@@ -11,6 +11,8 @@ Important:
 Target Context:
 - Program/Target: {{ target_name }}
 - Target ID (if available): {{ target_id | default('N/A') }}
+- Workspace Directory: {{ work_dir }}
+- Operator Notes: {{ operator_notes | default('None') }}
 
 Instructions:
 
@@ -43,18 +45,32 @@ Instructions:
   - Misconfigurations that lead to meaningful impact
 - Only keep findings that are reproducible and worth documenting.
 
-5. Workspace Organization
-- Use the provided workspace/work_dir to save all artifacts.
-- Stay organized.
-- Create one main folder for the domain/target.
-- Inside it, create a separate folder for each confirmed vulnerability or serious lead.
-- Each vulnerability folder should contain its own related files, such as:
-  - report.md
-  - poc / exploit files
-  - notes.txt
-  - logs
-  - screenshots / evidence
-- Keep each vulnerability isolated in its own folder so work on other domains/programs does not conflict.
+### Workspace Organization (STRICT)
+You **MUST follow this exact structure**:
+```
+├── <vuln_name>
+│   ├── details.txt
+│   ├── poc.py
+│   └── report.md
+├── <vuln_name_2>
+│   ├── details.txt
+│   ├── poc.py
+│   └── report.md
+├── Research
+│   └── (all recon, notes, APIs, etc.)
+```
+#### Rules:
+* Each vulnerability **must have its own folder**.
+* Each folder **must include**:
+  * `report.md`
+  * `poc.py`
+  * `details.txt`
+* Extra files are allowed **only inside the vulnerability folder**.
+* `Research/` is for recon and general notes only.
+#### Forbidden:
+* Mixing multiple vulnerabilities in one folder
+* Storing vulnerabilities inside `Research`
+* Missing `report.md` or `poc.py` or `details.txt`
 
 6. Notifications
 Use these same Discord channels:

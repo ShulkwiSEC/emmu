@@ -53,7 +53,7 @@ class CodexBridge(BaseBridge):
             os.getenv("CODEX_SKIP_GIT_REPO_CHECK")
             or getattr(Config, "CODEX_SKIP_GIT_REPO_CHECK", "true")
         ).lower() == "true"
-        self._configured = False
+        self._configured_dirs = set()
         self._bootstrap_attempted = False
         self.backend_config = Config.get_bridge_backend_config(self.bridge_id)
         self.backend_mode = self.backend_config.get("mode", "default")
@@ -125,12 +125,13 @@ class CodexBridge(BaseBridge):
         self._log(f"BOOTSTRAP: success={ok} detail={detail[:300]}")
         return self._resolve_binary()
 
-    async def _ensure_configured(self, binary: str):
-        if self._configured:
+    async def _ensure_configured(self, binary: str, workspace_dir: Optional[str] = None):
+        if workspace_dir in self._configured_dirs:
             return
 
         mcp_script = os.path.join(Config.BASE_DIR, "scripts", "mcp_emmu_server.py")
         env = self._build_env()
+        workspace_dir = os.path.abspath(workspace_dir or Config.WORKSPACE_DIR)
 
         proc = await asyncio.create_subprocess_exec(
             binary,
@@ -144,7 +145,7 @@ class CodexBridge(BaseBridge):
             "--",
             "python3",
             mcp_script,
-            cwd=Config.WORKSPACE_DIR,
+            cwd=workspace_dir,
             env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -162,7 +163,7 @@ class CodexBridge(BaseBridge):
             with open(config_path, "r", encoding="utf-8") as f:
                 existing = f.read()
 
-        project_header = f'[projects."{Config.WORKSPACE_DIR}"]'
+        project_header = f'[projects."{workspace_dir}"]'
         project_block = f'{project_header}\ntrust_level = "trusted"\n'
         if project_header not in existing:
             if existing and not existing.endswith("\n"):
@@ -171,9 +172,9 @@ class CodexBridge(BaseBridge):
             with open(config_path, "w", encoding="utf-8") as f:
                 f.write(existing)
 
-        self._configured = True
+        self._configured_dirs.add(workspace_dir)
 
-    def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+    def _build_command(self, prompt: str, binary: Optional[str] = None, workspace_dir: Optional[str] = None) -> list[str]:
         cmd = [
             binary or self._resolve_binary() or "codex",
             "-s",
@@ -252,6 +253,7 @@ class CodexBridge(BaseBridge):
         prompt: str,
         specialist_key: Optional[str] = None,
         session_id: str = "default",
+        cwd: Optional[str] = None,
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
             backend = self.backend_config.get("label") or (
@@ -264,6 +266,7 @@ class CodexBridge(BaseBridge):
                 f"PreferNative={'yes' if self._should_prefer_native_auth() else 'no'}"
             )
             start_time = time.time()
+            workspace_dir = os.path.abspath(cwd or Config.WORKSPACE_DIR)
 
             base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
             persona = (
@@ -286,13 +289,13 @@ class CodexBridge(BaseBridge):
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
-            await self._ensure_configured(binary)
-            cmd = self._build_command(full_prompt, binary=binary)
+            await self._ensure_configured(binary, workspace_dir=workspace_dir)
+            cmd = self._build_command(full_prompt, binary=binary, workspace_dir=workspace_dir)
 
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
-                    cwd=Config.WORKSPACE_DIR,
+                    cwd=workspace_dir,
                     env=self._build_env(),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,

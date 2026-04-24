@@ -44,7 +44,6 @@ class ClaudeCodeBridge(BaseBridge):
         self.log_file = os.path.join(Config.LOGS_DIR, "claude.log")
         self.permission_mode = os.getenv("CLAUDE_PERMISSION_MODE", "bypassPermissions")
         self.output_format = os.getenv("CLAUDE_OUTPUT_FORMAT", "text")
-        self.workspace_dir = Config.WORKSPACE_DIR
         self.mcp_config_path = os.path.join(Config.LOGS_DIR, "claude_mcp_config.json")
         self._bootstrap_attempted = False
         self.backend_config = Config.get_bridge_backend_config(self.bridge_id)
@@ -112,8 +111,9 @@ class ClaudeCodeBridge(BaseBridge):
             json.dump(config, f, indent=2)
         return self.mcp_config_path
 
-    def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+    def _build_command(self, prompt: str, binary: Optional[str] = None, workspace_dir: Optional[str] = None) -> list[str]:
         mcp_config = self._ensure_mcp_config()
+        workspace_dir = os.path.abspath(workspace_dir or Config.WORKSPACE_DIR)
         cmd = [
             binary or self._resolve_binary() or "claude",
             "--print",
@@ -122,7 +122,7 @@ class ClaudeCodeBridge(BaseBridge):
             "--permission-mode",
             self.permission_mode,
             "--add-dir",
-            self.workspace_dir,
+            workspace_dir,
             "--mcp-config",
             mcp_config,
             "--strict-mcp-config",
@@ -193,6 +193,7 @@ class ClaudeCodeBridge(BaseBridge):
         prompt: str,
         specialist_key: Optional[str] = None,
         session_id: str = "default",
+        cwd: Optional[str] = None,
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
             backend = self.backend_config.get("label") or (
@@ -203,6 +204,7 @@ class ClaudeCodeBridge(BaseBridge):
                 f"Backend={backend}, Model={self.model or '<claude-default>'}"
             )
             start_time = time.time()
+            workspace_dir = os.path.abspath(cwd or Config.WORKSPACE_DIR)
 
             base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
             persona = (
@@ -225,12 +227,12 @@ class ClaudeCodeBridge(BaseBridge):
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
-            cmd = self._build_command(full_prompt, binary=binary)
+            cmd = self._build_command(full_prompt, binary=binary, workspace_dir=workspace_dir)
 
             try:
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
-                    cwd=Config.WORKSPACE_DIR,
+                    cwd=workspace_dir,
                     env=self._build_env(),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,

@@ -1,4 +1,5 @@
 import copy
+import os
 import re
 import time
 import uuid
@@ -13,6 +14,33 @@ from core.bugbounty.web.scanner.normalization import (
     unique_preserve_order,
 )
 import threading
+
+
+DEFAULT_WEB_TARGET_CONFIG = {
+    "workflow_mode": "standard",
+    "allowed_agent_ids": [],
+    "allowed_bridge_ids": [],
+    "discord_main_reports_channel": "",
+    "discord_logs_channel": "",
+    "operator_notes": "",
+}
+
+
+def normalize_web_target_config(raw: Optional[Dict]) -> Dict:
+    data = dict(DEFAULT_WEB_TARGET_CONFIG)
+    if isinstance(raw, dict):
+        data.update(raw)
+    data["workflow_mode"] = str(data.get("workflow_mode") or "standard").strip() or "standard"
+    data["allowed_agent_ids"] = [
+        str(item).strip() for item in (data.get("allowed_agent_ids") or []) if str(item).strip()
+    ]
+    data["allowed_bridge_ids"] = [
+        str(item).strip() for item in (data.get("allowed_bridge_ids") or []) if str(item).strip()
+    ]
+    data["discord_main_reports_channel"] = str(data.get("discord_main_reports_channel") or "").strip()
+    data["discord_logs_channel"] = str(data.get("discord_logs_channel") or "").strip()
+    data["operator_notes"] = str(data.get("operator_notes") or "")
+    return data
 
 class TargetManager:
     def __init__(self):
@@ -143,8 +171,15 @@ class TargetManager:
     def _count_mobile_findings_data(cls, data: Any) -> int:
         return len(cls._flatten_mobile_findings_data(data))
 
+    @staticmethod
+    def get_workspace_root(target_id: str) -> str:
+        return os.path.abspath(
+            os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "workspace", "targets", target_id)
+        )
+
     def _target_to_dict(self, t: Target) -> Dict:
         """Serialize a Target ORM object to a dictionary for UI compatibility."""
+        config = normalize_web_target_config(t.config or {})
         res = {
             "id": t.id,
             "domain": t.domain,
@@ -166,6 +201,9 @@ class TargetManager:
             "logs": t.logs or "",
             "completed_steps": t.completed_steps or [],
             "enabled_steps": t.enabled_steps or [],
+            "skipped_steps": t.skipped_steps or [],
+            "config": config,
+            "workspace_root": self.get_workspace_root(t.id),
             "findings": [],
             "subdomains": [],
             "ips": [],
@@ -353,6 +391,7 @@ class TargetManager:
         enabled_steps: List[str] = None,
         target_type: str = "web",
         package_name: Optional[str] = None,
+        config: Optional[Dict] = None,
     ) -> Dict:
         session = SessionLocal()
         try:
@@ -364,6 +403,7 @@ class TargetManager:
                 package_name=package_name,
                 schedule=schedule,
                 enabled_steps=enabled_steps or [],
+                config=normalize_web_target_config(config or {}),
                 added_at=time.time(),
                 v={
                     "status": 1,
@@ -428,6 +468,7 @@ class TargetManager:
                 t.completed_steps = []
                 t.skipped_steps = []
                 t.version = 1
+                t.config = normalize_web_target_config(t.config or {})
                 t.v = {
                     "status": 1,
                     "logs": 1,
@@ -478,9 +519,10 @@ class TargetManager:
             "Passive Recon": 2,
             "Active Discovery": 3,
             "Deep Analysis": 4,
-            "Completed": 5,
-            "Error": 5,
-            "Stopped": 5,
+            "AI Processing": 5,
+            "Completed": 6,
+            "Error": 6,
+            "Stopped": 6,
         }
         session = SessionLocal()
         try:
@@ -1285,6 +1327,21 @@ class TargetManager:
         finally:
             session.close()
         return False
+
+    def update_target_config(self, target_id: str, config_patch: Dict[str, Any]) -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.id == target_id).first()
+            if not target:
+                return None
+            merged = normalize_web_target_config({**normalize_web_target_config(target.config or {}), **dict(config_patch or {})})
+            target.config = merged
+            flag_modified(target, "config")
+            target.version += 1
+            session.commit()
+            return self._target_to_dict(target)
+        finally:
+            session.close()
 
     def save_mobile_finding(self, target_id: str, category: str, item: Any):
         session = SessionLocal()

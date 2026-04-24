@@ -125,9 +125,11 @@
     font-family: 'Space Mono', monospace; font-size: 0.58rem; font-weight: 800;
     padding: 3px 9px; border-radius: 20px; text-transform: uppercase; letter-spacing: 0.06em;
   }
-  .status-badge.success { background: rgba(16,185,129,0.12); color: var(--success-color); border: 1px solid rgba(16,185,129,0.2); }
-  .status-badge.warning { background: rgba(245,158,11,0.12); color: var(--warning-color); border: 1px solid rgba(245,158,11,0.2); }
-  .status-badge.error   { background: rgba(239,68,68,0.12);  color: var(--danger-color);  border: 1px solid rgba(239,68,68,0.2); }
+  .status-badge.success  { background: rgba(16,185,129,0.12); color: var(--success-color); border: 1px solid rgba(16,185,129,0.2); }
+  .status-badge.warning  { background: rgba(245,158,11,0.12); color: var(--warning-color); border: 1px solid rgba(245,158,11,0.2); }
+  .status-badge.error    { background: rgba(239,68,68,0.12);  color: var(--danger-color);  border: 1px solid rgba(239,68,68,0.2); }
+  .status-badge.ai-proc  { background: rgba(124,58,237,0.12); color: #a78bfa; border: 1px solid rgba(124,58,237,0.25); animation: ai-glow 2s ease-in-out infinite; }
+  @keyframes ai-glow { 0%,100%{box-shadow:0 0 0 rgba(124,58,237,0)} 50%{box-shadow:0 0 8px rgba(124,58,237,0.35)} }
   .badge-pip { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: blink 1.5s infinite; }
   @keyframes blink { 0%,100%{ opacity:1; } 50%{ opacity:0.25; } }
 
@@ -712,6 +714,7 @@
       {% for plugin in ui_plugins %}
       <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
       {% endfor %}
+      <button onclick="switchTab('workspace')"       id="tab-btn-workspace"       class="nav-link"><span class="nav-icon">🗂️</span> Workspace</button>
       <button onclick="switchTab('logs')"            id="tab-btn-logs"            class="nav-link"><span class="nav-icon">📟</span> Logs</button>
     </div>
     <div class="sidebar-section">
@@ -728,7 +731,7 @@
       <div>
         <div style="display:flex; align-items:center; gap:0.65rem; margin-bottom:0.2rem;">
           <h1 class="header-title">{{ target.domain }}</h1>
-          <span id="status-badge" class="status-badge {{ 'success' if target.status == 'Completed' else ('error' if target.status == 'Error' else 'warning') }}">
+          <span id="status-badge" class="status-badge {% if target.status == 'Completed' %}success{% elif target.status == 'Error' %}error{% elif target.status == 'AI Processing' %}ai-proc{% else %}warning{% endif %}">
             <span class="badge-pip"></span>
             {{ 'PAUSED' if target.paused else target.status|upper }}
           </span>
@@ -1075,7 +1078,151 @@
     </div>
     {% endfor %}
 
-    <!-- Logs -->
+        <!-- Workspace IDE -->
+    <div id="tab-workspace" class="tab-pane" style="display:none;">
+      <style>
+        /* Workspace layout: flex-column so terminal can sit at bottom */
+        .ws-layout { display:flex; flex-direction:column; height:calc(100vh - 240px); min-height:500px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:#0d0d12; }
+        .ws-main-area { display:grid; grid-template-columns:230px 1fr; flex:1; min-height:0; overflow:hidden; }
+        .ws-explorer { background:#0a0a0f; border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+        .ws-exp-head { padding:.5rem .7rem; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:.4rem; flex-shrink:0; }
+        .ws-exp-title { font-family:"Space Mono",monospace; font-size:.58rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--text-secondary); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .ws-exp-actions { display:flex; gap:2px; flex-shrink:0; }
+        .ws-exp-btn { background:transparent; border:1px solid rgba(255,255,255,.08); border-radius:4px; color:var(--text-secondary); font-size:.58rem; padding:2px 6px; cursor:pointer; transition:all .14s; }
+        .ws-exp-btn:hover { border-color:var(--primary-color); color:var(--primary-color); background:rgba(59,130,246,.07); }
+        .ws-breadcrumb { padding:.3rem .7rem; border-bottom:1px solid var(--border); font-family:"Space Mono",monospace; font-size:.58rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:#09090e; flex-shrink:0; }
+        .ws-bc-seg { color:var(--primary-color); cursor:pointer; }
+        .ws-bc-seg:hover { text-decoration:underline; }
+        .ws-tree { flex:1; overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.04) transparent; padding:.3rem 0; }
+        .ws-entry { display:flex; align-items:center; gap:.4rem; padding:.32rem .7rem; cursor:pointer; font-family:"Space Mono",monospace; font-size:.67rem; color:rgba(255,255,255,.55); transition:background .1s,color .1s; white-space:nowrap; }
+        .ws-entry:hover { background:rgba(255,255,255,.035); color:rgba(255,255,255,.9); }
+        .ws-entry.ws-active { background:rgba(59,130,246,.07); color:var(--primary-color); }
+        .ws-entry.ws-dir { color:rgba(255,255,255,.78); font-weight:600; }
+        .ws-entry.ws-back { color:var(--text-secondary); font-style:italic; }
+        .ws-entry .ws-ic { font-size:.78rem; flex-shrink:0; width:16px; text-align:center; }
+        .ws-entry .ws-nm { flex:1; overflow:hidden; text-overflow:ellipsis; }
+        .ws-entry .ws-del-btn { opacity:0; font-size:.55rem; padding:1px 5px; border-radius:3px; background:rgba(239,68,68,.08); color:#ef4444; flex-shrink:0; border:1px solid rgba(239,68,68,.15); cursor:pointer; transition:opacity .12s; }
+        .ws-entry:hover .ws-del-btn { opacity:1; }
+        /* Editor */
+        .ws-editor-col { display:flex; flex-direction:column; overflow:hidden; }
+        .ws-tabbar { background:#111118; border-bottom:1px solid var(--border); padding:.35rem .8rem; display:flex; align-items:center; gap:.4rem; flex-wrap:nowrap; overflow-x:auto; min-height:38px; scrollbar-width:none; flex-shrink:0; }
+        .ws-tabbar::-webkit-scrollbar { display:none; }
+        .ws-tab { display:inline-flex; align-items:center; gap:5px; padding:.22rem .6rem; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:5px; font-family:"Space Mono",monospace; font-size:.6rem; color:var(--text-secondary); cursor:pointer; white-space:nowrap; transition:all .13s; flex-shrink:0; }
+        .ws-tab.ws-tab-active { background:rgba(59,130,246,.09); border-color:rgba(59,130,246,.28); color:white; }
+        .ws-tab .ws-tc { opacity:.4; font-size:.58rem; transition:opacity .1s; margin-left:1px; }
+        .ws-tab:hover .ws-tc { opacity:1; color:#ef4444; }
+        .ws-editor-body { flex:1; position:relative; overflow:hidden; min-height:0; }
+        #ws-monaco { width:100%; height:100%; }
+        .ws-empty-msg { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--text-secondary); gap:.6rem; pointer-events:none; }
+        .ws-statusbar { background:#111118; border-top:1px solid var(--border); padding:.28rem .8rem; display:flex; align-items:center; gap:.6rem; flex-shrink:0; }
+        .ws-spath { font-family:"Space Mono",monospace; font-size:.58rem; color:var(--text-secondary); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        /* ── Terminal panel — VSCode-style ── */
+        .ws-term-panel { flex-shrink:0; display:flex; flex-direction:column; background:#000; border-top:1px solid rgba(0,200,0,.15); overflow:hidden; transition:height .18s cubic-bezier(.4,0,.2,1); }
+        .ws-term-panel.collapsed { height:36px !important; }
+        .ws-term-drag { height:4px; cursor:ns-resize; background:transparent; flex-shrink:0; transition:background .15s; }
+        .ws-term-drag:hover,.ws-term-drag.dragging { background:rgba(0,255,0,.25); }
+        .ws-term-titlebar { display:flex; align-items:center; gap:.5rem; padding:.22rem .75rem; background:#080f08; border-bottom:1px solid rgba(0,255,0,.07); flex-shrink:0; height:36px; box-sizing:border-box; }
+        .ws-term-dots { display:flex; gap:5px; }
+        .ws-term-dot { width:10px; height:10px; border-radius:50%; cursor:pointer; }
+        .ws-term-dot.td-r { background:#ff5f57; }
+        .ws-term-dot.td-y { background:#febc2e; }
+        .ws-term-dot.td-g { background:#28c840; }
+        .ws-term-label { font-family:"Space Mono",monospace; font-size:.58rem; color:rgba(0,255,0,.3); flex:1; letter-spacing:.05em; }
+        .ws-conn-dot { width:6px; height:6px; border-radius:50%; background:#1a1a1a; flex-shrink:0; transition:background .3s,box-shadow .3s; }
+        .ws-conn-dot.on { background:#00e000; box-shadow:0 0 6px #00e000; animation:ws-blink 1.6s ease-in-out infinite; }
+        @keyframes ws-blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+        .ws-term-expand-btn { background:transparent; border:none; color:rgba(0,255,0,.4); cursor:pointer; font-size:.85rem; padding:0 4px; line-height:1; transition:color .13s,transform .2s; }
+        .ws-term-expand-btn:hover { color:#0f0; }
+        .ws-term-expand-btn.expanded { transform:rotate(180deg); }
+        .ws-term-actions { display:flex; gap:3px; }
+        .ws-term-ibtn { background:transparent; border:1px solid rgba(0,255,0,.1); border-radius:4px; color:rgba(0,255,0,.45); font-family:"Space Mono",monospace; font-size:.58rem; padding:2px 7px; cursor:pointer; transition:all .13s; }
+        .ws-term-ibtn:hover { border-color:rgba(0,255,0,.35); color:#0f0; }
+        .ws-term-ibtn.ws-danger:hover { border-color:rgba(239,68,68,.35); color:#ef4444; }
+        .ws-term-body { flex:1; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+        .ws-term-out { flex:1; overflow-y:auto; padding:.5rem .9rem; font-family:"Space Mono",monospace; font-size:.71rem; color:#00dd00; line-height:1.75; scrollbar-width:thin; scrollbar-color:rgba(0,200,0,.1) transparent; white-space:pre-wrap; word-break:break-all; }
+        .ws-term-inp-row { display:flex; align-items:center; background:#000; border-top:1px solid rgba(0,255,0,.05); padding:.3rem .9rem; gap:.45rem; flex-shrink:0; }
+        .ws-term-ps1 { font-family:"Space Mono",monospace; font-size:.71rem; color:#00dd00; flex-shrink:0; }
+        .ws-term-input { flex:1; background:transparent; border:none; outline:none; font-family:"Space Mono",monospace; font-size:.71rem; color:#00dd00; caret-color:#00ff00; }
+        .ws-term-input::placeholder { color:rgba(0,200,0,.18); }
+        .ws-term-input:disabled { opacity:.25; cursor:not-allowed; }
+        @media(max-width:860px){ .ws-main-area{ grid-template-columns:1fr; } .ws-explorer{ max-height:190px; border-right:none; border-bottom:1px solid var(--border); } }
+      </style>
+
+      <div class="ws-layout" id="ws-root">
+
+        <!-- ── Main area: Explorer + Editor ── -->
+        <div class="ws-main-area">
+          <!-- Explorer -->
+          <div class="ws-explorer">
+            <div class="ws-exp-head">
+              <span class="ws-exp-title" id="ws-exp-title">&#128193; workspace</span>
+              <div class="ws-exp-actions">
+                <button class="ws-exp-btn" onclick="wsNewFile()" title="New file">+ File</button>
+                <button class="ws-exp-btn" onclick="wsNewFolder()" title="New folder">+ Dir</button>
+                <button class="ws-exp-btn" onclick="wsRefreshTree()" title="Refresh">&#8634;</button>
+              </div>
+            </div>
+            <div class="ws-breadcrumb" id="ws-breadcrumb">&#x1F3E0; /</div>
+            <div class="ws-tree" id="ws-tree">
+              <div style="padding:1rem .7rem;font-size:.62rem;color:var(--text-secondary);font-family:'Space Mono',monospace;">Loading&#8230;</div>
+            </div>
+          </div>
+
+          <!-- Editor -->
+          <div class="ws-editor-col">
+            <div class="ws-tabbar" id="ws-tabs-bar">
+              <span style="font-size:.58rem;color:var(--text-secondary);font-family:'Space Mono',monospace;padding:.1rem .3rem;">No file open</span>
+            </div>
+            <div class="ws-editor-body">
+              <div id="ws-monaco"></div>
+              <div class="ws-empty-msg" id="ws-empty-msg">
+                <div style="font-size:2.5rem;opacity:.1;">&#128194;</div>
+                <div style="font-family:'Space Mono',monospace;font-size:.72rem;">Select a file from the explorer</div>
+              </div>
+            </div>
+            <div class="ws-statusbar">
+              <span class="ws-spath" id="ws-cur-path">&#8212;</span>
+              <button class="btn btn-outline btn-sm" onclick="wsSave()">&#128190; Save</button>
+              <button class="btn btn-outline btn-sm" onclick="wsRun()">&#9654; Run</button>
+            </div>
+          </div>
+        </div><!-- /.ws-main-area -->
+
+        <!-- ── Terminal panel — VSCode-style collapsible ── -->
+        <div class="ws-term-panel collapsed" id="ws-term-panel">
+          <!-- Drag handle (grab to resize) -->
+          <div class="ws-term-drag" id="ws-term-drag" onmousedown="wsTermDragStart(event)" title="Drag to resize"></div>
+          <!-- Titlebar -->
+          <div class="ws-term-titlebar">
+            <div class="ws-term-dots">
+              <div class="ws-term-dot td-r" onclick="wsTermClose()" title="Kill session"></div>
+              <div class="ws-term-dot td-y" onclick="wsTermClear()" title="Clear"></div>
+              <div class="ws-term-dot td-g" onclick="wsTermOpen()" title="Open shell"></div>
+            </div>
+            <span class="ws-term-label" id="ws-term-title">TERMINAL</span>
+            <div class="ws-conn-dot" id="ws-conn-dot"></div>
+            <div class="ws-term-actions">
+              <button class="ws-term-ibtn" onclick="wsTermOpen()" id="ws-term-open-btn">&#9889; Open Shell</button>
+              <button class="ws-term-ibtn" onclick="wsTermClear()">Clear</button>
+              <button class="ws-term-ibtn ws-danger" onclick="wsTermClose()">&#10005; Kill</button>
+            </div>
+            <!-- Expand/collapse toggle -->
+            <button class="ws-term-expand-btn" id="ws-term-expand-btn" onclick="wsTermToggle()" title="Expand / Collapse">&#8679;</button>
+          </div>
+          <!-- Body (hidden when collapsed) -->
+          <div class="ws-term-body" id="ws-term-body">
+            <div class="ws-term-out" id="ws-term-out"></div>
+            <div class="ws-term-inp-row">
+              <span class="ws-term-ps1" id="ws-term-ps1">$</span>
+              <input class="ws-term-input" id="ws-term-input" placeholder="type a command&#8230;" autocomplete="off" spellcheck="false" onkeydown="wsTermKey(event)" disabled>
+            </div>
+          </div>
+        </div><!-- /.ws-term-panel -->
+
+      </div>
+    </div>
+
+<!-- Logs -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="log-shell">
         <div class="log-titlebar">
@@ -1127,16 +1274,17 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.44.0/min/vs/loader.js"></script>
 <script>
   const TARGET_ID   = {{ target.id | tojson }};
   const TOTAL_STEPS = {{ total_steps }};
-  let isScanning = {{ 'true' if target.status == 'Scanning' else 'false' }};
+  let isScanning = {{ 'true' if target.status in ('Scanning', 'AI Processing') else 'false' }};
   let currentTab = 'pipeline';
   let paneState  = {};
   const PG = 15;
   const findingEditorState = { id: null, busy: false };
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   function esc(value) {
@@ -1349,6 +1497,7 @@
     const sm = {findings:'findings',infrastructure:'infrastructure',endpoints:'endpoints',parameters:'parameters',exposure_audit:'exposure_audit',js_recon:'js_recon'};
     if (sm[name]) document.querySelector(`.stat-card[onclick*="${sm[name]}"]`)?.classList.add('active-stat');
     if (DATA_TABS.includes(name)) renderPane(name);
+    if (name === 'workspace') { wsInit(); if (wsMonacoReady && !wsTreeCache) wsRefreshTree(); }
   }
 
   // ── Poll ──────────────────────────────────────────────
@@ -1364,7 +1513,8 @@
 
       const badge = document.getElementById('status-badge');
       badge.innerHTML = `<span class="badge-pip"></span>${t.paused?'PAUSED':(t.status||'').toUpperCase()}`;
-      badge.className = 'status-badge '+(t.status==='Completed'?'success':t.status==='Error'?'error':'warning');
+      const bCls = t.status==='Completed'?'success':t.status==='Error'?'error':t.status==='AI Processing'?'ai-proc':'warning';
+      badge.className = 'status-badge '+bCls;
       document.getElementById('phase-label').textContent =
         [t.current_phase, t.current_step!=='Done'?t.current_step:''].filter(Boolean).join(' / ');
 
@@ -1762,6 +1912,333 @@
     def+='\n    classDef root fill:#3b82f6,stroke:#fff,stroke-width:2px,color:#fff\n    classDef src fill:#1f2937,stroke:#3b82f6,color:#60a5fa\n    classDef rt fill:#000,stroke:#10b981,color:#10b981\n';
     try { viz.removeAttribute('data-processed'); viz.innerHTML=def; await mermaid.run({nodes:[viz]}); }
     catch(e){ viz.innerHTML='<div style="color:#ef4444;padding:2rem;font-family:\'Space Mono\',monospace;font-size:0.72rem;">Visualization error.</div>'; }
+  }
+
+  // ── Workspace IDE ──────────────────────────────────────
+  const WS_API = `/api/targets/${TARGET_ID}`;
+  let wsEditor = null, wsMonacoReady = false;
+  let wsCurPath = null, wsOpenTabs = {}, wsTermSid = null, wsTermTimer = null;
+  let wsTreeCache = null;
+
+  function wsInit() {
+    if (wsMonacoReady) return;
+    wsMonacoReady = true;
+    require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.44.0/min/vs' } });
+    require(['vs/editor/editor.main'], () => {
+      wsEditor = monaco.editor.create(document.getElementById('ws-monaco'), {
+        value: '', language: 'plaintext', theme: 'vs-dark',
+        fontSize: 13, minimap: { enabled: false }, automaticLayout: true,
+        scrollBeyondLastLine: false, wordWrap: 'on',
+        fontFamily: "'Space Mono', monospace",
+      });
+      wsRefreshTree();
+    });
+  }
+
+
+  // Track current dir for breadcrumb navigation
+  let wsCurDir = '';
+
+  async function wsRefreshTree(subPath) {
+    if (subPath === undefined) subPath = wsCurDir;
+    wsCurDir = subPath || '';
+    const tree = document.getElementById('ws-tree');
+    _wsUpdateBreadcrumb(wsCurDir);
+    try {
+      const r = await fetch(`${WS_API}/files?path=${encodeURIComponent(wsCurDir)}`);
+      if (!r.ok) throw new Error('Failed');
+      const data = await r.json();
+      const entries = data.files || data.entries || [];
+      wsTreeCache = entries;
+      let html = '';
+      // Back button if not at root
+      if (wsCurDir) {
+        const parent = wsCurDir.includes('/') ? wsCurDir.substring(0, wsCurDir.lastIndexOf('/')) : '';
+        html += `<div class="ws-entry ws-back" onclick="wsRefreshTree('${parent}')">` +
+          `<span class="ws-ic">&#128281;</span><span class="ws-nm">.. back</span></div>`;
+      }
+      html += entries.length
+        ? entries.map(e => wsEntryHtml(e, wsCurDir)).join('')
+        : '<div style="padding:.6rem .7rem;font-size:.62rem;color:var(--text-secondary);font-family:\'Space Mono\',monospace;">(empty)</div>';
+      tree.innerHTML = html;
+    } catch (e) {
+      tree.innerHTML = `<div style="padding:.6rem .7rem;font-size:.62rem;color:#ef4444;font-family:'Space Mono',monospace;">&#9888; ${e.message}</div>`;
+    }
+  }
+
+  function _wsUpdateBreadcrumb(path) {
+    const bc = document.getElementById('ws-breadcrumb');
+    const title = document.getElementById('ws-exp-title');
+    if (!bc) return;
+    const segs = path ? path.split('/') : [];
+    let built = '';
+    let html = '<span class="ws-bc-seg" onclick="wsRefreshTree(\'\')" title="root">&#127968;</span>';
+    segs.forEach((seg, i) => {
+      built += (built ? '/' : '') + seg;
+      const p = built;
+      html += ' / <span class="ws-bc-seg" onclick="wsRefreshTree(\'' + p + '\')">' + seg + '</span>';
+    });
+    bc.innerHTML = html;
+    if (title) title.textContent = '\u{1F4C2} ' + (segs.length ? segs[segs.length-1] : 'workspace');
+  }
+
+  function wsEntryHtml(e, base) {
+    const isDir = e.type === 'folder' || e.type === 'dir';
+    const name = e.name || e.path || String(e);
+    const fullPath = base ? base + '/' + name : name;
+    const icon = isDir ? '&#128194;' : wsFileIcon(name);
+    const clickFn = isDir ? `wsRefreshTree('${fullPath}')` : `wsOpenFile('${fullPath}')`;
+    return `<div class="ws-entry${isDir?' ws-dir':''}" onclick="${clickFn}" title="${fullPath}">` +
+      `<span class="ws-ic">${icon}</span>` +
+      `<span class="ws-nm">${name}</span>` +
+      `<button class="ws-del-btn" onclick="event.stopPropagation();wsDeleteEntry('${fullPath}')" title="Delete">&#10005;</button>` +
+      `</div>`;
+  }
+
+  function wsFileIcon(name) {
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    return {py:'&#128013;',js:'&#128220;',ts:'&#128218;',json:'&#128203;',md:'&#128196;',sh:'&#9889;',
+            txt:'&#128196;',html:'&#127760;',css:'&#127912;',yaml:'&#9881;',yml:'&#9881;',log:'&#128223;'}[ext] || '&#128196;';
+  }
+
+  async function wsOpenFile(path) {
+    if (!wsEditor) return;
+    document.getElementById('ws-cur-path').textContent = path;
+    document.querySelectorAll('.ws-entry').forEach(el => el.classList.remove('ws-entry--active'));
+    document.getElementById('ws-empty-msg').style.display = 'none';
+    try {
+      const r = await fetch(`${WS_API}/file-content?path=${encodeURIComponent(path)}`);
+      if (!r.ok) throw new Error('Cannot read file');
+      const data = await r.json();
+      const content = data.content ?? data.text ?? '';
+      const ext = path.split('.').pop().toLowerCase();
+      const langMap = {py:'python',js:'javascript',ts:'typescript',json:'json',md:'markdown',html:'html',css:'css',sh:'shell',yaml:'yaml',yml:'yaml'};
+      monaco.editor.setModelLanguage(wsEditor.getModel(), langMap[ext] || 'plaintext');
+      wsEditor.setValue(content);
+      wsCurPath = path;
+      wsOpenTabs[path] = true;
+      wsRenderTabs();
+    } catch (e) { alert(e.message); }
+  }
+
+  function wsRenderTabs() {
+    const bar = document.getElementById('ws-tabs-bar');
+    const paths = Object.keys(wsOpenTabs);
+    if (!paths.length) { bar.innerHTML = '<span style="font-size:.6rem;color:var(--text-secondary);font-family:\'Space Mono\',monospace;">No file open</span>'; return; }
+    bar.innerHTML = paths.map(p => {
+      const nm = p.split('/').pop();
+      return `<div class="ws-tab-pill${p===wsCurPath?' active':''}" onclick="wsOpenFile('${p}')">
+        <span>${nm}</span>
+        <span class="tc" onclick="event.stopPropagation();wsCloseTab('${p}')">✕</span>
+      </div>`;
+    }).join('');
+  }
+
+  function wsCloseTab(path) {
+    delete wsOpenTabs[path];
+    if (wsCurPath === path) {
+      const remaining = Object.keys(wsOpenTabs);
+      if (remaining.length) wsOpenFile(remaining[remaining.length - 1]);
+      else { wsCurPath = null; wsEditor?.setValue(''); document.getElementById('ws-empty-msg').style.display = ''; document.getElementById('ws-cur-path').textContent = '—'; }
+    }
+    wsRenderTabs();
+  }
+
+  async function wsSave() {
+    if (!wsCurPath || !wsEditor) return;
+    try {
+      const r = await fetch(`${WS_API}/save-file`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ path: wsCurPath, content: wsEditor.getValue() }),
+      });
+      if (!r.ok) throw new Error('Save failed');
+      wsTermAppend(`[IDE] Saved: ${wsCurPath}\n`);
+    } catch (e) { alert(e.message); }
+  }
+
+  async function wsRun() {
+    if (!wsCurPath) return;
+    wsSave().then(async () => {
+      const r = await fetch(`${WS_API}/run-script`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ path: wsCurPath }),
+      });
+      const data = await r.json().catch(()=>({}));
+      wsTermAppend(`[RUN] ${wsCurPath}\n${data.output || data.error || '(no output)'}\n`);
+    });
+  }
+
+  async function wsNewFile() {
+    const name = prompt('File name (relative to workspace root):');
+    if (!name) return;
+    await fetch(`${WS_API}/workspace-entry`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:name, type:'file'}) });
+    wsRefreshTree();
+  }
+
+  async function wsNewFolder() {
+    const name = prompt('Folder name:');
+    if (!name) return;
+    await fetch(`${WS_API}/workspace-entry`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:name, type:'folder'}) });
+    wsRefreshTree();
+  }
+
+  async function wsDeleteEntry(path) {
+    if (!confirm(`Delete "${path}"?`)) return;
+    const r = await fetch(`${WS_API}/workspace-entry/delete`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path}) });
+    if (r.ok) { if (wsOpenTabs[path]) wsCloseTab(path); wsRefreshTree(wsCurDir); }
+    else alert('Delete failed');
+  }
+
+  // ── Terminal ─────────────────────────────────────────────
+  function wsTermAppend(text) {
+    const out = document.getElementById('ws-term-out');
+    if (!out) return;
+    out.textContent += text;
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function wsTermClear() { const o = document.getElementById('ws-term-out'); if (o) o.textContent = ''; }
+
+  async function wsTermOpen() {
+    if (wsTermSid) { wsTermClose(); return; }
+    try {
+      const r = await fetch(`${WS_API}/terminal/open`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({}) });
+      const data = await r.json();
+      wsTermSid = data.session_id || data.sid;
+      wsTermOffset = 0;  // reset offset for new session
+      document.getElementById('ws-term-title').textContent = `bash — session ${wsTermSid}`;
+      document.getElementById('ws-term-open-btn').textContent = '✕ Kill';
+      document.getElementById('ws-conn-dot')?.classList.add('on');
+      document.getElementById('ws-term-input').disabled = false;
+      document.getElementById('ws-term-input').focus();
+      wsTermPoll();
+    } catch (e) { wsTermAppend(`[ERROR] Could not open terminal: ${e.message}\n`); }
+  }
+
+  async function wsTermClose() {
+    if (!wsTermSid) return;
+    clearInterval(wsTermTimer);
+    await fetch(`${WS_API}/terminal/close`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({session_id: wsTermSid}) }).catch(()=>{});
+    wsTermSid = null; wsTermTimer = null; wsTermOffset = 0;
+    document.getElementById('ws-term-title').textContent = 'bash — workspace terminal';
+    document.getElementById('ws-term-open-btn').textContent = '⚡ Open Shell';
+    document.getElementById('ws-conn-dot')?.classList.remove('on');
+    document.getElementById('ws-term-input').disabled = true;
+  }
+
+  const _wsTermHistory = []; let _wsTermHistIdx = -1;
+
+  async function wsTermKey(e) {
+    const inp = document.getElementById('ws-term-input');
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (_wsTermHistory.length) { _wsTermHistIdx = Math.min(_wsTermHistIdx+1, _wsTermHistory.length-1); inp.value = _wsTermHistory[_wsTermHistory.length-1-_wsTermHistIdx] || ''; }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      _wsTermHistIdx = Math.max(_wsTermHistIdx-1, -1);
+      inp.value = _wsTermHistIdx < 0 ? '' : (_wsTermHistory[_wsTermHistory.length-1-_wsTermHistIdx] || '');
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    const cmd = inp.value.trim();
+    inp.value = '';
+    _wsTermHistIdx = -1;
+    if (!wsTermSid) return;
+    if (cmd) _wsTermHistory.push(cmd);
+    wsTermAppend('$ ' + cmd + '\n');
+    try {
+      await fetch(`${WS_API}/terminal/input`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({session_id: wsTermSid, input: cmd + '\n'}) });
+    } catch (e) { wsTermAppend('[ERROR] ' + e.message + '\n'); }
+  }
+
+  let wsTermOffset = 0;  // track buffer offset to avoid re-appending old output
+
+  async function wsTermPoll() {
+    if (!wsTermSid) return;
+    wsTermTimer = setInterval(async () => {
+      if (!wsTermSid) { clearInterval(wsTermTimer); return; }
+      try {
+        const r = await fetch(`${WS_API}/terminal/output?session_id=${wsTermSid}&offset=${wsTermOffset}`);
+        if (!r.ok) return;
+        const data = await r.json();
+        if (data.output) {
+          wsTermOffset = data.offset ?? (wsTermOffset + data.output.length);
+          wsTermAppend(data.output);
+        }
+        if (data.closed) {
+          // Shell exited — stop polling and update UI
+          clearInterval(wsTermTimer);
+          wsTermTimer = null;
+          wsTermSid = null;
+          wsTermAppend('\n[Session closed]\n');
+          document.getElementById('ws-conn-dot')?.classList.remove('on');
+          document.getElementById('ws-term-open-btn').textContent = '\u26a1 Open Shell';
+          document.getElementById('ws-term-input').disabled = true;
+        }
+      } catch (_) {}
+    }, 800);
+  }
+
+  // ── Terminal panel resize (VSCode-style) ─────────────────────────────
+  let _wsTermDragY = null, _wsTermDragH = null, wsTermUserHeight = null;
+
+  function wsTermToggle() {
+    const panel = document.getElementById('ws-term-panel');
+    const btn   = document.getElementById('ws-term-expand-btn');
+    if (!panel) return;
+    if (panel.classList.contains('collapsed')) {
+      // Expand to user-preferred height or 50% of IDE
+      panel.classList.remove('collapsed');
+      const layout = document.getElementById('ws-root');
+      const h = wsTermUserHeight || Math.round((layout?.getBoundingClientRect().height || 500) * 0.45);
+      panel.style.height = h + 'px';
+      if (btn) { btn.textContent = '\u2B07'; btn.classList.add('expanded'); }
+      // Focus input if shell is running
+      if (wsTermSid) setTimeout(() => document.getElementById('ws-term-input')?.focus(), 150);
+    } else {
+      // Collapse
+      wsTermUserHeight = parseInt(panel.style.height) || null;
+      panel.classList.add('collapsed');
+      panel.style.height = '';
+      if (btn) { btn.textContent = '\u2B06'; btn.classList.remove('expanded'); }
+    }
+  }
+
+  function wsTermDragStart(e) {
+    const panel = document.getElementById('ws-term-panel');
+    if (!panel) return;
+    // Auto-expand if collapsed
+    if (panel.classList.contains('collapsed')) wsTermToggle();
+    _wsTermDragY = e.clientY;
+    _wsTermDragH = panel.getBoundingClientRect().height;
+    document.getElementById('ws-term-drag')?.classList.add('dragging');
+    document.addEventListener('mousemove', wsTermDragMove);
+    document.addEventListener('mouseup', wsTermDragEnd);
+    e.preventDefault();
+  }
+
+  function wsTermDragMove(e) {
+    if (_wsTermDragY === null) return;
+    const delta = _wsTermDragY - e.clientY;  // drag up = expand
+    const layout = document.getElementById('ws-root');
+    const maxH = Math.round((layout?.getBoundingClientRect().height || 800) * 0.85);
+    const newH = Math.max(36, Math.min(maxH, _wsTermDragH + delta));
+    const panel = document.getElementById('ws-term-panel');
+    panel.style.height = newH + 'px';
+    if (newH <= 36) panel.classList.add('collapsed');
+    else panel.classList.remove('collapsed');
+  }
+
+  function wsTermDragEnd() {
+    const panel = document.getElementById('ws-term-panel');
+    wsTermUserHeight = panel ? parseInt(panel.style.height) || null : null;
+    _wsTermDragY = null;
+    document.getElementById('ws-term-drag')?.classList.remove('dragging');
+    document.removeEventListener('mousemove', wsTermDragMove);
+    document.removeEventListener('mouseup', wsTermDragEnd);
+    if (wsMonacoReady && wsEditor) monaco.editor.layout();
   }
 
   // ── Actions ───────────────────────────────────────────

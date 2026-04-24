@@ -52,7 +52,7 @@ if PLUGIN_REGISTRY:
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="exposure_audit",
         name="Security Audits",
-        icon="??",
+        icon="⚠️",
         color="blue",
         render_js='''
         const sev = (it.severity || 'info').toLowerCase();
@@ -71,7 +71,7 @@ if PLUGIN_REGISTRY:
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="js_recon",
         name="JS Assets",
-        icon="??",
+        icon="📃",
         color="yellow",
         render_js='''
         return `<div class="finding-card"><strong>JS Asset</strong><br/><code>${it.url || it.source || ''}</code></div>`;
@@ -79,8 +79,8 @@ if PLUGIN_REGISTRY:
     )
     PLUGIN_REGISTRY.register_ui_tab(
         tab_id="api_mapper",
-        name="API Routes",
-        icon="???",
+        name="API MAP",
+        icon="🗺️",
         color="green",
         render_js='return `<div class="finding-card"><strong>Route:</strong> <code style="color:#34d399;">${it.route}</code><br/><small style="color:var(--text-secondary);">Source: ${it.source}</small></div>`;'
     )

@@ -273,7 +273,8 @@ class GeminiCLIBridge(BaseBridge):
 
             self._installed = True
 
-    def _build_command(self, prompt: str, binary: Optional[str] = None) -> list[str]:
+    def _build_command(self, prompt: str, binary: Optional[str] = None, workspace_dir: Optional[str] = None) -> list[str]:
+        workspace_dir = os.path.abspath(workspace_dir or Config.WORKSPACE_DIR)
         cmd = [
             binary or self._resolve_binary() or "gemini",
             "--yolo",
@@ -282,15 +283,15 @@ class GeminiCLIBridge(BaseBridge):
             "--output-format",
             "json",
             "--include-directories",
-            Config.WORKSPACE_DIR,
+            workspace_dir,
         ]
         if self.model:
             cmd.extend(["--model", self.model])
         cmd.append(prompt)
         return cmd
 
-    def _build_command_without_model(self, prompt: str, binary: Optional[str] = None) -> list[str]:
-        cmd = self._build_command(prompt, binary=binary)
+    def _build_command_without_model(self, prompt: str, binary: Optional[str] = None, workspace_dir: Optional[str] = None) -> list[str]:
+        cmd = self._build_command(prompt, binary=binary, workspace_dir=workspace_dir)
         if "--model" in cmd:
             model_index = cmd.index("--model")
             del cmd[model_index:model_index + 2]
@@ -301,6 +302,7 @@ class GeminiCLIBridge(BaseBridge):
         prompt: str,
         specialist_key: Optional[str] = None,
         session_id: str = "default",
+        cwd: Optional[str] = None,
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
             try:
@@ -311,6 +313,7 @@ class GeminiCLIBridge(BaseBridge):
 
             self._log(f"RUN: Session={session_id}, PromptLen={len(prompt)}, Model={self.model or '<gemini-default>'}")
             start_time = time.time()
+            workspace_dir = os.path.abspath(cwd or Config.WORKSPACE_DIR)
 
             base_persona = getattr(Config, "CAI_INSTRUCTIONS", "")
             persona = (
@@ -333,8 +336,8 @@ class GeminiCLIBridge(BaseBridge):
                 )
                 self._log(f"ERROR: {msg}")
                 return False, msg
-            cmd = self._build_command(full_prompt, binary=binary)
-            fallback_cmd = self._build_command_without_model(full_prompt, binary=binary)
+            cmd = self._build_command(full_prompt, binary=binary, workspace_dir=workspace_dir)
+            fallback_cmd = self._build_command_without_model(full_prompt, binary=binary, workspace_dir=workspace_dir)
 
             max_retries = 6
             backoff = 2
@@ -344,7 +347,7 @@ class GeminiCLIBridge(BaseBridge):
                 try:
                     proc = await asyncio.create_subprocess_exec(
                         *cmd,
-                        cwd=Config.WORKSPACE_DIR,
+                        cwd=workspace_dir,
                         env=self._build_env(),
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,

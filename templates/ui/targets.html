@@ -128,6 +128,7 @@
     <div class="wt2-pills" id="filter-group">
       <button class="wt2-pill wt2-pill--on" onclick="setStatusFilter('all', this)">ALL</button>
       <button class="wt2-pill" onclick="setStatusFilter('Scanning', this)">SCANNING</button>
+      <button class="wt2-pill wt2-pill--ai" onclick="setStatusFilter('AI Processing', this)">AI</button>
       <button class="wt2-pill" onclick="setStatusFilter('Completed', this)">DONE</button>
       <button class="wt2-pill wt2-pill--danger" onclick="setStatusFilter('vulnerable', this)">VULN</button>
     </div>
@@ -139,6 +140,7 @@
     {% for t in targets %}
     <div class="wt2-card
       {% if t.status == 'Scanning' and not t.paused %}wt2-card--scanning
+      {% elif t.status == 'AI Processing' %}wt2-card--ai
       {% elif t.status == 'Completed' %}wt2-card--done
       {% elif t.status == 'Error' %}wt2-card--error{% endif %}"
       data-target-id="{{ t.id }}"
@@ -160,8 +162,10 @@
           <span class="wt2-tag status-badge
             {% if t.status == 'Completed' %}wt2-tag--ok
             {% elif t.status == 'Error' %}wt2-tag--err
-            {% elif t.status == 'Scanning' %}wt2-tag--live{% endif %}">
+            {% elif t.status == 'Scanning' %}wt2-tag--live
+            {% elif t.status == 'AI Processing' %}wt2-tag--ai{% endif %}">
             {% if t.status == 'Scanning' and not t.paused %}<span class="wt2-dot"></span>{% endif %}
+            {% if t.status == 'AI Processing' %}<span class="wt2-dot wt2-dot--ai"></span>{% endif %}
             {{ 'PAUSED' if t.paused else t.status|upper }}
           </span>
         </div>
@@ -252,44 +256,106 @@
 <!-- ═══ MODAL ═══ -->
 <div id="addModal" class="wt2-modal" style="display:none">
   <div class="wt2-modal__bg" onclick="closeModal()"></div>
-  <div class="wt2-modal__box">
+  <div class="wt2-modal__box wt2-modal__box--wide">
     <div class="wt2-modal__head">
       <div class="wt2-modal__title">ADD TARGETS</div>
       <button class="wt2-modal__close" onclick="closeModal()">✕</button>
     </div>
+
+    <!-- Tab Bar -->
+    <div class="wt2-mtabs">
+      <button class="wt2-mtab wt2-mtab--on" id="mtab-scanner" onclick="switchModalTab('scanner')">⚙ SCANNER</button>
+      <button class="wt2-mtab" id="mtab-ai" onclick="switchModalTab('ai')">🤖 AI WORKFLOW</button>
+    </div>
+
     <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
       <input type="hidden" name="target_type" value="web">
 
-      <label class="wt2-label">DOMAINS <span style="font-weight:400;text-transform:none;font-size:.72rem;letter-spacing:0">(one per line)</span></label>
-      <textarea name="domains" id="domainsInput" rows="6" required
-        placeholder="example.com&#10;sub.example.com"
-        class="wt2-textarea" oninput="updateCount()"></textarea>
-      <div id="domain-count" class="wt2-hint">0 domains</div>
+      <!-- ── Tab: Scanner ── -->
+      <div id="mpane-scanner" class="wt2-mpane">
+        <label class="wt2-label">DOMAINS <span style="font-weight:400;text-transform:none;font-size:.72rem;letter-spacing:0">(one per line)</span></label>
+        <textarea name="domains" id="domainsInput" rows="5" required
+          placeholder="example.com&#10;sub.example.com"
+          class="wt2-textarea" oninput="updateCount()"></textarea>
+        <div id="domain-count" class="wt2-hint">0 domains</div>
 
-      <label class="wt2-label">RECON SCHEDULE</label>
-      <select name="schedule" class="wt2-sel wt2-sel--full">
-        <option value="none">One-time scan</option>
-        <option value="daily">Daily scan</option>
-        <option value="weekly">Weekly scan</option>
-      </select>
+        <label class="wt2-label">RECON SCHEDULE</label>
+        <select name="schedule" class="wt2-sel wt2-sel--full">
+          <option value="none">One-time scan</option>
+          <option value="daily">Daily scan</option>
+          <option value="weekly">Weekly scan</option>
+        </select>
 
-      <details class="wt2-adv">
-        <summary class="wt2-adv__summary">⚙ PIPELINE CONFIGURATION</summary>
-        <button type="button" id="loadLastPipelineBtn" class="wt2-btn wt2-btn--ghost wt2-btn--sm" style="margin:.65rem .85rem 0">LOAD LAST PIPELINE</button>
-        <div id="pipelineStepsContainer" class="wt2-pipeline">
-          {% for phase_name, steps in phases %}
-          <div class="wt2-phase">
-            <div class="wt2-phase__name">{{ phase_name }}</div>
-            {% for step in steps %}
-            <label class="wt2-check">
-              <input type="checkbox" name="steps" value="{{ step }}" checked class="wt2-cb">
-              <span>{{ step.replace('_',' ').title() }}</span>
-            </label>
+        <details class="wt2-adv">
+          <summary class="wt2-adv__summary">⚙ PIPELINE CONFIGURATION</summary>
+          <button type="button" id="loadLastPipelineBtn" class="wt2-btn wt2-btn--ghost wt2-btn--sm" style="margin:.65rem .85rem 0">LOAD LAST PIPELINE</button>
+          <div id="pipelineStepsContainer" class="wt2-pipeline">
+            {% for phase_name, steps in phases %}
+            <div class="wt2-phase">
+              <div class="wt2-phase__name">{{ phase_name }}</div>
+              {% for step in steps %}
+              <label class="wt2-check">
+                <input type="checkbox" name="steps" value="{{ step }}" checked class="wt2-cb">
+                <span>{{ step.replace('_',' ').title() }}</span>
+              </label>
+              {% endfor %}
+            </div>
             {% endfor %}
           </div>
-          {% endfor %}
+        </details>
+      </div>
+
+      <!-- ── Tab: AI Workflow ── -->
+      <div id="mpane-ai" class="wt2-mpane" style="display:none">
+
+        <label class="wt2-label">WORKFLOW MODE</label>
+        <select name="workflow_mode" id="workflow_mode" class="wt2-sel wt2-sel--full">
+          <option value="standard" selected>Standard</option>
+          <option value="collaborative_swarm">Collaborative Swarm</option>
+          <option value="single_bridge">Single Bridge</option>
+          <option value="emmuaterasu">Emmuaterasu</option>
+        </select>
+
+        <label class="wt2-label" style="margin-top:.85rem">DISCORD MAIN REPORTS CHANNEL</label>
+        <input type="text" name="discord_main_reports_channel" class="wt2-textarea" style="height:auto;padding:.5rem .7rem;resize:none" placeholder="channel-id or leave blank">
+
+        <label class="wt2-label" style="margin-top:.65rem">DISCORD LOGS CHANNEL</label>
+        <input type="text" name="discord_logs_channel" class="wt2-textarea" style="height:auto;padding:.5rem .7rem;resize:none" placeholder="channel-id or leave blank">
+
+        <div class="wt2-ai-cols">
+          <div>
+            <label class="wt2-label" style="margin-top:.85rem">AGENTS</label>
+            <div class="wt2-agent-list" id="modal-agent-list">
+              {% for agent in available_agents %}
+              <label class="wt2-check wt2-check--chip">
+                <input type="checkbox" name="allowed_agent_ids" value="{{ agent.id }}" class="wt2-cb"
+                  {% if agent.id in default_allowed_ids %}checked{% endif %}>
+                <span>{{ agent.name or agent.id }}</span>
+              </label>
+              {% else %}
+              <span class="wt2-hint">No agents available</span>
+              {% endfor %}
+            </div>
+          </div>
+          <div>
+            <label class="wt2-label" style="margin-top:.85rem">BRIDGES</label>
+            <div class="wt2-agent-list" id="modal-bridge-list">
+              {% for bridge in available_bridges %}
+              <label class="wt2-check wt2-check--chip">
+                <input type="checkbox" name="allowed_bridge_ids" value="{{ bridge.id }}" class="wt2-cb"
+                  {% if bridge.id in default_allowed_bridge_ids %}checked{% endif %}>
+                <span>{{ bridge.name or bridge.id }}</span>
+              </label>
+              {% else %}
+              <span class="wt2-hint">No bridges configured</span>
+              {% endfor %}
+            </div>
+          </div>
         </div>
-      </details>
+
+        <label class="wt2-label" style="margin-top:.85rem">OPERATOR NOTES</label>
+        <textarea name="operator_notes" rows="3" class="wt2-textarea" placeholder="Context, scope restrictions, or hints for the AI agent…"></textarea>
+      </div>
 
       <button type="submit" class="wt2-btn wt2-btn--primary wt2-btn--submit">🚀 INITIATE SCAN PIPELINE</button>
     </form>
@@ -610,6 +676,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-pill--on { background: var(--wt2-cyan); color: #080c0a; border-color: var(--wt2-cyan); font-weight: 900; }
 .wt2-pill--danger { border-color: rgba(255,59,59,.3); color: var(--wt2-red); }
 .wt2-pill--danger.wt2-pill--on { background: var(--wt2-red); color: white; border-color: var(--wt2-red); }
+.wt2-pill--ai { border-color: rgba(139,92,246,.3); color: #a78bfa; }
+.wt2-pill--ai.wt2-pill--on { background: #7c3aed; color: white; border-color: #7c3aed; }
 
 /* ── TARGET GRID */
 .wt2-grid {
@@ -641,6 +709,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   background: var(--wt2-border);
 }
 .wt2-card--scanning .wt2-card__stripe { background: var(--wt2-amber); box-shadow: 0 0 8px var(--wt2-amber); animation: wt2-blink 1.6s infinite; }
+.wt2-card--ai .wt2-card__stripe { background: #7c3aed; box-shadow: 0 0 10px rgba(124,58,237,.5); animation: wt2-ai-pulse 2s ease-in-out infinite; }
+@keyframes wt2-ai-pulse { 0%,100%{opacity:1;box-shadow:0 0 10px rgba(124,58,237,.4)} 50%{opacity:.7;box-shadow:0 0 20px rgba(124,58,237,.8)} }
 .wt2-card--done .wt2-card__stripe { background: var(--wt2-green); }
 .wt2-card--error .wt2-card__stripe { background: var(--wt2-red); }
 
@@ -674,7 +744,9 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-tag--ok   { background: rgba(0,255,100,.07); color: var(--wt2-green); border-color: rgba(0,255,100,.18); }
 .wt2-tag--live { background: rgba(255,179,0,.07); color: var(--wt2-amber); border-color: rgba(255,179,0,.18); }
 .wt2-tag--err  { background: rgba(255,59,59,.07); color: var(--wt2-red); border-color: rgba(255,59,59,.18); }
+.wt2-tag--ai   { background: rgba(124,58,237,.1); color: #a78bfa; border-color: rgba(124,58,237,.25); }
 .wt2-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--wt2-amber); flex-shrink: 0; animation: wt2-blink 1.4s infinite; }
+.wt2-dot--ai { background: #a78bfa; animation: wt2-blink 1.8s ease-in-out infinite; }
 
 .wt2-del {
   background: none; border: none;
@@ -835,7 +907,23 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   padding: 1.5rem 1.25rem;
   box-shadow: 0 -20px 60px rgba(0,0,0,.65);
 }
+.wt2-modal__box--wide { width: min(680px,100%); }
 @media (min-width: 600px) { .wt2-modal__box { border-radius: var(--wt2-radius); } }
+
+/* Modal tabs */
+.wt2-mtabs { display: flex; gap: 2px; margin-bottom: 1.1rem; background: var(--wt2-bg2); border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); padding: 3px; }
+.wt2-mtab { flex: 1; padding: .45rem; font-family: var(--wt2-font-ui); font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; background: transparent; border: none; color: var(--wt2-muted); cursor: pointer; border-radius: 4px; transition: all .18s; }
+.wt2-mtab--on { background: var(--wt2-bg1); color: var(--wt2-cyan); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.wt2-mtab:hover:not(.wt2-mtab--on) { color: var(--wt2-text); }
+.wt2-mpane { animation: wt2-fadein .16s ease; }
+@keyframes wt2-fadein { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:none} }
+
+/* AI workflow pane */
+.wt2-ai-cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+@media (max-width:480px) { .wt2-ai-cols { grid-template-columns: 1fr; } }
+.wt2-agent-list { display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--wt2-border) transparent; padding: .3rem; background: var(--wt2-bg2); border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); margin-top:.35rem; }
+.wt2-check--chip { padding: .28rem .4rem; border-radius: 4px; transition: background .12s; }
+.wt2-check--chip:hover { background: rgba(0,200,255,.06); }
 .wt2-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.1rem; }
 .wt2-modal__title { font-family: var(--wt2-font-ui); font-weight: 900; font-size: 1rem; letter-spacing: .12em; color: var(--wt2-cyan); }
 .wt2-modal__close { background: none; border: none; color: var(--wt2-muted); font-size: 1rem; cursor: pointer; padding: .3rem .45rem; border-radius: 2px; font-family: var(--wt2-font-mono); transition: color .15s; }
@@ -885,6 +973,12 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 function openModal(){document.getElementById('addModal').style.display='flex';setTimeout(()=>document.getElementById('domainsInput').focus(),50);}
 function closeModal(){document.getElementById('addModal').style.display='none';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+function switchModalTab(tab){
+  ['scanner','ai'].forEach(t=>{
+    document.getElementById('mpane-'+t).style.display=t===tab?'':'none';
+    document.getElementById('mtab-'+t).classList.toggle('wt2-mtab--on',t===tab);
+  });
+}
 function updateCount(){
   const raw=document.getElementById('domainsInput').value;
   const count=raw.replace(/,/g,'\n').split('\n').filter(d=>d.trim().length>1).length;
@@ -972,7 +1066,7 @@ function filterTargets(){
   document.querySelectorAll('.wt2-card').forEach(card=>{
     const matchQ=card.dataset.domain.includes(q);
     const findings=parseInt(card.dataset.findings||'0');
-    const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter;
+    const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter||card.dataset.status.toLowerCase()===currentStatusFilter.toLowerCase();
     const vis=matchQ&&matchS;
     card.style.display=vis?'':'none';
     if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
@@ -1032,9 +1126,11 @@ async function pollTargets(){
       const t=await r.json();
       const qs=sel=>card.querySelector(sel);
       const badge=qs('.status-badge');
-      if(badge){badge.textContent=t.paused?'PAUSED':(t.status||'').toUpperCase();badge.className='wt2-tag status-badge '+(t.status==='Completed'?'wt2-tag--ok':t.status==='Error'?'wt2-tag--err':'wt2-tag--live');}
+      const statusCls=t.status==='Completed'?'wt2-tag--ok':t.status==='Error'?'wt2-tag--err':t.status==='AI Processing'?'wt2-tag--ai':'wt2-tag--live';
+      if(badge){badge.textContent=t.paused?'PAUSED':(t.status||'').toUpperCase();badge.className='wt2-tag status-badge '+statusCls;}
       const prog=qs('.wt2-prog');
-      if(prog){if(t.status==='Scanning'&&!t.paused){prog.style.display='';qs('.prog-fill').style.width=(t.scan_progress||5)+'%';qs('.prog-phase').textContent=[t.current_phase,t.current_step].filter(Boolean).join(' — ');scanningCount++;}else prog.style.display='none';}
+      const isActive=(t.status==='Scanning'||t.status==='AI Processing')&&!t.paused;
+      if(prog){if(isActive){prog.style.display='';qs('.prog-fill').style.width=(t.scan_progress||5)+'%';qs('.prog-phase').textContent=[t.current_phase,t.current_step].filter(Boolean).join(' — ');scanningCount++;}else prog.style.display='none';}
       const pauseBtn=qs('.btn-pause');
       if(pauseBtn){pauseBtn.disabled=false;pauseBtn.textContent=t.paused?'RESUME':'PAUSE';pauseBtn.onclick=()=>togglePause(id,t.paused,pauseBtn);}
       const sc=(t.subdomains||[]).length,ec=(t.endpoints||[]).length,pc=(t.parameters||[]).length,fc=(t.findings||[]).length;

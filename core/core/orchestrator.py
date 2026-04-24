@@ -78,6 +78,7 @@ async def run_prompt_with_fallback(
     allowed_agent_ids: Optional[List[str]] = None,
     allowed_bridge_ids: Optional[List[str]] = None,
     prefer_internal_agents: bool = False,
+    cwd: Optional[str] = None,
 ) -> Tuple[bool, str, Optional[str]]:
     """
     Run a prompt through selected bridges first, then selected in-process agents.
@@ -114,7 +115,7 @@ async def run_prompt_with_fallback(
                 sent_prompt = compress_task_prompt(prompt)
                 if sent_prompt != prompt:
                     logger.info("Prompt compressed before sending to bridge to preserve critical structure.")
-                success, result = await bridge.run(sent_prompt, specialist_key)
+                success, result = await bridge.run(sent_prompt, specialist_key, cwd=cwd)
                 if success and result:
                     normalized = normalize_agent_reply(result)
                     return True, normalized or result, f"{bridge.bridge_id.title()}-{specialist_key or 'EMMU'}"

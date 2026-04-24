@@ -410,13 +410,24 @@ class ReconPipeline:
                 pass
             return
 
-        tm.update_target_phase(target_id, "Completed", "Done", progress=100)
-        tm.update_target_status(target_id, "Completed")
-        tm.append_log(target_id, f"✅ Scan complete for {domain}")
-        tm.flush_logs()
-
         with self._lock:
             self._active.pop(target_id, None)
+
+        try:
+            from core.bugbounty.web.ai_workflow import AI_WORKFLOW_MANAGER
+
+            tm.update_target_status(target_id, "AI Processing")
+            tm.update_target_phase(target_id, "AI Processing", "Launching post-scan workflow", progress=100)
+            tm.append_log(target_id, f"✅ Scan complete for {domain}")
+            tm.append_log(target_id, "[ai] Launching post-scan workflow.")
+            tm.flush_logs()
+            if not AI_WORKFLOW_MANAGER.start_workflow(target_id):
+                raise RuntimeError("Failed to schedule post-scan workflow.")
+        except Exception as exc:
+            tm.append_log(target_id, f"[ai] Failed to launch post-scan workflow: {exc}")
+            tm.update_target_phase(target_id, "Error", "AI workflow launch failed", progress=100)
+            tm.update_target_status(target_id, "Error")
+            tm.flush_logs()
 
     # ── Phase 1: Passive ──────────────────────────────────────────────────────
 
