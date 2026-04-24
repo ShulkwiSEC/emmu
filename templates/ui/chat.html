@@ -34,7 +34,7 @@
             <label for="model-select" class="model-picker__label">Responder</label>
             <select id="model-select" class="model-picker__select">
                 {% for model in chamber_models %}
-                <option value="{{ model.id }}">{{ model.name }} · {{ model.type }}</option>
+                <option value="{{ model.type }}:{{ model.id }}">{{ model.name }} · {{ model.type }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -489,16 +489,22 @@ async function sendMessage() {
     scrollBottom();
 
     try {
-        const selectedModel = (modelSelect && modelSelect.value) ? modelSelect.value : '';
+        const rawModel = (modelSelect && modelSelect.value) ? modelSelect.value : '';
+        // rawModel format: "Bridge:gemini" | "Internal:agent-id" | "Auto:"
+        const [modelType, modelId] = rawModel.includes(':') ? rawModel.split(':', 2) : ['Auto', ''];
+        const isAuto    = !modelId || modelType === 'Auto';
+        const isBridge  = modelType === 'Bridge';
+        const body = {
+            text: eventText,
+            source: 'web_chamber',
+            files_metadata: uploadedMetadata,
+            allowed_agent_ids:  isAuto || isBridge  ? [] : [modelId],
+            allowed_bridge_ids: isAuto || !isBridge ? [] : [modelId],
+        };
         const res = await fetch('/event', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-                text: eventText, 
-                source: 'web_chamber',
-                files_metadata: uploadedMetadata,
-                allowed_agent_ids: selectedModel ? [selectedModel] : []
-            })
+            body: JSON.stringify(body)
         });
         const data = await res.json();
         chatMessages.removeChild(loading);

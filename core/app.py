@@ -129,6 +129,13 @@ async def handle_event(req: EventRequest):
             effective_allowed_bridges = ANALYSIS_MANAGER.get_allowed_bridge_ids(req.campaign_id)
     full_prompt = f"{campaign_context}{workspace_context}User Message: {req.text}"
 
+    # Normalize empty lists → None so the orchestrator treats them as "unrestricted" (auto-routing).
+    # An empty list from the client means "auto", not "block all backends".
+    if effective_allowed is not None and len(effective_allowed) == 0:
+        effective_allowed = None
+    if effective_allowed_bridges is not None and len(effective_allowed_bridges) == 0:
+        effective_allowed_bridges = None
+
     ok, reply, provider = await run_prompt_with_fallback(
         full_prompt,
         req.text,

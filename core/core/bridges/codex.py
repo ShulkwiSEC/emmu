@@ -147,6 +147,7 @@ class CodexBridge(BaseBridge):
             mcp_script,
             cwd=workspace_dir,
             env=env,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -297,6 +298,7 @@ class CodexBridge(BaseBridge):
                     *cmd,
                     cwd=workspace_dir,
                     env=self._build_env(),
+                    stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )

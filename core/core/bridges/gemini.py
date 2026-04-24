@@ -349,6 +349,7 @@ class GeminiCLIBridge(BaseBridge):
                         *cmd,
                         cwd=workspace_dir,
                         env=self._build_env(),
+                        stdin=asyncio.subprocess.DEVNULL,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     )

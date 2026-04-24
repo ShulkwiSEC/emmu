@@ -53,8 +53,8 @@ class BaseBridge(abc.ABC):
         """Check if this bridge is enabled in the environment."""
         import os
         from core.core.config import Config
-        # Default to false unless it's gemini-cli
-        default = "true" if self.bridge_id == "gemini-cli" else "false"
+        # Default to true only for the primary Gemini bridge (bridge_id="gemini"); all others must be explicitly enabled
+        default = "true" if self.bridge_id == "gemini" else "false"
         return os.getenv(self.env_key, default).lower() == "true"
 
     def _get_history(self, session_id: str) -> str:

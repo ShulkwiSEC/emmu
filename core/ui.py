@@ -854,8 +854,8 @@ def api_analysis_chat(campaign_id):
         run_prompt_with_fallback(
             prompt,
             text,
-            allowed_agent_ids=campaign.get("allowed_agent_ids") or [],
-            allowed_bridge_ids=(campaign.get("config") or {}).get("allowed_bridge_ids") or [],
+            allowed_agent_ids=campaign.get("allowed_agent_ids") or None,
+            allowed_bridge_ids=(campaign.get("config") or {}).get("allowed_bridge_ids") or None,
         )
     )
     resp_json = {"ok": ok, "reply": reply, "provider": provider}
