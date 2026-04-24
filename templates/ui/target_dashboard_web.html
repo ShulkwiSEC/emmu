@@ -1161,12 +1161,109 @@
         .ws-entry:hover .ws-del-btn { opacity:1; }
         /* Editor */
         .ws-editor-col { display:flex; flex-direction:column; overflow:hidden; }
-        .ws-tabbar { background:#111118; border-bottom:1px solid var(--border); padding:.35rem .8rem; display:flex; align-items:center; gap:.4rem; flex-wrap:nowrap; overflow-x:auto; min-height:38px; scrollbar-width:none; flex-shrink:0; }
-        .ws-tabbar::-webkit-scrollbar { display:none; }
-        .ws-tab { display:inline-flex; align-items:center; gap:5px; padding:.22rem .6rem; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:5px; font-family:"Space Mono",monospace; font-size:.6rem; color:var(--text-secondary); cursor:pointer; white-space:nowrap; transition:all .13s; flex-shrink:0; }
-        .ws-tab.ws-tab-active { background:rgba(59,130,246,.09); border-color:rgba(59,130,246,.28); color:white; }
-        .ws-tab .ws-tc { opacity:.4; font-size:.58rem; transition:opacity .1s; margin-left:1px; }
-        .ws-tab:hover .ws-tc { opacity:1; color:#ef4444; }
+        /* ── VSCode-style IDE tabbar ── */
+        .ws-tabbar {
+          background: #0e0e15;
+          border-bottom: 1px solid var(--border);
+          display: flex;
+          align-items: stretch;
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          min-height: 36px;
+          max-height: 36px;
+          scrollbar-width: none;
+          flex-shrink: 0;
+          gap: 0;
+          padding: 0;
+        }
+        .ws-tabbar::-webkit-scrollbar { display: none; }
+
+        /* empty-state label inside tabbar */
+        .ws-tabbar > span {
+          display: flex;
+          align-items: center;
+          padding: 0 .8rem;
+          font-size: .58rem;
+          color: var(--text-secondary);
+          font-family: "Space Mono", monospace;
+        }
+
+        .ws-tab {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 0 .8rem 0 .7rem;
+          height: 36px;
+          background: #13131c;
+          border: none;
+          border-right: 1px solid rgba(255,255,255,.055);
+          font-family: "Space Mono", monospace;
+          font-size: .6rem;
+          color: rgba(255,255,255,.38);
+          cursor: pointer;
+          white-space: nowrap;
+          flex-shrink: 0;
+          transition: background .13s, color .13s;
+          /* top accent bar (hidden by default) */
+          border-top: 2px solid transparent;
+          box-sizing: border-box;
+        }
+        .ws-tab:hover {
+          background: #1a1a28;
+          color: rgba(255,255,255,.65);
+        }
+        .ws-tab.ws-tab-active {
+          background: #0d0d12;  /* same as editor bg — "lifted" look */
+          color: #e2e8f0;
+          border-top-color: #3b82f6;  /* blue accent on active */
+          border-bottom: 2px solid #0d0d12;  /* erase bottom border = merges with editor */
+          margin-bottom: -1px;          /* align flush with editor border */
+          z-index: 1;
+        }
+
+        /* file-type dot (language indicator) */
+        .ws-tab .ws-lang-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          background: #3b82f6;
+          opacity: .7;
+        }
+        .ws-tab.ws-tab-active .ws-lang-dot { opacity: 1; }
+
+        /* modified indicator */
+        .ws-tab.ws-modified::after {
+          content: '●';
+          font-size: .55rem;
+          color: #f59e0b;
+          margin-left: 2px;
+        }
+
+        /* close button */
+        .ws-tab .ws-tc {
+          width: 15px;
+          height: 15px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 3px;
+          font-size: .65rem;
+          line-height: 1;
+          color: transparent;   /* hidden by default */
+          flex-shrink: 0;
+          margin-left: 2px;
+          transition: background .12s, color .12s;
+        }
+        .ws-tab:hover .ws-tc,
+        .ws-tab.ws-tab-active .ws-tc {
+          color: rgba(255,255,255,.35);
+        }
+        .ws-tab .ws-tc:hover {
+          background: rgba(239,68,68,.18);
+          color: #ef4444 !important;
+        }
         .ws-editor-body { flex:1; position:relative; overflow:hidden; min-height:0; }
         #ws-monaco { width:100%; height:100%; }
         .ws-empty-msg { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--text-secondary); gap:.6rem; pointer-events:none; }
@@ -2216,15 +2313,25 @@
     } catch (e) { alert(e.message); }
   }
 
+  // Language dot color per extension
+  const WS_LANG_COLOR = {py:'#3b82f6',js:'#f59e0b',ts:'#38bdf8',json:'#a78bfa',md:'#34d399',html:'#f97316',css:'#ec4899',sh:'#22d3ee',yaml:'#84cc16',yml:'#84cc16',py3:'#3b82f6',txt:'#71717a',log:'#71717a'};
+
   function wsRenderTabs() {
     const bar = document.getElementById('ws-tabs-bar');
     const paths = Object.keys(wsOpenTabs);
-    if (!paths.length) { bar.innerHTML = '<span style="font-size:.6rem;color:var(--text-secondary);font-family:\'Space Mono\',monospace;">No file open</span>'; return; }
+    if (!paths.length) {
+      bar.innerHTML = '<span>No file open</span>';
+      return;
+    }
     bar.innerHTML = paths.map(p => {
-      const nm = p.split('/').pop();
-      return `<div class="ws-tab-pill${p===wsCurPath?' active':''}" onclick="wsOpenFile('${p}')">
+      const nm   = p.split('/').pop();
+      const ext  = (nm.split('.').pop() || '').toLowerCase();
+      const dot  = WS_LANG_COLOR[ext] || '#4b5563';
+      const isActive = p === wsCurPath;
+      return `<div class="ws-tab${isActive ? ' ws-tab-active' : ''}" onclick="wsOpenFile('${p}')" title="${p}">
+        <span class="ws-lang-dot" style="background:${dot};"></span>
         <span>${nm}</span>
-        <span class="tc" onclick="event.stopPropagation();wsCloseTab('${p}')">✕</span>
+        <span class="ws-tc" onclick="event.stopPropagation();wsCloseTab('${p}')">✕</span>
       </div>`;
     }).join('');
   }
