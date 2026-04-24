@@ -20,6 +20,8 @@ DEFAULT_WEB_TARGET_CONFIG = {
     "workflow_mode": "standard",
     "allowed_agent_ids": [],
     "allowed_bridge_ids": [],
+    "allowed_agent_ids_explicit": False,
+    "allowed_bridge_ids_explicit": False,
     "discord_main_reports_channel": "",
     "discord_logs_channel": "",
     "operator_notes": "",
@@ -37,6 +39,8 @@ def normalize_web_target_config(raw: Optional[Dict]) -> Dict:
     data["allowed_bridge_ids"] = [
         str(item).strip() for item in (data.get("allowed_bridge_ids") or []) if str(item).strip()
     ]
+    data["allowed_agent_ids_explicit"] = bool(data.get("allowed_agent_ids_explicit", False))
+    data["allowed_bridge_ids_explicit"] = bool(data.get("allowed_bridge_ids_explicit", False))
     data["discord_main_reports_channel"] = str(data.get("discord_main_reports_channel") or "").strip()
     data["discord_logs_channel"] = str(data.get("discord_logs_channel") or "").strip()
     data["operator_notes"] = str(data.get("operator_notes") or "")
@@ -1337,6 +1341,61 @@ class TargetManager:
             merged = normalize_web_target_config({**normalize_web_target_config(target.config or {}), **dict(config_patch or {})})
             target.config = merged
             flag_modified(target, "config")
+            target.version += 1
+            session.commit()
+            return self._target_to_dict(target)
+        finally:
+            session.close()
+
+    def update_target_settings(
+        self,
+        target_id: str,
+        *,
+        domain: Optional[str] = None,
+        schedule: Optional[str] = None,
+        enabled_steps: Optional[List[str]] = None,
+        config_patch: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.id == target_id).first()
+            if not target:
+                return None
+
+            if domain is not None:
+                clean_domain = str(domain or "").strip().lower()
+                if not clean_domain:
+                    raise ValueError("Domain is required")
+                duplicate = (
+                    session.query(Target)
+                    .filter(
+                        Target.id != target_id,
+                        Target.domain == clean_domain,
+                        Target.target_type == target.target_type,
+                    )
+                    .first()
+                )
+                if duplicate:
+                    raise ValueError("Another target already uses this domain")
+                target.domain = clean_domain
+
+            if schedule == "none":
+                schedule = None
+            if schedule not in (None, "daily", "weekly"):
+                raise ValueError("Invalid schedule")
+            target.schedule = schedule
+
+            if enabled_steps is not None:
+                target.enabled_steps = [str(step).strip() for step in enabled_steps if str(step).strip()]
+                flag_modified(target, "enabled_steps")
+
+            if config_patch is not None:
+                merged = normalize_web_target_config(
+                    {**normalize_web_target_config(target.config or {}), **dict(config_patch or {})}
+                )
+                target.config = merged
+                flag_modified(target, "config")
+
             target.version += 1
             session.commit()
             return self._target_to_dict(target)

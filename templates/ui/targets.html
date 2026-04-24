@@ -293,12 +293,14 @@
             {% for phase_name, steps in phases %}
             <div class="wt2-phase">
               <div class="wt2-phase__name">{{ phase_name }}</div>
+              <div class="wt2-phase__checks">
               {% for step in steps %}
-              <label class="wt2-check">
+              <label class="wt2-check" title="{{ step.replace('_',' ').title() }}">
                 <input type="checkbox" name="steps" value="{{ step }}" checked class="wt2-cb">
                 <span>{{ step.replace('_',' ').title() }}</span>
               </label>
               {% endfor %}
+              </div>
             </div>
             {% endfor %}
           </div>
@@ -325,11 +327,11 @@
         <div class="wt2-ai-cols">
           <div>
             <label class="wt2-label" style="margin-top:.85rem">AGENTS</label>
+            <div class="wt2-hint">Select agents only when you want internal agents to run.</div>
             <div class="wt2-agent-list" id="modal-agent-list">
               {% for agent in available_agents %}
               <label class="wt2-check wt2-check--chip">
-                <input type="checkbox" name="allowed_agent_ids" value="{{ agent.id }}" class="wt2-cb"
-                  {% if agent.id in default_allowed_ids %}checked{% endif %}>
+                <input type="checkbox" name="allowed_agent_ids" value="{{ agent.id }}" class="wt2-cb">
                 <span>{{ agent.name or agent.id }}</span>
               </label>
               {% else %}
@@ -339,11 +341,11 @@
           </div>
           <div>
             <label class="wt2-label" style="margin-top:.85rem">BRIDGES</label>
+            <div class="wt2-hint">A single selected bridge will run without agent fallback.</div>
             <div class="wt2-agent-list" id="modal-bridge-list">
               {% for bridge in available_bridges %}
               <label class="wt2-check wt2-check--chip">
-                <input type="checkbox" name="allowed_bridge_ids" value="{{ bridge.id }}" class="wt2-cb"
-                  {% if bridge.id in default_allowed_bridge_ids %}checked{% endif %}>
+                <input type="checkbox" name="allowed_bridge_ids" value="{{ bridge.id }}" class="wt2-cb">
                 <span>{{ bridge.name or bridge.id }}</span>
               </label>
               {% else %}
@@ -907,7 +909,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   padding: 1.5rem 1.25rem;
   box-shadow: 0 -20px 60px rgba(0,0,0,.65);
 }
-.wt2-modal__box--wide { width: min(680px,100%); }
+.wt2-modal__box--wide { width: min(920px,100%); }
 @media (min-width: 600px) { .wt2-modal__box { border-radius: var(--wt2-radius); } }
 
 /* Modal tabs */
@@ -947,8 +949,60 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-adv { margin-bottom: .9rem; border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); overflow: hidden; }
 .wt2-adv__summary { padding: .5rem .8rem; font-family: var(--wt2-font-ui); font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; color: var(--wt2-muted); cursor: pointer; list-style: none; background: var(--wt2-bg2); }
 .wt2-adv__summary::-webkit-details-marker { display: none; }
-.wt2-pipeline { display: grid; grid-template-columns: repeat(auto-fill,minmax(130px,1fr)); gap: .7rem; padding: .85rem; }
-.wt2-phase__name { font-family: var(--wt2-font-ui); font-size: .55rem; text-transform: uppercase; letter-spacing: .1em; color: var(--wt2-muted); border-bottom: 1px solid var(--wt2-border); padding-bottom: 3px; margin-bottom: .4rem; }
+.wt2-pipeline {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: .85rem;
+  padding: .85rem;
+}
+.wt2-phase {
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: var(--wt2-radius);
+  background: rgba(255,255,255,.018);
+  overflow: hidden;
+}
+.wt2-phase__name {
+  font-family: var(--wt2-font-ui);
+  font-size: .58rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--wt2-cyan);
+  border-bottom: 1px solid var(--wt2-border);
+  padding: .62rem .75rem;
+  margin: 0;
+}
+.wt2-phase__checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(220px,1fr));
+  gap: .55rem;
+  padding: .7rem;
+}
+.wt2-phase .wt2-check {
+  display: grid;
+  grid-template-columns: 18px minmax(0,1fr);
+  align-items: start;
+  gap: .55rem;
+  min-height: 44px;
+  margin: 0;
+  padding: .6rem .7rem;
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 7px;
+  background: rgba(0,0,0,.14);
+  font-family: var(--wt2-font-body);
+  font-size: .72rem;
+  line-height: 1.38;
+  cursor: pointer;
+  color: rgba(238,255,247,.82);
+  transition: background .15s, border-color .15s;
+}
+.wt2-phase .wt2-check:hover { background: rgba(0,200,255,.055); border-color: rgba(0,200,255,.18); }
+.wt2-phase .wt2-check:has(input:checked) { background: rgba(0,200,255,.08); border-color: rgba(0,200,255,.28); color: var(--wt2-text); }
+.wt2-phase .wt2-check .wt2-cb { margin-top: .08rem; }
+.wt2-phase .wt2-check span { min-width: 0; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+.wt2-phase .wt2-checks,
+.wt2-phase > .wt2-check {
+  /* Legacy fallback when markup has direct labels. */
+}
 .wt2-check { display: flex; align-items: center; gap: 6px; font-family: var(--wt2-font-body); font-size: .72rem; margin-bottom: 4px; cursor: pointer; color: var(--wt2-text); }
 
 /* ── RESPONSIVE */
@@ -960,6 +1014,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   .wt2-floatbar { flex-direction: column; gap: .5rem; bottom: 0; width: 100%; border-radius: var(--wt2-radius) var(--wt2-radius) 0 0; }
   .wt2-floatbar__actions { width: 100%; justify-content: center; }
   .wt2-modal__box { padding: 1.25rem 1rem; }
+  .wt2-phase__checks { grid-template-columns: 1fr; padding: .6rem; }
+  .wt2-phase .wt2-check { min-height: 0; padding: .6rem; }
 }
 @media (max-width: 400px) {
   .wt2-stat { max-width: none; min-width: 52px; }

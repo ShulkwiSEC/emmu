@@ -648,6 +648,53 @@
   .empty-title { font-size: 0.82rem; font-weight: 700; margin-bottom: 0.25rem; }
   .empty-sub   { font-size: 0.68rem; opacity: 0.5; }
 
+  /* Settings */
+  .settings-shell { display: grid; gap: 0.85rem; }
+  .settings-band { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; backdrop-filter: blur(16px); }
+  .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02); }
+  .settings-title { font-size: 0.72rem; font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(255,255,255,0.86); }
+  .settings-kicker { font-family: 'Space Mono', monospace; font-size: 0.58rem; color: var(--text-secondary); }
+  .settings-body { padding: 1rem; display: grid; gap: 0.85rem; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  .settings-field { display: grid; gap: 0.35rem; min-width: 0; }
+  .settings-field.full { grid-column: 1 / -1; }
+  .settings-label { font-size: 0.58rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.09em; color: var(--text-secondary); }
+  .settings-input, .settings-select, .settings-textarea { width: 100%; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 8px; color: white; padding: 0.58rem 0.7rem; font-family: 'Syne', sans-serif; font-size: 0.76rem; outline: none; }
+  .settings-textarea { min-height: 108px; resize: vertical; line-height: 1.55; font-family: 'Space Mono', monospace; }
+  .settings-input:focus, .settings-select:focus, .settings-textarea:focus { border-color: rgba(59,130,246,0.45); background: rgba(59,130,246,0.05); }
+  .settings-steps { display: grid; grid-template-columns: 1fr; gap: 0.85rem; }
+  .settings-backends { display: grid; grid-template-columns: repeat(2, minmax(280px, 1fr)); gap: 0.85rem; }
+  .settings-phase, .settings-backend-list { border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; background: rgba(255,255,255,0.025); overflow: hidden; }
+  .settings-phase-title { padding: 0.65rem 0.8rem; border-bottom: 1px solid rgba(255,255,255,0.055); font-family: 'Space Mono', monospace; font-size: 0.62rem; color: var(--primary-color); text-transform: uppercase; }
+  .settings-checks { padding: 0.7rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.55rem; }
+  .settings-backend-list { max-height: 340px; overflow: auto; padding: 0.7rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.55rem; align-content: start; }
+  .settings-check {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-items: start;
+    gap: 0.55rem;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 8px;
+    background: rgba(0,0,0,0.16);
+    color: rgba(255,255,255,0.8);
+    font-size: 0.72rem;
+    line-height: 1.38;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.15s;
+  }
+  .settings-check:hover { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.12); }
+  .settings-check:has(input:checked) { background: rgba(59,130,246,0.09); border-color: rgba(59,130,246,0.28); color: rgba(255,255,255,0.92); }
+  .settings-check.is-muted { opacity: 0.5; }
+  .settings-check input { accent-color: var(--primary-color); width: 16px; height: 16px; margin: 0.05rem 0 0; }
+  .settings-check span { min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+  .settings-savebar { position: sticky; bottom: 0.75rem; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem; border: 1px solid rgba(255,255,255,0.08); border-radius: var(--radius); background: rgba(12,12,18,0.92); backdrop-filter: blur(18px); }
+  .settings-status { font-family: 'Space Mono', monospace; font-size: 0.64rem; color: var(--text-secondary); }
+  .settings-status.ok { color: var(--success-color); }
+  .settings-status.err { color: var(--danger-color); }
+
   /* ── Responsive ──────────────────────────────────────── */
   @media (max-width: 900px) {
     .emmu-layout { grid-template-columns: 1fr; gap: 0.75rem; }
@@ -688,6 +735,9 @@
     .infra-table th:nth-child(6), .infra-table td:nth-child(6) { display: none; }
     .pane-toolbar { flex-wrap: wrap; }
     .search-wrap { min-width: 0; width: 100%; flex: none; }
+    .settings-grid, .settings-steps, .settings-backends { grid-template-columns: 1fr; }
+    .settings-checks, .settings-backend-list { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+    .settings-savebar { bottom: 4.8rem; }
   }
   @media (max-width: 480px) {
     .stats-row { grid-template-columns: repeat(2, 1fr); }
@@ -697,6 +747,11 @@
     .finding-desc { font-size: 0.7rem; }
     #log-pre { height: 380px; }
     .infra-table th:nth-child(5), .infra-table td:nth-child(5) { display: none; }
+    .settings-head, .settings-savebar { align-items: stretch; flex-direction: column; }
+    .settings-body { padding: 0.75rem; }
+    .settings-checks, .settings-backend-list { grid-template-columns: 1fr; padding: 0.55rem; }
+    .settings-check { min-height: 0; padding: 0.6rem; font-size: 0.72rem; }
+    .settings-savebar .btn { width: 100%; justify-content: center; }
   }
 </style>
 
@@ -715,6 +770,7 @@
       <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
       {% endfor %}
       <button onclick="switchTab('workspace')"       id="tab-btn-workspace"       class="nav-link"><span class="nav-icon">🗂️</span> Workspace</button>
+      <button onclick="switchTab('settings')"        id="tab-btn-settings"        class="nav-link"><span class="nav-icon">&#9881;</span> Settings</button>
       <button onclick="switchTab('logs')"            id="tab-btn-logs"            class="nav-link"><span class="nav-icon">📟</span> Logs</button>
     </div>
     <div class="sidebar-section">
@@ -1222,6 +1278,145 @@
       </div>
     </div>
 
+    <!-- Settings -->
+    <div id="tab-settings" class="tab-pane" style="display:none;">
+      {% set cfg = target.config or {} %}
+      {% set allowed_agents = cfg.get('allowed_agent_ids') or [] %}
+      {% set allowed_bridges = cfg.get('allowed_bridge_ids') or [] %}
+      {% set backend_explicit = cfg.get('allowed_agent_ids_explicit') or cfg.get('allowed_bridge_ids_explicit') %}
+      <form id="target-settings-form" class="settings-shell" onsubmit="saveTargetSettings(event)">
+        <section class="settings-band">
+          <div class="settings-head">
+            <div>
+              <div class="settings-title">Target</div>
+              <div class="settings-kicker">{{ target.id }}</div>
+            </div>
+          </div>
+          <div class="settings-body">
+            <div class="settings-grid">
+              <label class="settings-field">
+                <span class="settings-label">Domain</span>
+                <input id="settings-domain" class="settings-input" type="text" value="{{ target.domain }}" required>
+              </label>
+              <label class="settings-field">
+                <span class="settings-label">Schedule</span>
+                <select id="settings-schedule" class="settings-select">
+                  <option value="none" {% if not target.schedule %}selected{% endif %}>One-time scan</option>
+                  <option value="daily" {% if target.schedule == 'daily' %}selected{% endif %}>Daily scan</option>
+                  <option value="weekly" {% if target.schedule == 'weekly' %}selected{% endif %}>Weekly scan</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-band">
+          <div class="settings-head">
+            <div>
+              <div class="settings-title">Pipeline</div>
+              <div class="settings-kicker">{{ total_steps }} active scan steps</div>
+            </div>
+            <div style="display:flex;gap:.4rem;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleSettingsSteps(true)">Select All</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="toggleSettingsSteps(false)">Clear</button>
+            </div>
+          </div>
+          <div class="settings-body">
+            <div class="settings-steps">
+              {% for phase_name, steps in phases %}
+              <div class="settings-phase">
+                <div class="settings-phase-title">{{ phase_name }}</div>
+                <div class="settings-checks">
+                  {% for step in steps %}
+                  <label class="settings-check" title="{{ step.replace('_',' ').title() }}">
+                    <input type="checkbox" name="settings_enabled_steps" value="{{ step }}" {% if not target.enabled_steps or step in target.enabled_steps %}checked{% endif %}>
+                    <span>{{ step.replace('_',' ').title() }}</span>
+                  </label>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-band">
+          <div class="settings-head">
+            <div>
+              <div class="settings-title">AI Workflow</div>
+              <div class="settings-kicker">Post-scan execution</div>
+            </div>
+          </div>
+          <div class="settings-body">
+            <div class="settings-grid">
+              <label class="settings-field">
+                <span class="settings-label">Workflow</span>
+                <select id="settings-workflow-mode" class="settings-select">
+                  <option value="standard" {% if cfg.get('workflow_mode', 'standard') == 'standard' %}selected{% endif %}>Standard</option>
+                  <option value="collaborative_swarm" {% if cfg.get('workflow_mode') == 'collaborative_swarm' %}selected{% endif %}>Collaborative Swarm</option>
+                  <option value="single_bridge" {% if cfg.get('workflow_mode') == 'single_bridge' %}selected{% endif %}>Single Bridge</option>
+                  <option value="emmuaterasu" {% if cfg.get('workflow_mode') == 'emmuaterasu' %}selected{% endif %}>Emmuaterasu</option>
+                </select>
+              </label>
+              <label class="settings-field">
+                <span class="settings-label">Backend Mode</span>
+                <select id="settings-backend-mode" class="settings-select" onchange="syncSettingsBackendMode(false)">
+                  <option value="custom" {% if backend_explicit %}selected{% endif %}>Exact Selection</option>
+                  <option value="default" {% if not backend_explicit %}selected{% endif %}>Default Fallback</option>
+                </select>
+              </label>
+              <label class="settings-field">
+                <span class="settings-label">Reports Channel</span>
+                <input id="settings-discord-main" class="settings-input" type="text" value="{{ cfg.get('discord_main_reports_channel', '') }}" placeholder="Discord channel ID">
+              </label>
+              <label class="settings-field">
+                <span class="settings-label">Logs Channel</span>
+                <input id="settings-discord-logs" class="settings-input" type="text" value="{{ cfg.get('discord_logs_channel', '') }}" placeholder="Discord channel ID">
+              </label>
+              <label class="settings-field full">
+                <span class="settings-label">Operator Notes</span>
+                <textarea id="settings-operator-notes" class="settings-textarea">{{ cfg.get('operator_notes', '') }}</textarea>
+              </label>
+            </div>
+
+            <div class="settings-backends">
+              <div>
+                <div class="settings-label" style="margin-bottom:.45rem;">Agents</div>
+                <div class="settings-backend-list">
+                  {% for agent in available_agents %}
+                  <label class="settings-check" title="{{ agent.name or agent.id }}">
+                    <input type="checkbox" name="settings_allowed_agent_ids" value="{{ agent.id }}" {% if agent.id in allowed_agents %}checked{% endif %}>
+                    <span>{{ agent.name or agent.id }}</span>
+                  </label>
+                  {% else %}
+                  <div class="empty-sub">No agents available</div>
+                  {% endfor %}
+                </div>
+              </div>
+              <div>
+                <div class="settings-label" style="margin-bottom:.45rem;">Bridges</div>
+                <div class="settings-backend-list">
+                  {% for bridge in available_bridges %}
+                  <label class="settings-check" title="{{ bridge.name or bridge.id }}">
+                    <input type="checkbox" name="settings_allowed_bridge_ids" value="{{ bridge.id }}" {% if bridge.id in allowed_bridges %}checked{% endif %} {% if not bridge.enabled %}disabled data-original-disabled="1"{% endif %}>
+                    <span>{{ bridge.name or bridge.id }}</span>
+                  </label>
+                  {% else %}
+                  <div class="empty-sub">No bridges configured</div>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="settings-savebar">
+          <div id="settings-save-status" class="settings-status">No unsaved changes</div>
+          <button id="settings-save-btn" type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+
 <!-- Logs -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="log-shell">
@@ -1284,7 +1479,7 @@
   const PG = 15;
   const findingEditorState = { id: null, busy: false };
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   function esc(value) {
@@ -2242,6 +2437,87 @@
   }
 
   // ── Actions ───────────────────────────────────────────
+  function checkedValues(name) {
+    return Array.from(document.querySelectorAll(`input[name="${name}"]:checked`)).map(el => el.value);
+  }
+
+  function setSettingsStatus(message, state = '') {
+    const el = document.getElementById('settings-save-status');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove('ok', 'err');
+    if (state) el.classList.add(state);
+  }
+
+  function toggleSettingsSteps(checked) {
+    document.querySelectorAll('input[name="settings_enabled_steps"]').forEach(el => { el.checked = checked; });
+    setSettingsStatus('Pipeline selection changed');
+  }
+
+  function syncSettingsBackendMode(silent = false) {
+    const mode = document.getElementById('settings-backend-mode')?.value || 'custom';
+    const disabled = mode === 'default';
+    document.querySelectorAll('input[name="settings_allowed_agent_ids"], input[name="settings_allowed_bridge_ids"]').forEach(el => {
+      el.disabled = disabled || el.dataset.originalDisabled === '1';
+      el.closest('.settings-check')?.classList.toggle('is-muted', disabled);
+    });
+    if (!silent) setSettingsStatus(disabled ? 'Default fallback selected' : 'Exact backend selection selected');
+  }
+
+  async function saveTargetSettings(event) {
+    event?.preventDefault();
+    const btn = document.getElementById('settings-save-btn');
+    const enabledSteps = checkedValues('settings_enabled_steps');
+    if (!enabledSteps.length) {
+      setSettingsStatus('Select at least one pipeline step', 'err');
+      return;
+    }
+
+    const payload = {
+      domain: document.getElementById('settings-domain')?.value.trim(),
+      schedule: document.getElementById('settings-schedule')?.value || 'none',
+      enabled_steps: enabledSteps,
+      workflow_mode: document.getElementById('settings-workflow-mode')?.value || 'standard',
+      backend_mode: document.getElementById('settings-backend-mode')?.value || 'custom',
+      allowed_agent_ids: checkedValues('settings_allowed_agent_ids'),
+      allowed_bridge_ids: checkedValues('settings_allowed_bridge_ids'),
+      discord_main_reports_channel: document.getElementById('settings-discord-main')?.value.trim() || '',
+      discord_logs_channel: document.getElementById('settings-discord-logs')?.value.trim() || '',
+      operator_notes: document.getElementById('settings-operator-notes')?.value || '',
+    };
+
+    if (!payload.domain) {
+      setSettingsStatus('Domain is required', 'err');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+    }
+    setSettingsStatus('Saving settings...');
+
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'Failed to save settings');
+      document.querySelector('.header-title').textContent = data.target?.domain || payload.domain;
+      setSettingsStatus('Settings saved', 'ok');
+      await poll();
+    } catch (err) {
+      setSettingsStatus(err.message || 'Failed to save settings', 'err');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Save Settings';
+      }
+    }
+  }
+
   async function pauseScan()    { await fetch(`/api/targets/${TARGET_ID}/pause`, {method:'POST'}); poll(); }
   async function stopScan()     { await fetch(`/api/targets/${TARGET_ID}/stop`,  {method:'POST'}); poll(); }
   async function resumeScan()   { await fetch(`/api/targets/${TARGET_ID}/resume`,{method:'POST'}); poll(); }
@@ -2254,6 +2530,9 @@
   });
 
   setInterval(poll, isScanning ? 3000 : 10000);
-  window.onload = poll;
+  window.onload = () => {
+    syncSettingsBackendMode(true);
+    poll();
+  };
 </script>
 {% endblock %}

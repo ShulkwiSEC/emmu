@@ -101,8 +101,15 @@ class WebAIWorkflowManager:
         return [bridge.bridge_id for bridge in BRIDGE_MANAGER.get_enabled_bridges()]
 
     def _effective_allowlists(self, config: Dict[str, Any]) -> Tuple[List[str], List[str]]:
-        allowed_agents = list(config.get("allowed_agent_ids") or []) or ANALYSIS_MANAGER.get_default_allowed_agent_ids()
-        allowed_bridges = list(config.get("allowed_bridge_ids") or []) or self._default_allowed_bridge_ids()
+        if config.get("allowed_agent_ids_explicit"):
+            allowed_agents = list(config.get("allowed_agent_ids") or [])
+        else:
+            allowed_agents = list(config.get("allowed_agent_ids") or []) or ANALYSIS_MANAGER.get_default_allowed_agent_ids()
+
+        if config.get("allowed_bridge_ids_explicit"):
+            allowed_bridges = list(config.get("allowed_bridge_ids") or [])
+        else:
+            allowed_bridges = list(config.get("allowed_bridge_ids") or []) or self._default_allowed_bridge_ids()
         return allowed_agents, allowed_bridges
 
     async def _run_standard(

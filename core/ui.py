@@ -1096,10 +1096,13 @@ def target_add():
     if target_type == "web":
         allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
         allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
+        has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
         target_config = {
             "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
-            "allowed_agent_ids": allowed_agent_ids or ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
-            "allowed_bridge_ids": allowed_bridge_ids or _get_default_oec_bridge_ids(),
+            "allowed_agent_ids": allowed_agent_ids if has_explicit_backend_selection else [],
+            "allowed_bridge_ids": allowed_bridge_ids if has_explicit_backend_selection else [],
+            "allowed_agent_ids_explicit": has_explicit_backend_selection,
+            "allowed_bridge_ids_explicit": has_explicit_backend_selection,
             "discord_main_reports_channel": str(request.form.get("discord_main_reports_channel") or "").strip(),
             "discord_logs_channel": str(request.form.get("discord_logs_channel") or "").strip(),
             "operator_notes": str(request.form.get("operator_notes") or ""),
@@ -1478,6 +1481,10 @@ def target_detail(target_id):
         mobile_categories=safe_categories,
         plugin_data=target.get("plugin_data", {}),
         ui_plugins=PLUGIN_REGISTRY.get_ui_plugins(),
+        available_agents=_get_analysis_agent_choices(),
+        available_bridges=_get_oec_bridge_choices(),
+        default_allowed_ids=ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
+        default_allowed_bridge_ids=_get_default_oec_bridge_ids(),
     )
 
 
@@ -1578,6 +1585,65 @@ def api_target_finding_delete(target_id, finding_id):
     if not deleted:
         return jsonify({"error": "Finding not found"}), 404
     return jsonify({"ok": True})
+
+
+@app.route("/api/targets/<target_id>/settings", methods=["POST"])
+def api_target_settings_update(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+    if target.get("target_type") != "web":
+        return jsonify({"error": "Settings endpoint is only available for web targets"}), 400
+
+    payload = request.get_json(silent=True) or {}
+    domain = str(payload.get("domain") or "").strip()
+    if not domain:
+        return jsonify({"error": "Domain is required"}), 400
+
+    all_step_ids = {step for _, steps in PIPELINE.PHASES for step in steps}
+    enabled_steps = [
+        str(step).strip()
+        for step in (payload.get("enabled_steps") or [])
+        if str(step).strip() in all_step_ids
+    ]
+
+    backend_mode = str(payload.get("backend_mode") or "custom").strip().lower()
+    allowed_agent_ids = [str(item).strip() for item in (payload.get("allowed_agent_ids") or []) if str(item).strip()]
+    allowed_bridge_ids = [str(item).strip() for item in (payload.get("allowed_bridge_ids") or []) if str(item).strip()]
+    backend_is_explicit = backend_mode != "default"
+
+    config_patch = {
+        "workflow_mode": str(payload.get("workflow_mode") or "standard").strip() or "standard",
+        "allowed_agent_ids": allowed_agent_ids if backend_is_explicit else [],
+        "allowed_bridge_ids": allowed_bridge_ids if backend_is_explicit else [],
+        "allowed_agent_ids_explicit": backend_is_explicit,
+        "allowed_bridge_ids_explicit": backend_is_explicit,
+        "discord_main_reports_channel": str(payload.get("discord_main_reports_channel") or "").strip(),
+        "discord_logs_channel": str(payload.get("discord_logs_channel") or "").strip(),
+        "operator_notes": str(payload.get("operator_notes") or ""),
+    }
+
+    try:
+        updated = TARGET_MANAGER.update_target_settings(
+            target_id,
+            domain=domain,
+            schedule=payload.get("schedule"),
+            enabled_steps=enabled_steps,
+            config_patch=config_patch,
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+    if not updated:
+        return jsonify({"error": "Target not found"}), 404
+    TARGET_MANAGER.append_log(target_id, "[settings] Web target settings updated.")
+    TARGET_MANAGER.flush_logs()
+    return jsonify({"ok": True, "target": updated})
 
 
 @app.route("/api/targets/<target_id>/files")
