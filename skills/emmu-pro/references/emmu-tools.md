@@ -1,91 +1,163 @@
-# EMMU Tooling Guide
+# EMMU Tool Reference
 
-## Bug Bounty Tools
+All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_server.py`.
 
-### Web
+---
 
-- `get_active_targets()`
-  - Summary of active web targets.
-- `get_target_details(target_id)`
-  - Canonical target state for both web and mobile.
-- `start_target_scan(domain, force_restart=False)`
-  - Create/reset and start a web target scan.
-- `add_target_finding(target_id, severity, name, description)`
-  - Primary persistence path for confirmed web findings.
-- `add_target_subdomain(...)`
-- `add_target_endpoint(...)`
-- `add_target_secret(...)`
-- `update_target_status(...)`
+## Knowledge & Workspace
 
-### Mobile
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `search_skills_knowledge` | `(query: str)` | Searches internal cybersecurity playbooks |
+| `init_mission_workspace` | `(mission_name: str)` | Idempotent — returns path, preserves existing data |
+| `record_achievement` | `(category, title, description)` | category: `Solved\|Found\|Did` |
+| `record_writeup` | `(title, subtitle, content, image_url)` | Publishes to portal; content supports KaTeX + UML |
 
-- `get_mobile_targets()`
-  - Summary of active Android/mobile targets.
-- `start_mobile_scan(package_name, apk_url="", apk_path="", force_restart=False)`
-  - Create/reset and start a mobile scan.
-- `save_mobile_target_finding(...)`
-  - Primary persistence path for AI mobile vulnerabilities.
-  - Supports markdown, file, line, severity, status, and stable `finding_id`.
-- `get_mobile_patterns()`
-- `add_mobile_pattern(...)`
+---
 
-## Notification Tools
+## Notifications
 
-- `notify_discord(message, channel_id="", thread_id="", thread_name="", create_thread=False, severity="info")`
-- `notify_user(message, severity="info")`
+| Tool | Key Parameters | Notes |
+|------|---------------|-------|
+| `notify_user` | `message, severity="info"` | Telegram/registered channel |
+| `notify_discord` | `message, channel_id, thread_id, thread_name, create_thread=False, severity="info"` | thread_id takes priority; Discord bot token required |
 
-Use them when:
-- a confirmed vulnerability is found
-- a high-signal lead is worth operator attention
-- a long-running review hits a major milestone
+---
 
-## Platform Intelligence
+## Web Bug Bounty
 
-- `get_hackerone_programs()`
-- `get_hackerone_program_details(handle)`
-- `get_latest_bug_bounty_report(program_name, platform="hackerone")`
-- `get_intigriti_programs()`
-- `get_intigriti_program_details(program_id)`
-- `get_intigriti_program_scope(program_id, version_id)`
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `get_active_targets` | `()` | Returns all web targets with ID, domain, phase, progress, finding count |
+| `start_target_scan` | `(domain: str)` | Strips protocol; resets existing target if not scanning |
+| `get_target_details` | `(target_id: str)` | Full state: subdomains, endpoints, ips, params, findings |
+| `add_target_finding` | `(target_id, severity, name, description)` | severity: Critical/High/Medium/Low/Info; scope-checks embedded URLs; auto-routes to mobile if target_type==mobile |
+| `add_target_subdomain` | `(target_id, subdomain, is_live=False, source="ai_agent")` | is_live=True if confirmed live |
+| `add_target_endpoint` | `(target_id, endpoint)` | Full path or URL |
+| `add_target_secret` | `(target_id, secret)` | Redacted or full credential string |
+| `update_target_status` | `(target_id, phase, step, progress: int)` | progress 0-100 |
 
-Important:
-- `get_latest_bug_bounty_report(...)` now prefers the official HackerOne Hacker API Hacktivity endpoint.
-- It depends on valid `HACKERONE_USERNAME` and `HACKERONE_API_KEY`.
+---
 
-## emmuOEC Tools
+## Mobile Bug Bounty
 
-Use the campaign/finding/workspace tools in `core/emmu/tools.py` when working on:
-- campaign creation and launch
-- campaign details/logs/tasks
-- finding updates/deletes
-- workspace listing and reads
-- exploit execution and saved exploit artifacts
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `get_mobile_targets` | `()` | Returns all mobile targets |
+| `start_mobile_scan` | `(package_name, apk_path=None)` | Downloads APK if no path provided |
+| `save_mobile_target_finding` | `(target_id, category, title, markdown, severity="Info", summary="", status="CONFIRMED", file="", line=0, finding_id="")` | Primary AI vuln path; supports markdown + file/line |
+| `get_mobile_patterns` | `()` | Returns CATEGORIES dict with all detection regexes |
+| `add_mobile_pattern` | `(category_id, pattern_id, regex, description)` | Persists to patterns.py immediately |
 
-When changing emmuOEC behavior, inspect:
-- `core/emmuOEC/manager.py`
-- `core/emmuOEC/pipeline.py`
+**Mobile severity values:** `Info | Low | Medium | High | Critical`
+**Mobile status values:** `CONFIRMED | POTENTIAL | FALSE_POSITIVE`
 
-## CTF Tools
+**Storage separation (never mix):**
+- `mobile_findings` → automated scanner recon output
+- `mobile_vulnerabilities` → `save_mobile_target_finding()` AI outputs only
 
-Use the CTF tool family for:
-- listing events
-- viewing challenge state
-- launching/stopping solvers
-- running solver commands
-- verifying flags
-- recording or reading swarm findings
+---
 
-Be careful with:
-- duplicate submissions
-- challenge ownership/race conditions
-- event runtime state
+## Platform Intelligence (Bug Bounty Programs)
 
-## MCP Exposure Rule
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `get_hackerone_programs` | `()` | Full JSON: scopes, bounty, stats, participation |
+| `get_hackerone_program_details` | `(handle: str)` | handle = slug, e.g. "yahoo" |
+| `get_latest_bug_bounty_report` | `(program_name, platform="hackerone")` | Prefers HackerOne Hacker API; requires HACKERONE_USERNAME + HACKERONE_API_KEY |
+| `get_intigriti_programs` | `()` | Use `program['id']` (GUID) for detail calls |
+| `get_intigriti_program_details` | `(program_id: str)` | Returns version_id needed for scope |
+| `get_intigriti_program_scope` | `(program_id, version_id)` | Get version_id from program details |
 
-If a tool exists in `core/emmu/tools.py` but does not appear through MCP:
+---
 
-1. Inspect `scripts/mcp_emmu_server.py`.
-2. Check wrapped proxy `__signature__`.
-3. Check wrapped proxy `__annotations__`.
-4. Check Pydantic/FastMCP schema generation.
-5. Only then suspect the tool body.
+## Background Missions
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `schedule_background_mission` | `(prompt, delay_minutes, interval_hours=0)` | delay=0 → immediate; interval>0 → recurring |
+| `get_active_missions` | `()` | Shows pending/running/failed missions |
+
+**Mission prompt rule:** Write maximally detailed prompts — the agent has zero other context when it runs.
+
+---
+
+## emmuOEC Campaigns
+
+### Lifecycle
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `list_emmuoec_campaigns` | `(status="", limit=20)` | status filter: Running/Completed/Paused/Error/Idle |
+| `create_emmuoec_campaign` | `(name, repo_url="", workflow_mode="standard", workflow_loop_max=10, allowed_agent_ids=[], allowed_bridge_ids=[], operator_notes="", operator_instructions="", enable_docker_runtime=True, runtime_command="", discord_channel_id="", discord_verbose_threads=True, start=True)` | workflow_mode: standard/collaborative_swarm/single_bridge/emmuaterasu |
+| `add_emmuoec_repo_artifact` | `(campaign_id, repo_url, start_if_idle=False)` | Attach additional repos |
+| `start_emmuoec_campaign` | `(campaign_id)` | |
+| `pause_emmuoec_campaign` | `(campaign_id)` | |
+| `resume_emmuoec_campaign` | `(campaign_id)` | |
+| `relaunch_emmuoec_campaign` | `(campaign_id, full_relaunch=False)` | full_relaunch=True clears workspace outputs |
+| `delete_emmuoec_campaign` | `(campaign_id, confirm=False)` | confirm must be True |
+| `update_emmuoec_campaign_settings` | `(campaign_id, name, workflow_mode, workflow_loop_max, ...)` | Patch-style: only non-empty fields updated |
+| `append_emmuoec_campaign_note` | `(campaign_id, text, role="user")` | Adds to chat trail and log |
+
+### Inspection
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `get_emmuoec_campaign_details` | `(campaign_id, include_logs=False, include_workspace_context=True, log_tail_lines=120)` | |
+| `get_emmuoec_campaign_logs` | `(campaign_id, tail_lines=120)` | |
+| `get_emmuoec_workspace_context` | `(campaign_id)` | Synthesized summary |
+| `get_emmuoec_campaign_tasks` | `(campaign_id, include_todos_only=False, limit=80)` | |
+
+### Findings
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `get_emmuoec_finding_details` | `(campaign_id, finding_id: int)` | Full finding with writeup + exploit state |
+| `update_emmuoec_finding` | `(campaign_id, finding_id, title, severity, category, description, evidence, file_ref, writeup, affected_components, poc, impact, recommendation, status)` | All fields optional; empty fields skipped |
+| `delete_emmuoec_finding` | `(campaign_id, finding_id, confirm=False)` | confirm must be True |
+
+### Workspace & Exploits
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `list_emmuoec_workspace_files` | `(campaign_id, path="")` | |
+| `read_emmuoec_workspace_file` | `(campaign_id, path)` | |
+| `save_emmuoec_finding_exploit` | `(campaign_id, finding_id, filename, content, command="")` | Saves exploit script to finding |
+| `run_emmuoec_finding_exploit` | `(campaign_id, finding_id, command="", rel_cwd="", timeout_s=120)` | Executes and persists output |
+
+---
+
+## CTF
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `list_ctf_events` | `()` | All registered events |
+| `get_ctf_event_details` | `(event_id)` | Challenges, leaderboard, notifications |
+| `get_ctf_event_runtime` | `(event_id)` | Coordinator status, active challenges |
+| `get_ctf_challenge_logs` | `(challenge_id)` | Solver logs + status |
+| `get_ctf_challenge_snapshot` | `(challenge_id)` | Workspace health, files, playbook, hints, tags, history |
+| `get_ctf_solver_playbook` | `(challenge_id="", category="")` | Category-specific solve strategy |
+| `get_ctf_solver_playbook_by_category` | `(category)` | Alias for schema-constrained callers |
+| `solve_ctf_challenge` | `(challenge_id)` | Fire-and-forget solver |
+| `start_ctf_event_autosolve` | `(event_id, max_concurrent_challenges=3, refresh_interval_s=30, retry_failed_after_s=900, solver_workflow="collaborative_swarm")` | Persistent autosolve loop |
+| `stop_ctf_event_autosolve` | `(event_id)` | |
+| `run_ctf_solver_command` | `(challenge_id, command, timeout_s=75)` | Runs in challenge workspace; detects flag candidates |
+| `verify_flag` | `(challenge_id, flag, agent_id="solver")` | Validates format, tracks cooldowns, marks Solved on correct |
+| `get_swarm_findings` | `(task_id, agent_id)` | Reads findings from other swarm agents |
+| `broadcast_finding` | `(task_id, agent_id, finding)` | Shares discovery with swarm |
+| `delete_ctf_event` | `(event_id)` | Deletes event, challenges, and all files |
+
+**verify_flag behavior on correct:** sets `challenge.status = "Solved"`, stores flag, returns `"Correct! ... FLAG: <value>"`.
+
+---
+
+## MCP Exposure Debugging
+
+When a tool is missing from MCP:
+
+1. Is it imported and registered in `scripts/mcp_emmu_server.py`?
+2. Does the proxy wrapper preserve `__signature__` and `__annotations__`?
+3. Does Pydantic/FastMCP generate a valid JSON schema from the parameters?
+4. Watch for `Optional[List[str]]` — these can break schema generation.
+5. `KeyError: <param>` in registration = wrapper lost parameter annotations.
+6. Only-no-arg tools registering = proxy wrapper issue, not tool body issue.
