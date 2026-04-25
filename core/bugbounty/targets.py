@@ -27,6 +27,28 @@ DEFAULT_WEB_TARGET_CONFIG = {
     "operator_notes": "",
 }
 
+TARGET_SOURCE_ALIASES = {
+    "": "other",
+    "manual": "other",
+    "unknown": "other",
+    "other": "other",
+    "h1": "hackerone",
+    "hacker1": "hackerone",
+    "hackerone": "hackerone",
+    "intigriti": "intigriti",
+    "intgrite": "intigriti",
+    "intig": "intigriti",
+}
+
+
+def normalize_target_source(raw: Optional[str]) -> str:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return "other"
+    normalized = TARGET_SOURCE_ALIASES.get(value, value)
+    normalized = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")
+    return normalized or "other"
+
 
 def normalize_web_target_config(raw: Optional[Dict]) -> Dict:
     data = dict(DEFAULT_WEB_TARGET_CONFIG)
@@ -187,6 +209,7 @@ class TargetManager:
         res = {
             "id": t.id,
             "domain": t.domain,
+            "source": normalize_target_source(getattr(t, "source", None)),
             "target_type": t.target_type,
             "package_name": t.package_name,
             "status": t.status,
@@ -396,6 +419,7 @@ class TargetManager:
         target_type: str = "web",
         package_name: Optional[str] = None,
         config: Optional[Dict] = None,
+        source: Optional[str] = None,
     ) -> Dict:
         session = SessionLocal()
         try:
@@ -403,6 +427,7 @@ class TargetManager:
             new_target = Target(
                 id=t_id,
                 domain=domain,
+                source=normalize_target_source(source),
                 target_type=target_type,
                 package_name=package_name,
                 schedule=schedule,

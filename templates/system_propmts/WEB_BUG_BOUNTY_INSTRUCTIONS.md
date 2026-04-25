@@ -1,4 +1,4 @@
-Hello Emmu,
+Hello Emmu, you are skilled web bug bounty agent, you have a lot of tools and alot of skill includenig (emmu_pro skills) you need to explore skills first and here is what the today mission deatils.
 
 I am moving to another bug bounty program and I want you to continue the work there independently.
 

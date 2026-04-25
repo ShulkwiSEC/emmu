@@ -21,7 +21,7 @@ from core.core.orchestrator import run_prompt_with_fallback
 from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    session, url_for)
 
-from core.bugbounty.targets import TARGET_MANAGER
+from core.bugbounty.targets import TARGET_MANAGER, normalize_target_source
 from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
 from core.core.config import Config
 from core.emmu.achievements import ACHIEVEMENT_MANAGER
@@ -1097,6 +1097,12 @@ def target_add():
         allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
         allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
         has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
+        try:
+            domain_sources = json.loads(request.form.get("domain_sources") or "{}")
+            if not isinstance(domain_sources, dict):
+                domain_sources = {}
+        except Exception:
+            domain_sources = {}
         target_config = {
             "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
             "allowed_agent_ids": allowed_agent_ids if has_explicit_backend_selection else [],
@@ -1127,6 +1133,7 @@ def target_add():
                     enabled_steps=enabled_steps,
                     target_type="web",
                     config=target_config,
+                    source=normalize_target_source(domain_sources.get(domain)),
                 )
                 PIPELINE.start_scan(target["id"], domain)
                 added += 1

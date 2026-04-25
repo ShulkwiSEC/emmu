@@ -136,7 +136,7 @@
 
   <!-- ═══ TARGET GRID ═══ -->
   {% if targets %}
-  <div class="wt2-grid" id="targets-grid">
+  <div id="targets-grid">
     {% for t in targets %}
     <div class="wt2-card
       {% if t.status == 'Scanning' and not t.paused %}wt2-card--scanning
@@ -146,6 +146,7 @@
       data-target-id="{{ t.id }}"
       data-status="{{ t.status }}"
       data-domain="{{ t.domain|lower }}"
+      data-source="{{ t.source or 'other' }}"
       data-findings="{{ t.findings|length }}"
       data-paused="{{ 'true' if t.paused else 'false' }}">
 
@@ -159,6 +160,8 @@
       <div class="wt2-card__head">
         <div class="wt2-card__meta">
           <div class="wt2-card__domain">{{ t.domain }}</div>
+          <div class="wt2-card__labels">
+            <span class="wt2-plat wt2-plat--{{ t.source or 'other' }}">{{ (t.source or 'other')|replace('_',' ')|title }}</span>
           <span class="wt2-tag status-badge
             {% if t.status == 'Completed' %}wt2-tag--ok
             {% elif t.status == 'Error' %}wt2-tag--err
@@ -168,6 +171,7 @@
             {% if t.status == 'AI Processing' %}<span class="wt2-dot wt2-dot--ai"></span>{% endif %}
             {{ 'PAUSED' if t.paused else t.status|upper }}
           </span>
+          </div>
         </div>
         <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
               onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0">
@@ -270,6 +274,7 @@
 
     <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
       <input type="hidden" name="target_type" value="web">
+      <input type="hidden" name="domain_sources" id="domainSourcesInput" value="{}">
 
       <!-- ── Tab: Scanner ── -->
       <div id="mpane-scanner" class="wt2-mpane">
@@ -578,6 +583,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-plat { font-size: .53rem; font-weight: 700; padding: .1rem .32rem; border-radius: 2px; text-transform: uppercase; letter-spacing: .06em; }
 .wt2-plat--hackerone { background: rgba(255,100,0,.12); color: #ff6400; border: 1px solid rgba(255,100,0,.22); }
 .wt2-plat--intigriti { background: rgba(0,200,255,.1); color: var(--wt2-cyan); border: 1px solid rgba(0,200,255,.2); }
+.wt2-plat--other { background: rgba(255,255,255,.06); color: var(--wt2-text); border: 1px solid rgba(255,255,255,.12); }
 
 /* Domain pills */
 .wt2-domain-pills { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -682,10 +688,62 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-pill--ai.wt2-pill--on { background: #7c3aed; color: white; border-color: #7c3aed; }
 
 /* ── TARGET GRID */
+.wt2-source-groups {
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+}
+.wt2-source-group {
+  background: var(--wt2-bg1);
+  border: 1px solid var(--wt2-border);
+  border-radius: var(--wt2-radius);
+  overflow: hidden;
+}
+.wt2-source-group__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .8rem .95rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  background: linear-gradient(90deg, rgba(255,255,255,.02), rgba(255,255,255,0));
+}
+.wt2-source-group__summary::-webkit-details-marker { display: none; }
+.wt2-source-group__meta {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-width: 0;
+}
+.wt2-source-group__title {
+  font-family: var(--wt2-font-ui);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--wt2-text);
+}
+.wt2-source-group__count {
+  font-family: var(--wt2-font-mono);
+  font-size: .62rem;
+  color: var(--wt2-muted);
+}
+.wt2-source-group__chevron {
+  color: var(--wt2-muted);
+  transition: transform .18s ease;
+}
+.wt2-source-group[open] .wt2-source-group__chevron { transform: rotate(90deg); }
+.wt2-source-group__body {
+  padding: 0 .85rem .85rem;
+  border-top: 1px solid var(--wt2-border);
+}
 .wt2-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill,minmax(min(100%,270px),1fr));
   gap: .85rem;
+  padding-top: .85rem;
 }
 
 /* ── CARD */
@@ -720,6 +778,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 
 .wt2-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
 .wt2-card__meta { flex: 1; min-width: 0; }
+.wt2-card__labels { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .wt2-card__domain {
   font-family: var(--wt2-font-mono);
   font-size: .84rem;
@@ -1039,20 +1098,60 @@ function updateCount(){
   const raw=document.getElementById('domainsInput').value;
   const count=raw.replace(/,/g,'\n').split('\n').filter(d=>d.trim().length>1).length;
   document.getElementById('domain-count').textContent=count+(count===1?' domain recognized':' domains recognized');
+  syncTypedDomainSources();
+}
+
+function normalizeTargetSource(source){
+  const value=String(source||'').trim().toLowerCase();
+  if(!value)return 'other';
+  if(['h1','hacker1','hackerone'].includes(value))return 'hackerone';
+  if(['intig','intgrite','intigriti'].includes(value))return 'intigriti';
+  if(['manual','unknown','other'].includes(value))return 'other';
+  return value.replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'other';
+}
+function getDomainSourceMap(){
+  try{
+    const parsed=JSON.parse(document.getElementById('domainSourcesInput')?.value||'{}');
+    return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
+  }catch(_){
+    return {};
+  }
+}
+function setDomainSourceMap(map){
+  document.getElementById('domainSourcesInput').value=JSON.stringify(map);
+}
+function syncTypedDomainSources(){
+  const ta=document.getElementById('domainsInput');
+  const currentDomains=ta.value.replace(/,/g,'\n').split('\n').map(d=>d.trim()).filter(Boolean);
+  const next={};
+  const existing=getDomainSourceMap();
+  currentDomains.forEach(domain=>{
+    next[domain]=normalizeTargetSource(existing[domain]||'other');
+  });
+  setDomainSourceMap(next);
+}
+function setSuggestedDomainSource(domain,source){
+  const map=getDomainSourceMap();
+  map[domain]=normalizeTargetSource(source);
+  setDomainSourceMap(map);
 }
 
 // ── SUGGESTIONS
-function addSuggestionDomain(domain){
+function addSuggestionDomain(domain,source='other'){
   const ta=document.getElementById('domainsInput');
   const ex=ta.value.split('\n').map(d=>d.trim()).filter(Boolean);
-  if(!ex.includes(domain)){ta.value=[...ex,domain].join('\n');updateCount();}
+  if(!ex.includes(domain)){ta.value=[...ex,domain].join('\n');}
+  setSuggestedDomainSource(domain,source);
+  updateCount();
   openModal();
 }
 function addAllDomainsFromJson(btn){
   const domains=JSON.parse(btn.dataset.domains||'[]');
+  const source=normalizeTargetSource(btn.dataset.platform);
   const ta=document.getElementById('domainsInput');
   const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
-  domains.forEach(d=>ex.add(d));ta.value=[...ex].join('\n');updateCount();openModal();
+  domains.forEach(d=>{ex.add(d);setSuggestedDomainSource(d,source);});
+  ta.value=[...ex].join('\n');updateCount();openModal();
 }
 function updateSugBulkBar(){
   const checked=document.querySelectorAll('.sug-cb:checked');
@@ -1067,7 +1166,13 @@ function selectAllSuggestions(masterCb){
 function addSelectedSuggestions(){
   const ta=document.getElementById('domainsInput');
   const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
-  document.querySelectorAll('.sug-cb:checked').forEach(cb=>JSON.parse(cb.dataset.domains||'[]').forEach(d=>ex.add(d)));
+  document.querySelectorAll('.sug-cb:checked').forEach(cb=>{
+    const source=normalizeTargetSource(cb.dataset.platform);
+    JSON.parse(cb.dataset.domains||'[]').forEach(d=>{
+      ex.add(d);
+      setSuggestedDomainSource(d,source);
+    });
+  });
   ta.value=[...ex].join('\n');updateCount();
   document.querySelectorAll('.sug-cb:checked').forEach(cb=>cb.checked=false);updateSugBulkBar();openModal();
 }
@@ -1092,23 +1197,91 @@ function renderSuggestionCard(prog){
   const managed=prog.managed?`<span class="wt2-tag wt2-tag--ok" style="font-size:.52rem">MANAGED</span>`:'';
   const domainsJson=JSON.stringify(prog.domains||[]);
   const progId=(prog.handle+'_'+prog.platform).replace(/[^a-z0-9]/gi, '_');
-  const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" onclick="addSuggestionDomain('${d}')">${d}</button>`).join('');
+  const platform=normalizeTargetSource(prog.platform);
+  const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" onclick="addSuggestionDomain('${d}','${platform}')">${d}</button>`).join('');
   const more=(prog.domains?.length>5)?`<span class="wt2-dmore">+${prog.domains.length-5}</span>`:'';
   return `<div class="wt2-sug-card">
     <div class="wt2-sug-head">
-      <input type="checkbox" class="sug-cb wt2-cb" id="sug-${progId}" data-domains='${domainsJson}' onchange="updateSugBulkBar()">
+      <input type="checkbox" class="sug-cb wt2-cb" id="sug-${progId}" data-domains='${domainsJson}' data-platform="${platform}" onchange="updateSugBulkBar()">
       <div class="wt2-sug-info">
         <div class="wt2-sug-name">${prog.name}</div>
-        <div class="wt2-sug-handle"><span class="wt2-plat wt2-plat--${prog.platform}">${prog.platform}</span> @${prog.handle} ${managed}</div>
+        <div class="wt2-sug-handle"><span class="wt2-plat wt2-plat--${platform}">${platform}</span> @${prog.handle} ${managed}</div>
       </div>
       <a href="${prog.url}" target="_blank" rel="noopener" class="wt2-btn wt2-btn--ghost wt2-btn--xs">VIEW</a>
     </div>
     ${pills||more?`<div class="wt2-domain-pills">${pills}${more}</div>`:''}
-    <button class="wt2-btn wt2-btn--ghost wt2-btn--addall" onclick="addAllDomainsFromJson(this)" data-domains='${domainsJson}'>+ ADD ALL</button>
+    <button class="wt2-btn wt2-btn--ghost wt2-btn--addall" onclick="addAllDomainsFromJson(this)" data-domains='${domainsJson}' data-platform="${platform}">+ ADD ALL</button>
   </div>`;
 }
 
 ['filter-private','filter-new','filter-platform'].forEach(id=>{document.getElementById(id)?.addEventListener('change',()=>loadSuggestions(true));});
+function sourceLabel(source){
+  const normalized=normalizeTargetSource(source);
+  if(normalized==='hackerone')return 'HackerOne';
+  if(normalized==='intigriti')return 'Intigriti';
+  if(normalized==='other')return 'Other';
+  return normalized.replace(/[_-]+/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
+}
+function getSourceGroupOrder(source){
+  const normalized=normalizeTargetSource(source);
+  if(normalized==='hackerone')return 0;
+  if(normalized==='intigriti')return 1;
+  if(normalized==='other')return 98;
+  return 50;
+}
+function buildSourceGroup(source,cards){
+  const section=document.createElement('details');
+  section.className='wt2-source-group';
+  section.dataset.sourceGroup=source;
+  section.open=true;
+  section.innerHTML=`<summary class="wt2-source-group__summary">
+    <div class="wt2-source-group__meta">
+      <span class="wt2-plat wt2-plat--${source}">${sourceLabel(source)}</span>
+      <span class="wt2-source-group__title">${sourceLabel(source)}</span>
+    </div>
+    <div class="wt2-source-group__meta">
+      <span class="wt2-source-group__count"></span>
+      <span class="wt2-source-group__chevron">›</span>
+    </div>
+  </summary>
+  <div class="wt2-source-group__body">
+    <div class="wt2-grid"></div>
+  </div>`;
+  const grid=section.querySelector('.wt2-grid');
+  cards.forEach(card=>grid.appendChild(card));
+  return section;
+}
+function updateSourceGroupCounts(){
+  document.querySelectorAll('.wt2-source-group').forEach(section=>{
+    const cards=Array.from(section.querySelectorAll('.wt2-card'));
+    const visible=cards.filter(card=>card.style.display!=='none').length;
+    section.style.display=visible?'':'none';
+    const countEl=section.querySelector('.wt2-source-group__count');
+    if(countEl)countEl.textContent=`${visible}/${cards.length} targets`;
+  });
+}
+function rebuildSourceGroups(){
+  const host=document.getElementById('targets-grid');
+  if(!host)return;
+  const cards=Array.from(host.querySelectorAll('.wt2-card'));
+  if(!cards.length)return;
+  const groups=new Map();
+  cards.forEach(card=>{
+    const source=normalizeTargetSource(card.dataset.source);
+    card.dataset.source=source;
+    if(!groups.has(source))groups.set(source,[]);
+    groups.get(source).push(card);
+  });
+  host.className='wt2-source-groups';
+  host.innerHTML='';
+  Array.from(groups.entries())
+    .sort((a,b)=>{
+      const orderDiff=getSourceGroupOrder(a[0])-getSourceGroupOrder(b[0]);
+      return orderDiff!==0?orderDiff:sourceLabel(a[0]).localeCompare(sourceLabel(b[0]));
+    })
+    .forEach(([source,groupCards])=>host.appendChild(buildSourceGroup(source,groupCards)));
+  updateSourceGroupCounts();
+}
 
 // ── FILTER
 let currentStatusFilter='all';
@@ -1127,6 +1300,7 @@ function filterTargets(){
     card.style.display=vis?'':'none';
     if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
   });
+  updateSourceGroupCounts();
 }
 
 // ── SELECTION
@@ -1173,6 +1347,7 @@ async function pollTargets(){
   const cards=document.querySelectorAll('.wt2-card');
   if(!cards.length)return;
   let totalSubs=0,totalEndp=0,totalFind=0,totalParams=0,scanningCount=0;
+  let sourceChanged=false;
   const pluginTotals = {};
 
   for(const card of cards){
@@ -1182,8 +1357,16 @@ async function pollTargets(){
       const t=await r.json();
       const qs=sel=>card.querySelector(sel);
       const badge=qs('.status-badge');
+      const sourceBadge=qs('.wt2-plat');
       const statusCls=t.status==='Completed'?'wt2-tag--ok':t.status==='Error'?'wt2-tag--err':t.status==='AI Processing'?'wt2-tag--ai':'wt2-tag--live';
       if(badge){badge.textContent=t.paused?'PAUSED':(t.status||'').toUpperCase();badge.className='wt2-tag status-badge '+statusCls;}
+      if(sourceBadge){
+        const source=normalizeTargetSource(t.source);
+        sourceBadge.textContent=sourceLabel(source);
+        sourceBadge.className='wt2-plat wt2-plat--'+source;
+        if(card.dataset.source!==source)sourceChanged=true;
+        card.dataset.source=source;
+      }
       const prog=qs('.wt2-prog');
       const isActive=(t.status==='Scanning'||t.status==='AI Processing')&&!t.paused;
       if(prog){if(isActive){prog.style.display='';qs('.prog-fill').style.width=(t.scan_progress||5)+'%';qs('.prog-phase').textContent=[t.current_phase,t.current_step].filter(Boolean).join(' — ');scanningCount++;}else prog.style.display='none';}
@@ -1210,14 +1393,22 @@ async function pollTargets(){
   const map={'stat-total-scanning':scanningCount,'stat-total-subs':totalSubs,'stat-total-endpoints':totalEndp,'stat-total-params':totalParams,'stat-total-findings':totalFind};
   for(const[id,val]of Object.entries(map)){const el=sid(id);if(el)el.textContent=val;}
   for(const[p_id,val]of Object.entries(pluginTotals)){const el=sid('stat-total-' + p_id);if(el)el.textContent=val;}
+  if(sourceChanged)rebuildSourceGroups();
+  filterTargets();
 }
+rebuildSourceGroups();
+filterTargets();
 pollTargets();setInterval(pollTargets,5000);
 
 // ── PIPELINE PERSISTENCE
 const addForm=document.getElementById('addForm'),loadLastBtn=document.getElementById('loadLastPipelineBtn');
 const pipelineSteps=document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
 loadLastBtn?.addEventListener('click',()=>{const last=localStorage.getItem('lastPipelineSteps');if(!last)return;const saved=JSON.parse(last);pipelineSteps.forEach(cb=>cb.checked=saved.includes(cb.value));});
-addForm?.addEventListener('submit',()=>{const sel=Array.from(pipelineSteps).filter(cb=>cb.checked).map(cb=>cb.value);localStorage.setItem('lastPipelineSteps',JSON.stringify(sel));});
+addForm?.addEventListener('submit',()=>{
+  syncTypedDomainSources();
+  const sel=Array.from(pipelineSteps).filter(cb=>cb.checked).map(cb=>cb.value);
+  localStorage.setItem('lastPipelineSteps',JSON.stringify(sel));
+});
 
 // ── SORTING
 let currentSort={type:'default',dir:'desc'};
@@ -1244,6 +1435,8 @@ function applySort(){
     return currentSort.dir==='desc'?vb-va:va-vb;
   });
   cards.forEach(c=>grid.appendChild(c));
+  rebuildSourceGroups();
+  filterTargets();
 }
 </script>
 
