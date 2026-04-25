@@ -68,7 +68,7 @@ nav:
       - Running emmu: getting-started/running-emmu.md
   - Platform:
       - Architecture: platform/architecture.md
-      - Agents, Bridges, and MCP: platform/agents-bridges-and-mcp.md
+      - Agents, Bridges, and MCP: platform/bridges-mcp.md
       - Web Bug Bounty: platform/web-bug-bounty.md
       - Mobile Bug Bounty: platform/mobile-bug-bounty.md
       - emmuOEC: platform/emmuoec.md
