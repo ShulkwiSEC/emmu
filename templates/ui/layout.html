@@ -69,6 +69,9 @@
         <a href="{{ url_for('propaganda') }}"     class="nav-link {{ 'active' if active_page == 'propaganda' }}">
           <span class="nav-icon">⌂</span><span class="nav-label">Home</span>
         </a>
+        <a href="{{ url_for('public_docs_index') }}" class="nav-link {{ 'active' if active_page == 'docs' }}">
+          <span class="nav-icon">D</span><span class="nav-label">Docs</span>
+        </a>
         <a href="{{ url_for('public_writeups') }}" class="nav-link {{ 'active' if active_page == 'writeups' }}">
           <span class="nav-icon">✎</span><span class="nav-label">Writeups</span>
         </a>

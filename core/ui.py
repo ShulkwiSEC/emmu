@@ -19,7 +19,7 @@ import requests
 from core.emmu.agents.specialists import SpecialistRegistry
 from core.core.orchestrator import run_prompt_with_fallback
 from flask import (Flask, flash, jsonify, redirect, render_template, request,
-                   session, url_for)
+                   send_from_directory, session, url_for)
 
 from core.bugbounty.targets import TARGET_MANAGER, normalize_target_source
 from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
@@ -48,6 +48,7 @@ from core.core.database import CTFEvent, CTFChallenge, SessionLocal
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+DOCS_SITE_DIR = os.path.join(BASE_DIR, "site")
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
 app.secret_key = os.urandom(24)
@@ -323,6 +324,38 @@ def _build_oec_dashboard_highlights():
     return top_files, top_issues
 
 
+def _serve_docs_site(asset_path: str = ""):
+    docs_root = os.path.abspath(DOCS_SITE_DIR)
+    if not os.path.isdir(docs_root):
+        return "Documentation site is not built yet. Run `mkdocs build` first.", 503
+
+    rel_path = str(asset_path or "").strip().lstrip("/")
+    candidates = []
+    if not rel_path:
+        candidates.append("index.html")
+    else:
+        candidates.append(rel_path)
+        if rel_path.endswith("/"):
+            candidates.append(f"{rel_path}index.html")
+        elif not os.path.splitext(rel_path)[1]:
+            candidates.append(f"{rel_path}/index.html")
+            candidates.append(f"{rel_path}.html")
+
+    seen = set()
+    for candidate in candidates:
+        normalized = os.path.normpath(candidate).replace("\\", "/").lstrip("/")
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        absolute = os.path.abspath(os.path.join(docs_root, normalized))
+        if not absolute.startswith(docs_root):
+            continue
+        if os.path.isfile(absolute):
+            return send_from_directory(docs_root, normalized)
+
+    return "Documentation page not found.", 404
+
+
 # --- Public Route ---
 
 
@@ -356,6 +389,17 @@ def sw():
 @app.route('/manifest.json')
 def manifest():
     return app.send_static_file('manifest.json')
+
+
+@app.route("/docs")
+@app.route("/docs/")
+def public_docs_index():
+    return _serve_docs_site()
+
+
+@app.route("/docs/<path:asset_path>")
+def public_docs_asset(asset_path):
+    return _serve_docs_site(asset_path)
 
 
 @app.route("/integrations")
@@ -437,8 +481,10 @@ def check_auth():
         "public_writeups",
         "public_writeup_detail",
         "api_missions",
+        "public_docs_index",
+        "public_docs_asset",
     ]
-    if request.endpoint in public_endpoints or request.path.startswith("/static") or request.path.endswith("json") or request.path.endswith("js") or request.path.endswith("css") or request.path.endswith("png"):
+    if request.endpoint in public_endpoints or request.path.startswith("/docs") or request.path.startswith("/static") or request.path.endswith("json") or request.path.endswith("js") or request.path.endswith("css") or request.path.endswith("png"):
         return
 
     if not session.get("authed"):

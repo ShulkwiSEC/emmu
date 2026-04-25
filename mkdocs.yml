@@ -1,0 +1,78 @@
+site_name: emmu Documentation
+site_description: Product, architecture, operations, and setup guide for the emmu autonomous cyber AI platform.
+site_url: https://shulkwisec.github.io/emmu/
+repo_url: https://github.com/ShulkwiSEC/emmu
+repo_name: ShulkwiSEC/emmu
+docs_dir: docs
+site_dir: site
+theme:
+  name: material
+  language: en
+  font:
+    text: Space Grotesk
+    code: JetBrains Mono
+  icon:
+    logo: material/shield-search
+  features:
+    - navigation.instant
+    - navigation.instant.progress
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - content.code.copy
+    - content.tabs.link
+    - search.highlight
+    - search.share
+  palette:
+    - scheme: slate
+      primary: black
+      accent: blue
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+plugins:
+  - search
+extra_css:
+  - assets/stylesheets/emmu.css
+extra_javascript:
+  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
+  - assets/javascripts/mermaid-init.js
+nav:
+  - Home: index.md
+  - Product:
+      - Positioning and Business Model: product/positioning.md
+      - Feature Overview: product/features.md
+      - Branding, Founder, and Media: product/brand-founder-media.md
+  - Getting Started:
+      - Installation: getting-started/installation.md
+      - Configuration: getting-started/configuration.md
+      - Running emmu: getting-started/running-emmu.md
+  - Platform:
+      - Architecture: platform/architecture.md
+      - Agents, Bridges, and MCP: platform/agents-bridges-mcp.md
+      - Web Bug Bounty: platform/web-bug-bounty.md
+      - Mobile Bug Bounty: platform/mobile-bug-bounty.md
+      - emmuOEC: platform/emmuoec.md
+      - CTF Manager: platform/ctf-manager.md
+      - Workflows, UI, and Management: platform/workflows-ui-management.md
+  - Operations:
+      - Data, Security, and Extensibility: operations/data-security-extensibility.md
