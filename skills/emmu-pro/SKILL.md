@@ -71,7 +71,8 @@ start_mobile_scan(package_name, apk_path=None)
 
 get_target_details(target_id)
   → for mobile: also returns mobile_finding_count, mobile_vulnerabilities,
-    mobile_vulnerabilities_flat, mobile_recon_findings
+    mobile_vulnerabilities_flat, mobile_recon_findings,
+    mobile_ai_runtime, mobile_ai_events
 
 save_mobile_target_finding(
   target_id, category, title, markdown,
@@ -81,6 +82,30 @@ save_mobile_target_finding(
   → PRIMARY path for AI-confirmed mobile vulnerabilities
   → supports markdown, file/line references, stable finding_id
   → do NOT use add_target_finding() for mobile AI findings
+
+get_mobile_lab_status(target_id)
+start_mobile_lab(target_id)
+stop_mobile_lab(target_id)
+  → target-scoped mobile runtime lifecycle helpers
+  → profile may be `redroid`, `usb_device`, or legacy `android-emulator-frida`
+
+mobile_adb_command(target_id, command, capture_output=True)
+  → execute ADB commands against the runtime emulator
+
+mobile_app_action(target_id, action, value="", extra="")
+  → high-level app lifecycle and interaction actions
+  → use for install, uninstall, launch, force-stop, clear-data, taps, text, keyevents, screenshots
+
+mobile_frida_command(target_id, action, script_path="", package_name="")
+  → manage Frida status, ps, spawn, attach, or load custom scripts
+
+mobile_collect_artifact(target_id, artifact_type)
+  → store runtime screenshots, UI dumps, logcat, or package metadata under the target workspace
+
+get_mobile_ai_informations(target_id)
+save_mobile_ai_information(target_id, ...)
+  → structured holding area for exploit drafts, Frida notes, runtime validation records, and unconfirmed high-signal work
+  → use this before escalating something into a confirmed finding
 
 get_mobile_patterns()
   → view all category IDs and detection regexes
@@ -93,6 +118,17 @@ add_mobile_pattern(category_id, pattern_id, regex, description)
 - `mobile_findings` = scanner/recon buckets (automated)
 - `mobile_vulnerabilities` = AI-added findings via `save_mobile_target_finding()`
 - Never collapse or mix these two buckets.
+
+**CRITICAL mobile AI runtime rules:**
+- The autonomous mobile AI workflow starts only after static scan completes.
+- Keep all runtime evidence, scripts, dumps, and reports inside the target workspace.
+- `mobile_ai_events` and dashboard logs must stay operator-facing. Do not treat them as raw chain-of-thought storage.
+- Prefer the mobile lab tools over ad hoc shell assumptions when operating emulator, ADB, or Frida from an agent.
+- `mobile_ai_device_serial` can pin execution to a specific plugged-in phone when the profile is `usb_device`.
+- If the APK exists but the package is not installed, install it yourself before declaring the app unavailable.
+- Runtime validation should include exploit debugging, not just static reasoning. Save Frida hooks and exploit helpers as real files under the target workspace.
+- Do not save a confirmed mobile finding unless exploit evidence is written and saved, or a confirmed `AI Informations` record already contains that exploit evidence.
+- `AI Informations` is the correct place for promising but not yet fully proven work.
 
 ### emmuOEC (White-Box Code Analysis Campaigns)
 
@@ -368,8 +404,12 @@ Is the target mobile (Android)?
 
 ### Mobile Bug Bounty
 - Pipeline: `core/bugbounty/mobile/`
+- AI workflow: `core/bugbounty/mobile/ai_workflow.py`
+- Lab runtime: `core/bugbounty/mobile/lab_runtime.py` (`redroid`, physical ADB devices, and legacy docker-android)
+- Shared config normalization: `core/bugbounty/target_config.py`
 - Patterns: `core/bugbounty/mobile/patterns.py` (auto-edited by add_mobile_pattern)
 - UI: `templates/ui/mobile.html`, `templates/ui/target_dashboard_mobile.html`
+- Prompt: `templates/system_propmts/MOBILE_BUG_BOUNTY_INSTRUCTIONS.md`
 
 ### emmuOEC
 - Manager: `core/emmuOEC/manager.py`

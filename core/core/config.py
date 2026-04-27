@@ -220,6 +220,15 @@ class Config:
     CTF_SANDBOX_IMAGE = os.getenv("EMMU_CTF_SANDBOX_IMAGE", "emmu-ctf-sandbox")
     CTF_SANDBOX_FALLBACK_IMAGE = os.getenv("EMMU_CTF_SANDBOX_FALLBACK_IMAGE", "kalilinux/kali-rolling")
     CTF_SANDBOX_AUTOBUILD = os.getenv("EMMU_CTF_SANDBOX_AUTOBUILD", "true").lower() == "true"
+    MOBILE_LAB_IMAGE = os.getenv("EMMU_MOBILE_LAB_IMAGE", "redroid/redroid:11.0.0-latest")
+    MOBILE_LAB_NOVNC_BASE_PORT = int(os.getenv("EMMU_MOBILE_LAB_NOVNC_BASE_PORT", "16080"))
+    MOBILE_LAB_ADB_BASE_PORT = int(os.getenv("EMMU_MOBILE_LAB_ADB_BASE_PORT", "15555"))
+    MOBILE_LAB_START_TIMEOUT = int(os.getenv("EMMU_MOBILE_LAB_START_TIMEOUT", "900"))
+    MOBILE_LAB_PULL_POLICY = os.getenv("EMMU_MOBILE_LAB_PULL_POLICY", "missing")
+    MOBILE_LAB_REDROID_ARGS = os.getenv(
+        "EMMU_MOBILE_LAB_REDROID_ARGS",
+        "androidboot.hardware=mt6891 androidboot.redroid_gpu_mode=guest androidboot.redroid_width=1080 androidboot.redroid_height=1920 androidboot.redroid_dpi=480",
+    )
     
     # Core Directories
     DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -358,6 +367,15 @@ class Config:
         cls.CTF_SANDBOX_IMAGE = os.getenv("EMMU_CTF_SANDBOX_IMAGE", "emmu-ctf-sandbox")
         cls.CTF_SANDBOX_FALLBACK_IMAGE = os.getenv("EMMU_CTF_SANDBOX_FALLBACK_IMAGE", "kalilinux/kali-rolling")
         cls.CTF_SANDBOX_AUTOBUILD = os.getenv("EMMU_CTF_SANDBOX_AUTOBUILD", "true").lower() == "true"
+        cls.MOBILE_LAB_IMAGE = os.getenv("EMMU_MOBILE_LAB_IMAGE", "redroid/redroid:11.0.0-latest")
+        cls.MOBILE_LAB_NOVNC_BASE_PORT = int(os.getenv("EMMU_MOBILE_LAB_NOVNC_BASE_PORT", "16080"))
+        cls.MOBILE_LAB_ADB_BASE_PORT = int(os.getenv("EMMU_MOBILE_LAB_ADB_BASE_PORT", "15555"))
+        cls.MOBILE_LAB_START_TIMEOUT = int(os.getenv("EMMU_MOBILE_LAB_START_TIMEOUT", "900"))
+        cls.MOBILE_LAB_PULL_POLICY = os.getenv("EMMU_MOBILE_LAB_PULL_POLICY", "missing")
+        cls.MOBILE_LAB_REDROID_ARGS = os.getenv(
+            "EMMU_MOBILE_LAB_REDROID_ARGS",
+            "androidboot.hardware=mt6891 androidboot.redroid_gpu_mode=guest androidboot.redroid_width=1080 androidboot.redroid_height=1920 androidboot.redroid_dpi=480",
+        )
         cls.DB_PATH = os.getenv("EMMU_DB_PATH") or os.path.join(cls.DATA_DIR, "scans.db")
 
     @classmethod

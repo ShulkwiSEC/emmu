@@ -294,6 +294,202 @@ body::before {
 .gt-empty-title { font-size: 0.75rem; font-weight: 700; color: var(--gt-text-mid); margin-bottom: 0.2rem; }
 .gt-empty-sub { font-size: 0.62rem; opacity: 0.55; }
 
+/* ══ AI Agent ═══════════════════════════════════════════════ */
+.gt-ai-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.85fr);
+  gap: 0.8rem;
+}
+.gt-ai-card { min-height: 0; }
+.gt-ai-head {
+  padding: 0.85rem 0.95rem;
+  border-bottom: 1px solid var(--gt-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+.gt-ai-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--gt-text);
+  letter-spacing: -0.02em;
+}
+.gt-ai-sub {
+  font-size: 0.62rem;
+  color: var(--gt-text-dim);
+  font-family: var(--gt-mono);
+  margin-top: 0.18rem;
+}
+.gt-ai-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.gt-ai-statusbar {
+  padding: 0.75rem 0.95rem;
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--gt-border);
+  background: rgba(56,189,248,0.02);
+}
+.gt-ai-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--gt-border-mid);
+  color: var(--gt-text-mid);
+  font-family: var(--gt-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.gt-ai-pill.is-running { color: var(--gt-green); border-color: rgba(52,211,153,0.22); background: rgba(52,211,153,0.06); }
+.gt-ai-pill.is-starting { color: var(--gt-amber); border-color: rgba(251,191,36,0.22); background: rgba(251,191,36,0.06); }
+.gt-ai-pill.is-error { color: var(--gt-red); border-color: rgba(248,113,113,0.22); background: rgba(248,113,113,0.06); }
+.gt-ai-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 90px;
+}
+.gt-ai-metric span {
+  font-size: 0.5rem;
+  color: var(--gt-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-family: var(--gt-mono);
+}
+.gt-ai-metric strong {
+  font-size: 0.68rem;
+  color: var(--gt-text);
+}
+.gt-ai-runtime-grid {
+  padding: 0.85rem 0.95rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  border-bottom: 1px solid var(--gt-border);
+}
+.gt-ai-info {
+  border: 1px solid var(--gt-border);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+  background: rgba(2,6,23,0.34);
+  min-width: 0;
+}
+.gt-ai-info span {
+  display: block;
+  font-size: 0.5rem;
+  color: var(--gt-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-family: var(--gt-mono);
+  margin-bottom: 0.22rem;
+}
+.gt-ai-info strong {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--gt-text);
+  font-family: var(--gt-mono);
+  min-height: 1.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gt-ai-view {
+  position: relative;
+  min-height: 460px;
+  background: #020617;
+}
+.gt-ai-view iframe {
+  width: 100%;
+  height: 460px;
+  border: 0;
+  display: none;
+  background: #020617;
+}
+.gt-ai-view img {
+  width: 100%;
+  height: 460px;
+  object-fit: contain;
+  border: 0;
+  display: none;
+  background: #020617;
+}
+.gt-ai-view.is-live iframe { display: block; }
+.gt-ai-view.is-preview img { display: block; }
+.gt-ai-view__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.4rem;
+  color: var(--gt-text-dim);
+}
+.gt-ai-view.is-live .gt-ai-view__empty,
+.gt-ai-view.is-preview .gt-ai-view__empty { display: none; }
+.gt-ai-timeline {
+  max-height: 640px;
+  overflow-y: auto;
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.gt-ai-event {
+  border: 1px solid var(--gt-border);
+  border-radius: 10px;
+  padding: 0.72rem 0.8rem;
+  background: rgba(2,6,23,0.36);
+}
+.gt-ai-event:hover { border-color: var(--gt-border-mid); }
+.gt-ai-event__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  margin-bottom: 0.35rem;
+}
+.gt-ai-event__title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gt-text);
+}
+.gt-ai-event__time {
+  font-size: 0.54rem;
+  color: var(--gt-text-dim);
+  font-family: var(--gt-mono);
+  flex-shrink: 0;
+}
+.gt-ai-event__summary {
+  font-size: 0.65rem;
+  color: var(--gt-text-mid);
+  line-height: 1.55;
+}
+.gt-ai-event__meta {
+  display: flex;
+  gap: 0.32rem;
+  flex-wrap: wrap;
+  margin-top: 0.45rem;
+}
+.gt-ai-event__meta span {
+  font-size: 0.54rem;
+  font-family: var(--gt-mono);
+  color: var(--gt-text-dim);
+  border: 1px solid var(--gt-border);
+  border-radius: 999px;
+  padding: 0.15rem 0.45rem;
+}
+
 /* ══ IDE ════════════════════════════════════════════════════ */
 .ide-wrap {
   border: 1px solid var(--gt-border-mid); border-radius: var(--gt-radius);
@@ -502,35 +698,137 @@ body::before {
 /* ══ AI PANEL ═══════════════════════════════════════════════ */
 .ai-overlay {
   position: fixed; inset: 0; z-index: 10000;
-  background: rgba(0,0,0,0.5); backdrop-filter: blur(5px);
+  padding: 14px;
+  background:
+    radial-gradient(circle at top right, rgba(167,139,250,0.12), transparent 28%),
+    rgba(2,6,23,0.68);
+  backdrop-filter: blur(10px);
   display: flex; align-items: stretch; justify-content: flex-end;
   pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
 }
 .ai-overlay.open { opacity: 1; pointer-events: all; }
 .ai-panel {
-  width: min(460px, 100vw); background: var(--gt-surface);
-  border-left: 1px solid rgba(167,139,250,0.18);
+  width: clamp(360px, 42vw, 560px);
+  max-width: 100%;
+  height: min(calc(100dvh - 28px), 980px);
+  background:
+    linear-gradient(180deg, rgba(167,139,250,0.08), transparent 18%),
+    var(--gt-surface);
+  border: 1px solid rgba(167,139,250,0.18);
+  border-radius: 24px;
   display: flex; flex-direction: column;
   transform: translateX(100%); transition: transform 0.3s var(--gt-ease);
-  box-shadow: -20px 0 60px rgba(0,0,0,0.7); position: relative;
+  box-shadow: -20px 0 60px rgba(0,0,0,0.55); position: relative;
+  overflow: hidden;
 }
-.ai-panel::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--gt-purple), transparent); opacity: 0.45; }
+.ai-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gt-purple), transparent);
+  opacity: 0.45;
+}
 .ai-overlay.open .ai-panel { transform: translateX(0); }
 
-.ai-head { padding: 0.8rem 0.95rem; border-bottom: 1px solid rgba(167,139,250,0.1); background: rgba(167,139,250,0.04); display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
-.ai-icon-box { width: 28px; height: 28px; background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.25); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; }
+.ai-head {
+  padding: 1rem 1rem 0.85rem;
+  border-bottom: 1px solid rgba(167,139,250,0.1);
+  background: linear-gradient(180deg, rgba(167,139,250,0.08), rgba(167,139,250,0.02));
+  display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0;
+}
+.ai-icon-box {
+  width: 42px; height: 42px;
+  background: rgba(167,139,250,0.12);
+  border: 1px solid rgba(167,139,250,0.25);
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.1rem;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+}
 .ai-head-info { flex: 1; }
-.ai-head-info h3 { font-size: 0.78rem; font-weight: 800; color: var(--gt-text); margin: 0 0 0.08rem; }
-.ai-head-info p { font-size: 0.56rem; color: rgba(167,139,250,0.65); margin: 0; font-family: var(--gt-mono); }
-.ai-close-btn { background: rgba(255,255,255,0.05); border: 1px solid var(--gt-border-mid); color: var(--gt-text-dim); cursor: pointer; font-size: 0.8rem; padding: 3px 7px; border-radius: 5px; transition: var(--gt-t); }
+.ai-head-info h3 {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--gt-text);
+  margin: 0 0 0.12rem;
+  letter-spacing: -0.02em;
+}
+.ai-head-info p {
+  font-size: 0.58rem;
+  color: rgba(167,139,250,0.74);
+  margin: 0;
+  font-family: var(--gt-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.ai-close-btn {
+  width: 36px; height: 36px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--gt-border-mid);
+  color: var(--gt-text-dim);
+  cursor: pointer;
+  font-size: 0.92rem;
+  border-radius: 10px;
+  transition: var(--gt-t);
+  flex-shrink: 0;
+}
 .ai-close-btn:hover { color: var(--gt-text); background: rgba(255,255,255,0.1); }
 
-.ai-ctx { padding: 0.38rem 0.8rem; background: rgba(0,0,0,0.2); border-bottom: 1px solid var(--gt-border); display: flex; align-items: center; gap: 0.38rem; flex-shrink: 0; }
-.ai-ctx-lbl { font-size: 0.5rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gt-text-dim); font-weight: 700; white-space: nowrap; font-family: var(--gt-mono); }
-.ai-ctx-file { font-family: var(--gt-mono); font-size: 0.58rem; color: rgba(167,139,250,0.75); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(167,139,250,0.06); padding: 1px 6px; border-radius: 3px; border: 1px solid rgba(167,139,250,0.15); }
-.ai-ctx-lines { font-family: var(--gt-mono); font-size: 0.52rem; color: var(--gt-text-dim); white-space: nowrap; }
+.ai-ctx {
+  padding: 0.8rem 1rem;
+  background: rgba(0,0,0,0.18);
+  border-bottom: 1px solid var(--gt-border);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ai-ctx-lbl {
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--gt-text-dim);
+  font-weight: 700;
+  white-space: nowrap;
+  font-family: var(--gt-mono);
+}
+.ai-ctx-file {
+  font-family: var(--gt-mono);
+  font-size: 0.6rem;
+  color: rgba(167,139,250,0.78);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(167,139,250,0.06);
+  padding: 0.32rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid rgba(167,139,250,0.15);
+}
+.ai-ctx-lines {
+  font-family: var(--gt-mono);
+  font-size: 0.52rem;
+  color: var(--gt-text-dim);
+  white-space: nowrap;
+  padding: 0.24rem 0.42rem;
+  border-radius: 999px;
+  border: 1px solid var(--gt-border);
+}
 
-.ai-history { flex: 1; overflow-y: auto; padding: 0.8rem; display: flex; flex-direction: column; gap: 0.8rem; -webkit-overflow-scrolling: touch; }
+.ai-history {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(circle at top, rgba(56,189,248,0.04), transparent 24%),
+    linear-gradient(180deg, rgba(2,6,23,0.44), rgba(2,6,23,0.2));
+}
 .ai-history::-webkit-scrollbar { width: 2px; }
 .ai-history::-webkit-scrollbar-thumb { background: rgba(167,139,250,0.18); }
 
@@ -538,9 +836,29 @@ body::before {
 .ai-msg-who { font-size: 0.52rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--gt-mono); }
 .ai-msg.user .ai-msg-who { color: rgba(56,189,248,0.55); text-align: right; }
 .ai-msg.assistant .ai-msg-who { color: rgba(167,139,250,0.55); }
-.ai-bubble { padding: 0.62rem 0.75rem; border-radius: 8px; font-size: 0.7rem; line-height: 1.65; max-width: 93%; }
-.ai-msg.user .ai-bubble { background: rgba(56,189,248,0.07); border: 1px solid rgba(56,189,248,0.14); color: var(--gt-text); align-self: flex-end; border-bottom-right-radius: 3px; }
-.ai-msg.assistant .ai-bubble { background: rgba(167,139,250,0.06); border: 1px solid rgba(167,139,250,0.12); color: var(--gt-text); align-self: flex-start; border-bottom-left-radius: 3px; font-family: var(--gt-sans); }
+.ai-bubble {
+  padding: 0.8rem 0.88rem;
+  border-radius: 16px;
+  font-size: 0.72rem;
+  line-height: 1.68;
+  max-width: 94%;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+}
+.ai-msg.user .ai-bubble {
+  background: linear-gradient(180deg, rgba(56,189,248,0.1), rgba(56,189,248,0.05));
+  border: 1px solid rgba(56,189,248,0.16);
+  color: var(--gt-text);
+  align-self: flex-end;
+  border-bottom-right-radius: 6px;
+}
+.ai-msg.assistant .ai-bubble {
+  background: linear-gradient(180deg, rgba(167,139,250,0.08), rgba(167,139,250,0.04));
+  border: 1px solid rgba(167,139,250,0.13);
+  color: var(--gt-text);
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+  font-family: var(--gt-sans);
+}
 .ai-msg.assistant .ai-bubble h1,.ai-msg.assistant .ai-bubble h2,.ai-msg.assistant .ai-bubble h3 { color: var(--gt-purple); font-size: 0.74rem; margin: 0.4rem 0 0.18rem; }
 .ai-msg.assistant .ai-bubble code { font-family: var(--gt-mono); font-size: 0.63rem; background: rgba(0,0,0,0.3); padding: 1px 4px; border-radius: 3px; color: var(--gt-green); }
 .ai-msg.assistant .ai-bubble pre { background: rgba(0,0,0,0.4); border: 1px solid var(--gt-border); border-radius: 5px; padding: 0.5rem; overflow-x: auto; margin: 0.35rem 0; -webkit-overflow-scrolling: touch; }
@@ -555,16 +873,74 @@ body::before {
 .ai-typing-dot:nth-child(2){animation-delay:.17s;} .ai-typing-dot:nth-child(3){animation-delay:.34s;}
 @keyframes aib { 0%,60%,100%{transform:translateY(0);opacity:.35;} 30%{transform:translateY(-5px);opacity:1;} }
 
-.ai-quickbar { padding: 0.45rem 0.7rem; border-top: 1px solid var(--gt-border); display: flex; gap: 0.28rem; flex-wrap: wrap; flex-shrink: 0; background: rgba(0,0,0,0.14); }
-.ai-qbtn { font-size: 0.53rem; padding: 2px 6px; background: rgba(167,139,250,0.06); border: 1px solid rgba(167,139,250,0.14); color: rgba(167,139,250,0.65); border-radius: 20px; cursor: pointer; font-family: var(--gt-mono); transition: var(--gt-t); white-space: nowrap; user-select: none; }
+.ai-quickbar {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--gt-border);
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  background: rgba(0,0,0,0.14);
+}
+.ai-qbtn {
+  font-size: 0.55rem;
+  padding: 0.36rem 0.65rem;
+  background: rgba(167,139,250,0.06);
+  border: 1px solid rgba(167,139,250,0.14);
+  color: rgba(167,139,250,0.68);
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: var(--gt-mono);
+  transition: var(--gt-t);
+  white-space: nowrap;
+  user-select: none;
+}
 .ai-qbtn:hover { background: rgba(167,139,250,0.16); color: var(--gt-purple); }
 .ai-qbtn:active { transform: scale(0.93); }
 
-.ai-inputbar { padding: 0.6rem 0.7rem; border-top: 1px solid rgba(167,139,250,0.14); display: flex; gap: 0.38rem; align-items: flex-end; flex-shrink: 0; background: rgba(0,0,0,0.1); }
-.ai-textarea { flex: 1; background: var(--gt-surface2); border: 1px solid rgba(167,139,250,0.2); border-radius: var(--gt-radius-sm); color: var(--gt-text); font-family: var(--gt-mono); font-size: 0.68rem; outline: none; resize: none; padding: 0.42rem 0.6rem; min-height: 33px; max-height: 85px; transition: var(--gt-t); line-height: 1.5; }
+.ai-inputbar {
+  padding: 0.9rem 1rem 1rem;
+  border-top: 1px solid rgba(167,139,250,0.14);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: end;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.08), rgba(0,0,0,0.16));
+}
+.ai-textarea {
+  flex: 1;
+  background: var(--gt-surface2);
+  border: 1px solid rgba(167,139,250,0.2);
+  border-radius: 14px;
+  color: var(--gt-text);
+  font-family: var(--gt-mono);
+  font-size: 0.68rem;
+  outline: none;
+  resize: none;
+  padding: 0.65rem 0.78rem;
+  min-height: 52px;
+  max-height: 120px;
+  transition: var(--gt-t);
+  line-height: 1.55;
+}
 .ai-textarea::placeholder { color: var(--gt-text-dim); }
 .ai-textarea:focus { border-color: rgba(167,139,250,0.45); box-shadow: 0 0 0 2px rgba(167,139,250,0.07); }
-.ai-sendbtn { width: 33px; height: 33px; flex-shrink: 0; background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.28); border-radius: var(--gt-radius-sm); color: var(--gt-purple); cursor: pointer; font-size: 0.82rem; display: flex; align-items: center; justify-content: center; transition: var(--gt-t); }
+.ai-sendbtn {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, rgba(167,139,250,0.2), rgba(167,139,250,0.12));
+  border: 1px solid rgba(167,139,250,0.28);
+  border-radius: 14px;
+  color: var(--gt-purple);
+  cursor: pointer;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--gt-t);
+}
 .ai-sendbtn:hover { background: rgba(167,139,250,0.28); color: white; }
 .ai-sendbtn:disabled { opacity: 0.3; cursor: not-allowed; }
 .ai-sendbtn:active { transform: scale(0.92); }
@@ -606,6 +982,9 @@ body::before {
   /* Stats */
   .gt-stats { grid-template-columns: repeat(3,1fr); gap: 0.42rem; }
   .gt-stat-val { font-size: 1.3rem; }
+  .gt-ai-grid { grid-template-columns: 1fr; }
+  .gt-ai-runtime-grid { grid-template-columns: 1fr; }
+  .gt-ai-view, .gt-ai-view iframe { min-height: 320px; height: 320px; }
 
   /* IDE: constrained height on mobile, explorer as drawer */
   .ide-wrap { height: clamp(420px, 65vh, 680px); }
@@ -627,8 +1006,33 @@ body::before {
   .ide-status { overflow: hidden; }
   .sitem:not(.ml):nth-child(n+4) { display: none; }
 
-  /* AI panel full width */
-  .ai-panel { width: 100vw; }
+  /* AI panel becomes a full-height sheet */
+  .ai-overlay {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .ai-panel {
+    width: 100vw;
+    height: min(100dvh, 100%);
+    border-radius: 24px 24px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+  }
+  .ai-ctx {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+  .ai-ctx-lines {
+    width: fit-content;
+  }
+  .ai-quickbar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .ai-quickbar::-webkit-scrollbar { display: none; }
+  .ai-qbtn { flex-shrink: 0; }
 
   /* Finding cards: ensure they don't overflow */
   .gt-findings-list { padding: 0.5rem; }
@@ -651,6 +1055,28 @@ body::before {
   .gt-finding-name { font-size: 0.74rem; }
   .gt-finding-val { font-size: 0.62rem; }
   .gt-chip { font-size: 0.52rem; padding: 2px 5px; }
+  .ai-head {
+    padding: 0.9rem 0.9rem 0.75rem;
+  }
+  .ai-icon-box {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+  .ai-ctx,
+  .ai-history,
+  .ai-quickbar,
+  .ai-inputbar {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+  .ai-inputbar {
+    grid-template-columns: 1fr;
+  }
+  .ai-sendbtn {
+    width: 100%;
+    height: 42px;
+  }
 }
 
 /* ══ GLOBAL SCROLLBAR ═══════════════════════════════════════ */
@@ -665,8 +1091,8 @@ body::before {
     <div class="ai-head">
       <div class="ai-icon-box">🤖</div>
       <div class="ai-head-info">
-        <h3>AI Code Auditor</h3>
-        <p id="ai-agent-label">Ready to analyze</p>
+        <h3>AI Review Studio</h3>
+        <p id="ai-agent-label">Ready for source review</p>
       </div>
       <button class="ai-close-btn" onclick="closeAi()">✕</button>
     </div>
@@ -678,20 +1104,20 @@ body::before {
     <div class="ai-history" id="ai-history">
       <div class="ai-msg assistant">
         <div class="ai-msg-who">🤖 AI Auditor</div>
-        <div class="ai-bubble">Open a file and I'll audit it for vulnerabilities, secrets, auth flaws and more. Select specific lines or let me review the whole file.</div>
+        <div class="ai-bubble">Open a file and I will review the exact source path, selected lines, and finding context. Use the quick actions for focused security review or ask for exploit guidance directly.</div>
       </div>
     </div>
     <div class="ai-quickbar">
-      <button class="ai-qbtn" onclick="aiQuick('Review for security vulnerabilities')">🔍 Security</button>
-      <button class="ai-qbtn" onclick="aiQuick('Find hardcoded secrets or credentials')">🔑 Secrets</button>
-      <button class="ai-qbtn" onclick="aiQuick('Check auth and authorization flaws')">🛡️ Auth</button>
-      <button class="ai-qbtn" onclick="aiQuick('Identify injection vulnerabilities')">💉 Injections</button>
-      <button class="ai-qbtn" onclick="aiQuick('Analyze insecure data storage or transmission')">📦 Data</button>
-      <button class="ai-qbtn" onclick="aiQuick('Write a PoC exploit for any vulnerabilities found')">⚡ PoC</button>
+      <button class="ai-qbtn" onclick="aiQuick('Review this code for high-confidence security vulnerabilities only')">🔍 High Signal</button>
+      <button class="ai-qbtn" onclick="aiQuick('Trace secrets, tokens, keys, and unsafe storage patterns in this code')">🔑 Secrets</button>
+      <button class="ai-qbtn" onclick="aiQuick('Review auth, session, and authorization logic in this file')">🛡️ Auth</button>
+      <button class="ai-qbtn" onclick="aiQuick('Analyze exploitability and outline a reproducible PoC path from this code')">⚡ Exploit</button>
+      <button class="ai-qbtn" onclick="aiQuick('Explain the selected code path and its security impact in plain language')">🧭 Explain</button>
+      <button class="ai-qbtn" onclick="aiQuick('Suggest a concrete remediation patch for the selected code')">🩹 Patch</button>
     </div>
     <div class="ai-inputbar">
       <textarea class="ai-textarea" id="ai-textarea" rows="1"
-        placeholder="Ask about the code… (Enter to send)"
+        placeholder="Ask for code review, exploitability analysis, or a remediation patch"
         onkeydown="aiKeydown(event)" oninput="aiResize(this)"></textarea>
       <button class="ai-sendbtn" id="ai-sendbtn" onclick="aiSend()">➤</button>
     </div>
@@ -715,6 +1141,13 @@ body::before {
       <button onclick="switchTab('findings')" id="tab-btn-findings" class="gt-nav-link">
         <span class="nav-icon">🎯</span><span>Findings</span>
         <span class="gt-nav-badge" id="nav-count-findings">{{ target.mobile_vulnerability_count or 0 }}</span>
+      </button>
+      <button onclick="switchTab('ai_information')" id="tab-btn-ai_information" class="gt-nav-link">
+        <span class="nav-icon">🧠</span><span>AI Informations</span>
+        <span class="gt-nav-badge" id="nav-count-ai_information">{{ (target.mobile_ai_informations or [])|length }}</span>
+      </button>
+      <button onclick="switchTab('ai_agent')" id="tab-btn-ai_agent" class="gt-nav-link">
+        <span class="nav-icon">🤖</span><span>AI AGENT</span>
       </button>
       <button onclick="switchTab('source_code')" id="tab-btn-source_code" class="gt-nav-link">
         <span class="nav-icon">💻</span><span>Code</span>
@@ -898,6 +1331,79 @@ body::before {
       </div>
     </div>
 
+    <div id="tab-ai_information" class="tab-pane" style="display:none;">
+      <div class="gt-card">
+        <div class="gt-findings-toolbar">
+          <span style="font-size:.95rem;">🧠</span>
+          <input type="text" placeholder="Search AI Informations…"
+            class="gt-search filter-input" data-pane="ai_information"
+            oninput="updatePane('ai_information')">
+        </div>
+        <div id="list-ai_information" class="gt-findings-list"></div>
+      </div>
+    </div>
+
+    <div id="tab-ai_agent" class="tab-pane" style="display:none;">
+      {% set ai_cfg = target.config or {} %}
+      <div class="gt-ai-grid">
+        <div class="gt-card gt-ai-card">
+          <div class="gt-ai-head">
+            <div>
+              <div class="gt-ai-title">Runtime</div>
+              <div class="gt-ai-sub">Persistent mobile lab and operator monitor</div>
+            </div>
+            <div class="gt-ai-actions">
+              <button class="btn btn-primary btn-sm" onclick="mobileAiAction('start')">Start Lab</button>
+              <button class="btn btn-ghost btn-sm" onclick="mobileAiAction('restart')">Restart</button>
+              <button class="btn btn-danger btn-sm" onclick="mobileAiAction('stop')">Stop</button>
+            </div>
+          </div>
+          <div class="gt-ai-statusbar">
+            <div class="gt-ai-pill" id="ai-runtime-status">IDLE</div>
+            <div class="gt-ai-metric"><span>Workflow</span><strong>{{ ai_cfg.get('workflow_mode', 'standard') }}</strong></div>
+            <div class="gt-ai-metric"><span>Profile</span><strong>{{ ai_cfg.get('mobile_ai_lab_profile', 'redroid') }}</strong></div>
+            <div class="gt-ai-metric"><span>Overlay</span><strong>{{ ai_cfg.get('mobile_ai_overlay_mode', 'side_timeline') }}</strong></div>
+          </div>
+          <div class="gt-ai-runtime-grid">
+            <div class="gt-ai-info">
+              <span>Current Action</span>
+              <strong id="ai-current-action">Idle</strong>
+            </div>
+            <div class="gt-ai-info">
+              <span>Current Tool</span>
+              <strong id="ai-current-tool">—</strong>
+            </div>
+            <div class="gt-ai-info">
+              <span>ADB Serial</span>
+              <strong id="ai-adb-serial">—</strong>
+            </div>
+            <div class="gt-ai-info">
+              <span>Last Artifact</span>
+              <strong id="ai-last-artifact">—</strong>
+            </div>
+          </div>
+          <div class="gt-ai-view" id="ai-live-shell">
+            <iframe id="ai-vnc-frame" title="Mobile AI Lab" loading="lazy" referrerpolicy="no-referrer"></iframe>
+            <img id="ai-preview-image" alt="Mobile live preview">
+            <div class="gt-ai-view__empty" id="ai-vnc-empty">
+              <div class="gt-empty-icon">📡</div>
+              <div class="gt-empty-title">Live device view is offline</div>
+              <div class="gt-empty-sub">Start the mobile runtime to open the live screen here.</div>
+            </div>
+          </div>
+        </div>
+        <div class="gt-card gt-ai-card">
+          <div class="gt-ai-head">
+            <div>
+              <div class="gt-ai-title">Operator Timeline</div>
+              <div class="gt-ai-sub">Realtime summaries of what the AI agent is doing</div>
+            </div>
+          </div>
+          <div class="gt-ai-timeline" id="ai-timeline"></div>
+        </div>
+      </div>
+    </div>
+
     {% for cat_id, cat in mobile_categories.items() %}
     <div id="tab-mobile_{{ cat_id }}" class="tab-pane" style="display:none;">
       <div class="gt-card">
@@ -930,9 +1436,14 @@ body::before {
   const TARGET_ID   = {{ target.id | tojson }};
   const TARGET_PKG  = {{ target.package_name | tojson }};
   const MOBILE_CATS = {{ mobile_categories.keys() | list | tojson }};
+  window.mobileAiRuntime = {{ (target.mobile_ai_runtime or {}) | tojson }};
+  window.mobileAiEvents = {{ (target.mobile_ai_events or []) | tojson }};
+  window.mobileAiInformations = {{ (target.mobile_ai_informations or []) | tojson }};
+  let mobileAiPreviewTick = 0;
 
   let currentTab = 'pipeline', editor = null, lineDec = null, monacoReady = null;
   let filesLoaded = false, paneState = {}, aiHistory = [], aiOpen = false, drawerOpen = false;
+  let sourceHashNavigationInFlight = false;
 
   // ── Tab ──────────────────────────────────────────────────
   function switchTab(name) {
@@ -946,7 +1457,7 @@ body::before {
       if (!filesLoaded) loadFiles();
       initMonaco();
     }
-    if (name === 'findings' || name.startsWith('mobile_')) renderPane(name);
+    if (name === 'findings' || name === 'ai_information' || name.startsWith('mobile_')) renderPane(name);
     document.querySelectorAll('.gt-stat').forEach(c => c.classList.toggle('is-active', c.dataset.pane === name));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -1152,6 +1663,80 @@ body::before {
     return clean;
   }
 
+  function getSourcePathCandidates(path) {
+    const clean = normalizeTargetPath(path);
+    if (!clean) return [];
+    const candidates = [];
+    const push = (value) => {
+      const normalized = normalizeTargetPath(value);
+      if (normalized && !candidates.includes(normalized)) candidates.push(normalized);
+    };
+    if (/^(sources|resources)(\/|$)/i.test(clean)) push(`source/${clean}`);
+    push(clean);
+    if (/^source\/(sources|resources)(\/|$)/i.test(clean)) push(clean.replace(/^source\//i, ''));
+    return candidates;
+  }
+
+  async function fetchWorkspaceFile(path) {
+    const response = await fetch(`/api/targets/${TARGET_ID}/file-content?path=${encodeURIComponent(path)}`);
+    if (!response.ok) {
+      let detail = '';
+      try {
+        const payload = await response.json();
+        detail = payload?.error || '';
+      } catch {}
+      throw new Error(detail || `HTTP ${response.status}`);
+    }
+    return response.json();
+  }
+
+  function applyEditorFileState(path, content, lang, exp, openTabEntry) {
+    const label = path.split('/').pop();
+    editor.setValue(content || '');
+    monaco.editor.setModelLanguage(editor.getModel(), lang);
+    window._path = path;
+    window._scriptPath = path;
+    updateAiCtx();
+    document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
+    const badge = document.getElementById('ide-badge');
+    badge.textContent = exp ? 'EXPLOIT' : 'SOURCE';
+    badge.className = 'ide-badge ' + (exp ? 'exploit' : 'source');
+    setStatus({ lang, path, mode: editor.getRawOptions().readOnly ? 'READ-ONLY' : 'EDITABLE', type: exp ? 'exploit' : 'source' });
+    if (openTabEntry) {
+      const tid = 'f_' + path.replace(/[\\/\.]/g, '_');
+      openTab(tid, label, path, exp, lang);
+      markMod(tid, false);
+      window._tabId = tid;
+    }
+  }
+
+  async function resolveAndLoadPath(path, options = {}) {
+    const { quiet = false, openTabEntry = true, selectTree = true } = options;
+    const candidates = getSourcePathCandidates(path);
+    let lastError = null;
+    for (const candidate of candidates) {
+      try {
+        const payload = await fetchWorkspaceFile(candidate);
+        const lang = flang(candidate);
+        const exp = isExp(candidate);
+        if (selectTree) {
+          document.querySelectorAll('.tree-item').forEach(i => i.classList.remove('active'));
+          findTreeItem(candidate)?.classList.add('active');
+        }
+        applyEditorFileState(candidate, payload.content || '', lang, exp, openTabEntry);
+        return candidate;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!quiet) {
+      const detail = lastError?.message ? `: ${lastError.message}` : '';
+      toast(`Unable to open ${normalizeTargetPath(path)}${detail}`, 'error');
+    }
+    console.warn('Failed to resolve source path', { requested: path, candidates, error: lastError?.message || String(lastError || '') });
+    return '';
+  }
+
   function findTreeItem(path) {
     if (window.CSS?.escape) {
       return document.querySelector(`.tree-item[data-path="${window.CSS.escape(path)}"]`);
@@ -1165,27 +1750,8 @@ body::before {
     if (!path) return;
     await initMonaco();
     showEd();
-    document.querySelectorAll('.tree-item').forEach(i=>i.classList.remove('active'));
-    findTreeItem(path)?.classList.add('active');
     if (drawerOpen) closeMobileDrawer();
-    const exp = isExp(path);
-    try {
-      const r = await fetch(`/api/targets/${TARGET_ID}/file-content?path=${encodeURIComponent(path)}`);
-      const d = await r.json();
-      const lang = flang(path), label = path.split('/').pop();
-      editor.setValue(d.content||'');
-      monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window._path = path; window._scriptPath = path;
-      updateAiCtx();
-      document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
-      const badge = document.getElementById('ide-badge');
-      badge.textContent = exp ? 'EXPLOIT' : 'SOURCE';
-      badge.className = 'ide-badge ' + (exp ? 'exploit' : 'source');
-      setStatus({ lang, path, mode: editor.getRawOptions().readOnly?'READ-ONLY':'EDITABLE', type: exp?'exploit':'source' });
-      const tid = 'f_' + path.replace(/[\\/\.]/g,'_');
-      openTab(tid, label, path, exp, lang);
-      markMod(tid, false); window._tabId = tid;
-    } catch { toast('Error loading file', 'error'); }
+    return resolveAndLoadPath(path, { openTabEntry: true, quiet: false, selectTree: true });
   }
 
   async function loadByPath(path) {
@@ -1193,18 +1759,7 @@ body::before {
     if (!path) return;
     await initMonaco();
     showEd();
-    const exp = isExp(path);
-    try {
-      const r = await fetch(`/api/targets/${TARGET_ID}/file-content?path=${encodeURIComponent(path)}`);
-      const d = await r.json();
-      const lang = flang(path);
-      editor.setValue(d.content||'');
-      monaco.editor.setModelLanguage(editor.getModel(), lang);
-      window._path = path; window._scriptPath = path;
-      updateAiCtx();
-      document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
-      setStatus({ lang, path, mode: editor.getRawOptions().readOnly?'READ-ONLY':'EDITABLE', type: exp?'exploit':'source' });
-    } catch {}
+    return resolveAndLoadPath(path, { openTabEntry: false, quiet: true, selectTree: false });
   }
 
   function showEd() {
@@ -1310,7 +1865,7 @@ body::before {
         lc.textContent = has ? `${sel.endLineNumber-sel.startLineNumber+1}L sel` : `${editor.getModel()?.getLineCount()||0} lines`;
       }
       al.textContent = `Analyzing: ${window._path.split('/').pop()}`;
-    } else { fc.textContent='No file selected'; lc.textContent=''; al.textContent='Ready to analyze'; }
+    } else { fc.textContent='No file selected'; lc.textContent=''; al.textContent='Ready for source review'; }
   }
 
   function getChunk() {
@@ -1384,7 +1939,7 @@ body::before {
   }
 
   function buildSourceHash(file, startLine = 0, endLine = 0) {
-    const path = normalizeTargetPath(file);
+    const path = getSourcePathCandidates(file)[0] || normalizeTargetPath(file);
     if (!path) return '#source_code';
     const encodedPath = encodeURIComponent(path).replace(/%2F/g, '/');
     const from = Math.max(0, Number(startLine || 0));
@@ -1419,13 +1974,29 @@ body::before {
     lineDec = decs[0];
   }
 
-  async function openSourceFromHash() {
-    const sourceRef = parseSourceHash();
-    if (!sourceRef) return;
+  async function openSourceFromHash(hash = window.location.hash) {
+    const sourceRef = parseSourceHash(hash);
+    if (!sourceRef) return false;
     switchTab('source_code');
     if (!filesLoaded) await loadFiles();
-    await loadFile(sourceRef.path);
+    const resolvedPath = await loadFile(sourceRef.path);
+    if (!resolvedPath) return false;
     highlightSourceRange(sourceRef.startLine, sourceRef.endLine);
+    return true;
+  }
+
+  async function navigateToSourceHash(file, startLine = 0, endLine = 0) {
+    const nextHash = buildSourceHash(file, startLine, endLine);
+    const changed = window.location.hash !== nextHash;
+    if (changed) {
+      sourceHashNavigationInFlight = true;
+      window.location.hash = nextHash;
+    }
+    try {
+      return await openSourceFromHash(nextHash);
+    } finally {
+      sourceHashNavigationInFlight = false;
+    }
   }
 
   function renderMarkdownBlock(v) {
@@ -1454,6 +2025,16 @@ body::before {
 
   function getPaneItems(paneId) {
     if (paneId === 'findings') return getAllMobileFindings();
+    if (paneId === 'ai_information') {
+      return (window.mobileAiInformations || []).map((item, idx) => {
+        const record = item && typeof item === 'object' ? { ...item } : { title: String(item ?? '') };
+        record.category = record.category || 'ai_information';
+        record.id = record.id || `ai-information-${idx}`;
+        record.value = record.value || record.title || record.summary || 'AI information';
+        record.description = record.description || record.summary || '';
+        return record;
+      });
+    }
     const cat = paneId.replace('mobile_', '');
     return ((window.mobile_findings || {})[cat] || []).map((item, idx) => {
       const record = item && typeof item === 'object' ? { ...item } : { value: String(item ?? '') };
@@ -1490,20 +2071,27 @@ body::before {
       const title = esc(it.title || it.value || 'Untitled finding');
       const summary = esc(it.description || '');
       const markdown = String(it.markdown || '').trim();
-      const categoryChip = paneId === 'findings'
+      const categoryChip = paneId === 'findings' || paneId === 'ai_information'
         ? `<span class="gt-chip gt-chip-cat">${esc(String(it.category || 'manual').toUpperCase())}</span>`
+        : '';
+      const exploitChip = paneId === 'ai_information' && (it.exploit_path || it.exploit_command)
+        ? `<span class="gt-chip gt-chip-ai">⚡ Exploit Ready</span>`
         : '';
       const locationHref = buildSourceHash(String(it.file || ''), Number(it.line || 0));
       const locationChips = it.file ? `
             <a class="gt-chip gt-chip-loc" href="${locationHref}" onclick='jumpToSrc(event,${JSON.stringify(String(it.file || ''))},${Number(it.line || 0)})'>📍 ${esc(it.file)}:${Number(it.line || 0)}</a>
             <span class="gt-chip gt-chip-ai" onclick='jumpAndReview(${JSON.stringify(String(it.file || ''))},${Number(it.line || 0)},${JSON.stringify(String(it.title || it.value || ''))},${JSON.stringify(String(it.markdown || it.description || ''))})'>🤖 Review</span>
           ` : '';
+      const extraMeta = paneId === 'ai_information' ? `
+            ${it.exploit_path ? `<span class="gt-chip gt-chip-loc">📁 ${esc(it.exploit_path)}</span>` : ''}
+            ${it.exploit_command ? `<span class="gt-chip gt-chip-ai">⌘ ${esc(it.exploit_command)}</span>` : ''}
+          ` : '';
       return `
       <div class="gt-finding ${isConfirmed ? 'is-confirmed' : 'is-info'}">
         <div class="gt-finding-hdr">
           <div class="gt-finding-hdr-left">
             <div class="gt-finding-name">${title}</div>
-            <div class="gt-finding-meta">${categoryChip}</div>
+            <div class="gt-finding-meta">${categoryChip}${exploitChip}</div>
           </div>
           <span class="gt-badge ${isConfirmed ? 'badge-confirmed' : 'badge-info'}">${esc(severity || status || 'INFO')}</span>
         </div>
@@ -1511,6 +2099,7 @@ body::before {
         ${markdown ? `<div class="gt-finding-md">${renderMarkdownBlock(markdown)}</div>` : ''}
         <div class="gt-finding-actions">
           ${locationChips}
+          ${extraMeta}
         </div>
       </div>`;
     }).join('');
@@ -1526,29 +2115,118 @@ body::before {
       line = maybeLine;
     }
     event?.preventDefault();
-    const nextHash = buildSourceHash(file, line);
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-      return;
-    }
-    await openSourceFromHash();
+    await navigateToSourceHash(file, line, line);
   }
 
   async function jumpToSourceRange(file, startLine, endLine) {
-    const nextHash = buildSourceHash(file, startLine, endLine);
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-      return;
-    }
-    await openSourceFromHash();
+    return navigateToSourceHash(file, startLine, endLine);
   }
 
   async function jumpAndReview(file, line, val, desc) {
-    await jumpToSourceRange(file, line, line);
-    setTimeout(()=>{ openAi(); aiSend(`Line ${line}: ${val}\n\nDescription: ${desc}\n\nAnalyze this finding and suggest exploitation and remediation.`); }, 450);
+    const opened = await jumpToSourceRange(file, line, line);
+    if (!opened) return;
+    openAi();
+    aiSend(`Line ${line}: ${val}\n\nDescription: ${desc}\n\nAnalyze this finding and suggest exploitation and remediation.`);
   }
 
   // ══ POLL ═════════════════════════════════════════════════
+
+  function formatAiTime(ts) {
+    const n = Number(ts || 0);
+    if (!n) return '—';
+    return new Date(n * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function renderMobileAiPane() {
+    const runtime = window.mobileAiRuntime || {};
+    const events = Array.isArray(window.mobileAiEvents) ? [...window.mobileAiEvents] : [];
+    const statusEl = document.getElementById('ai-runtime-status');
+    const currentAction = document.getElementById('ai-current-action');
+    const currentTool = document.getElementById('ai-current-tool');
+    const adbSerial = document.getElementById('ai-adb-serial');
+    const lastArtifact = document.getElementById('ai-last-artifact');
+    const timeline = document.getElementById('ai-timeline');
+    const frame = document.getElementById('ai-vnc-frame');
+    const preview = document.getElementById('ai-preview-image');
+    const view = document.getElementById('ai-live-shell');
+
+    if (statusEl) {
+      const raw = String(runtime.status || 'idle').toUpperCase();
+      statusEl.textContent = raw;
+      statusEl.classList.remove('is-running', 'is-starting', 'is-error');
+      if (raw === 'RUNNING') statusEl.classList.add('is-running');
+      else if (raw === 'STARTING') statusEl.classList.add('is-starting');
+      else if (raw === 'ERROR') statusEl.classList.add('is-error');
+    }
+    if (currentAction) currentAction.textContent = runtime.current_action || 'Idle';
+    if (currentTool) currentTool.textContent = runtime.current_tool || '—';
+    if (adbSerial) adbSerial.textContent = runtime.adb_serial || '—';
+    if (lastArtifact) lastArtifact.textContent = runtime.last_artifact || '—';
+
+    let liveUrl = String(runtime.novnc_url || '').trim();
+    if (!liveUrl) {
+      const port = Number(runtime.novnc_port || 0);
+      const path = String(runtime.vnc_path || '/vnc.html?autoconnect=1&resize=scale&reconnect=1').trim();
+      if (port) {
+        liveUrl = `${window.location.protocol}//${window.location.hostname}:${port}${path.startsWith('/') ? path : `/${path}`}`;
+      }
+    }
+    const liveMode = String(runtime.live_view_mode || '').trim();
+    if (view && frame && preview) {
+      const useIframe = runtime.status === 'running' && !!liveUrl && liveMode !== 'snapshot_poll';
+      const usePreview = runtime.status === 'running' && liveMode === 'snapshot_poll';
+      view.classList.toggle('is-live', useIframe);
+      view.classList.toggle('is-preview', usePreview);
+      if (useIframe && frame.src !== liveUrl) frame.src = liveUrl;
+      if (!useIframe) frame.removeAttribute('src');
+      if (usePreview) {
+        mobileAiPreviewTick += 1;
+        preview.src = `/api/targets/${TARGET_ID}/mobile-ai/live-preview?tick=${mobileAiPreviewTick}`;
+      } else {
+        preview.removeAttribute('src');
+      }
+    }
+
+    if (!timeline) return;
+    if (!events.length) {
+      timeline.innerHTML = `<div class="gt-empty"><div class="gt-empty-icon">🤖</div><div class="gt-empty-title">No AI activity yet</div><div class="gt-empty-sub">Start the lab or wait for the post-static workflow to begin.</div></div>`;
+      return;
+    }
+    events.sort((a,b)=>Number(b.timestamp||0)-Number(a.timestamp||0));
+    timeline.innerHTML = events.map(evt => {
+      const title = esc(evt.title || 'Mobile AI event');
+      const summary = esc(evt.summary || evt.tooltip || '');
+      const tooltip = esc(evt.tooltip || evt.summary || '');
+      const tool = evt.tool ? `<span>${esc(evt.tool)}</span>` : '';
+      const action = evt.current_action ? `<span>${esc(evt.current_action)}</span>` : '';
+      const artifact = evt.artifact_path ? `<span>${esc(evt.artifact_path)}</span>` : '';
+      return `
+        <div class="gt-ai-event" title="${tooltip}">
+          <div class="gt-ai-event__top">
+            <div class="gt-ai-event__title">${title}</div>
+            <div class="gt-ai-event__time">${formatAiTime(evt.timestamp)}</div>
+          </div>
+          <div class="gt-ai-event__summary">${summary}</div>
+          <div class="gt-ai-event__meta">${tool}${action}${artifact}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function mobileAiAction(action) {
+    const path = action === 'restart'
+      ? `/api/targets/${TARGET_ID}/mobile-ai/restart-lab`
+      : `/api/targets/${TARGET_ID}/mobile-ai/${action}`;
+    try {
+      const r = await fetch(path, { method: 'POST' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Request failed');
+      if (data.runtime) window.mobileAiRuntime = data.runtime;
+      await poll();
+    } catch (err) {
+      alert(`Mobile AI action failed: ${err.message}`);
+    }
+  }
 
   async function poll() {
     try {
@@ -1557,6 +2235,9 @@ body::before {
       document.getElementById('phase-label').textContent = `${t.current_phase||'Idle'} · ${t.current_step||'Ready'}`;
       window.mobile_findings = t.mobile_findings||{};
       window.mobile_vulns = t.mobile_vulnerabilities||{};
+      window.mobileAiRuntime = t.mobile_ai_runtime || {};
+      window.mobileAiEvents = t.mobile_ai_events || [];
+      window.mobileAiInformations = t.mobile_ai_informations || [];
       const totalFindings = Number(t.mobile_vulnerability_count || getAllMobileFindings().length || 0);
       if (t.logs) {
         const lp = document.getElementById('log-pre'); lp.textContent=t.logs; lp.scrollTop=lp.scrollHeight;
@@ -1569,12 +2250,14 @@ body::before {
       }
       const totalStat=document.getElementById('stat-findings-count'); if(totalStat) totalStat.textContent=totalFindings;
       const totalNav=document.getElementById('nav-count-findings'); if(totalNav) totalNav.textContent=totalFindings;
+      const aiInfoNav=document.getElementById('nav-count-ai_information'); if(aiInfoNav) aiInfoNav.textContent=(window.mobileAiInformations||[]).length;
       MOBILE_CATS.forEach(c=>{
         const count=(t.mobile_findings[c]||[]).length;
         const sv=document.getElementById(`stat-mobile_${c}_count`); if(sv) sv.textContent=count;
         const nb=document.getElementById(`nav-count-${c}`); if(nb) nb.textContent=count;
       });
-      if (currentTab === 'findings' || currentTab.startsWith('mobile_')) renderPane(currentTab);
+      renderMobileAiPane();
+      if (currentTab === 'findings' || currentTab === 'ai_information' || currentTab.startsWith('mobile_')) renderPane(currentTab);
       if (aiOpen) updateAiCtx();
     } catch {}
   }
@@ -1585,14 +2268,24 @@ body::before {
   function copyLogs() { navigator.clipboard.writeText(document.getElementById('log-pre').textContent); }
 
   setInterval(poll, 5000);
+  setInterval(() => {
+    const runtime = window.mobileAiRuntime || {};
+    if (String(runtime.status || '').toLowerCase() === 'running' && String(runtime.live_view_mode || '') === 'snapshot_poll') {
+      renderMobileAiPane();
+    }
+  }, 2500);
   window.onload = () => {
     poll();
+    renderMobileAiPane();
     // On mobile, IDE explorer starts closed
     if (window.innerWidth <= 900) {
       document.getElementById('ide-explorer').classList.remove('drawer-open');
     }
     if (window.location.hash) openSourceFromHash();
   };
-  window.addEventListener('hashchange', openSourceFromHash);
+  window.addEventListener('hashchange', () => {
+    if (sourceHashNavigationInFlight) return;
+    openSourceFromHash();
+  });
 </script>
 {% endblock %}

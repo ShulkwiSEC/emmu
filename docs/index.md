@@ -47,7 +47,7 @@
 ## What emmu covers
 
 - Web bug bounty target onboarding, recon, analysis, findings, exports, and workspace control.
-- Mobile APK-oriented analysis with decompile-first flows, reusable source workspaces, and structured findings.
+- Mobile APK-oriented analysis with decompile-first flows, reusable source workspaces, structured findings, and an opt-in autonomous runtime lab with redroid or physical-device execution plus live dashboard preview.
 - emmuOEC campaign-oriented white-box and executable assessment with loops, runtime validation, and exploit/report lifecycle support.
 - CTF event orchestration with solver workflows, bridge collaboration, leaderboard tracking, flag verification, and Discord logging.
 - Agent management, MCP server exposure, bridge backend overrides, local LLM profiles, environment editing, logs, and integrations.
@@ -133,7 +133,7 @@ Key runtime endpoints after launch:
 | Config and persistence | `core/core/config.py`, `core/core/database.py` |
 | Orchestration and routing | `core/core/orchestrator.py`, `core/core/router.py`, `core/core/manager.py` |
 | Web bug bounty | `core/bugbounty/targets.py`, `core/bugbounty/web/scanner/pipeline.py` |
-| Mobile bug bounty | `core/bugbounty/mobile/pipeline.py`, `core/bugbounty/mobile/steps/` |
+| Mobile bug bounty | `core/bugbounty/mobile/pipeline.py`, `core/bugbounty/mobile/ai_workflow.py`, `core/bugbounty/mobile/lab_runtime.py` |
 | emmuOEC | `core/emmuOEC/manager.py`, `core/emmuOEC/pipeline.py` |
 | CTF | `core/ctf/manager.py`, `core/ctf/prompt_engine.py`, `core/ctf/playbooks.py` |
 | Agent and bridge layer | `core/emmu/agents/factory.py`, `core/core/bridges/manager.py` |

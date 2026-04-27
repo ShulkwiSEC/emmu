@@ -65,6 +65,9 @@ flowchart LR
 - Run preparation plus category-driven static audit steps.
 - Persist mobile findings in dynamic buckets.
 - Keep scanner data separate from curated vulnerability entries.
+- Optionally hand off to an autonomous post-static AI workflow with a target-scoped Docker lab.
+- Stream the emulator in the mobile dashboard through a dedicated `AI AGENT` tab with runtime status and event timeline.
+- Expose mobile runtime tools for ADB, app actions, Frida, lab lifecycle control, and artifact capture.
 
 ### emmuOEC
 

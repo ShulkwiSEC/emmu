@@ -3,11 +3,13 @@ import os
 import re
 import time
 import uuid
+import copy
 from typing import Dict, List, Optional,Any
 from sqlalchemy.orm.attributes import flag_modified
 
 from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
                                 Target, init_db)
+from core.bugbounty.target_config import DEFAULT_TARGET_CONFIG, normalize_target_config
 from core.bugbounty.web.scanner.normalization import (
     extract_parameter_names,
     normalize_endpoint_url,
@@ -15,17 +17,7 @@ from core.bugbounty.web.scanner.normalization import (
 )
 import threading
 
-
-DEFAULT_WEB_TARGET_CONFIG = {
-    "workflow_mode": "standard",
-    "allowed_agent_ids": [],
-    "allowed_bridge_ids": [],
-    "allowed_agent_ids_explicit": False,
-    "allowed_bridge_ids_explicit": False,
-    "discord_main_reports_channel": "",
-    "discord_logs_channel": "",
-    "operator_notes": "",
-}
+DEFAULT_WEB_TARGET_CONFIG = dict(DEFAULT_TARGET_CONFIG)
 
 TARGET_SOURCE_ALIASES = {
     "": "other",
@@ -51,22 +43,38 @@ def normalize_target_source(raw: Optional[str]) -> str:
 
 
 def normalize_web_target_config(raw: Optional[Dict]) -> Dict:
-    data = dict(DEFAULT_WEB_TARGET_CONFIG)
-    if isinstance(raw, dict):
-        data.update(raw)
-    data["workflow_mode"] = str(data.get("workflow_mode") or "standard").strip() or "standard"
-    data["allowed_agent_ids"] = [
-        str(item).strip() for item in (data.get("allowed_agent_ids") or []) if str(item).strip()
-    ]
-    data["allowed_bridge_ids"] = [
-        str(item).strip() for item in (data.get("allowed_bridge_ids") or []) if str(item).strip()
-    ]
-    data["allowed_agent_ids_explicit"] = bool(data.get("allowed_agent_ids_explicit", False))
-    data["allowed_bridge_ids_explicit"] = bool(data.get("allowed_bridge_ids_explicit", False))
-    data["discord_main_reports_channel"] = str(data.get("discord_main_reports_channel") or "").strip()
-    data["discord_logs_channel"] = str(data.get("discord_logs_channel") or "").strip()
-    data["operator_notes"] = str(data.get("operator_notes") or "")
-    return data
+    return normalize_target_config(raw)
+
+
+def _default_mobile_ai_runtime() -> Dict[str, Any]:
+    return {
+        "enabled": False,
+        "status": "idle",
+        "lab_profile": "redroid",
+        "runtime_base": "wsl2_linux",
+        "overlay_mode": "side_timeline",
+        "device_source": "",
+        "device_label": "",
+        "workspace_rel": "lab",
+        "lab_id": "",
+        "sandbox_id": "",
+        "emulator_container": "",
+        "agent_container": "",
+        "adb_serial": "",
+        "adb_host": "",
+        "adb_port": 0,
+        "novnc_port": 0,
+        "vnc_path": "",
+        "novnc_url": "",
+        "live_view_mode": "",
+        "current_action": "",
+        "current_tool": "",
+        "last_artifact": "",
+        "last_heartbeat": 0.0,
+        "started_at": 0.0,
+        "stopped_at": 0.0,
+        "error": "",
+    }
 
 class TargetManager:
     def __init__(self):
@@ -205,7 +213,7 @@ class TargetManager:
 
     def _target_to_dict(self, t: Target) -> Dict:
         """Serialize a Target ORM object to a dictionary for UI compatibility."""
-        config = normalize_web_target_config(t.config or {})
+        config = normalize_target_config(t.config or {})
         res = {
             "id": t.id,
             "domain": t.domain,
@@ -252,6 +260,9 @@ class TargetManager:
             "mobile_vulnerabilities": {},
             "mobile_vulnerabilities_flat": [],
             "mobile_vulnerability_count": 0,
+            "mobile_ai_runtime": _default_mobile_ai_runtime(),
+            "mobile_ai_events": [],
+            "mobile_ai_informations": [],
         }
 
         # Load findings
@@ -325,6 +336,25 @@ class TargetManager:
             res["mobile_vulnerabilities"] = ai_mobile_findings
             res["mobile_vulnerabilities_flat"] = self._flatten_mobile_findings_data(ai_mobile_findings)
             res["mobile_vulnerability_count"] = len(res["mobile_vulnerabilities_flat"])
+            mobile_ai_runtime = clean_pd.get("mobile_ai_runtime") or {}
+            if not isinstance(mobile_ai_runtime, dict):
+                mobile_ai_runtime = {}
+            res["mobile_ai_runtime"] = {
+                **_default_mobile_ai_runtime(),
+                **copy.deepcopy(mobile_ai_runtime),
+            }
+            events = clean_pd.get("mobile_ai_events") or []
+            if not isinstance(events, list):
+                events = []
+            res["mobile_ai_events"] = [
+                item for item in copy.deepcopy(events) if isinstance(item, dict)
+            ]
+            info_items = clean_pd.get("mobile_ai_informations") or []
+            if not isinstance(info_items, list):
+                info_items = []
+            res["mobile_ai_informations"] = [
+                item for item in copy.deepcopy(info_items) if isinstance(item, dict)
+            ]
 
         return res
 
@@ -432,7 +462,7 @@ class TargetManager:
                 package_name=package_name,
                 schedule=schedule,
                 enabled_steps=enabled_steps or [],
-                config=normalize_web_target_config(config or {}),
+                config=normalize_target_config(config or {}),
                 added_at=time.time(),
                 v={
                     "status": 1,
@@ -497,7 +527,7 @@ class TargetManager:
                 t.completed_steps = []
                 t.skipped_steps = []
                 t.version = 1
-                t.config = normalize_web_target_config(t.config or {})
+                t.config = normalize_target_config(t.config or {})
                 t.v = {
                     "status": 1,
                     "logs": 1,
@@ -509,6 +539,10 @@ class TargetManager:
                     "api": 1,
                     "cloud": 1,
                     "ss": 1,
+                    "ai_mobile_findings": 1,
+                    "mobile_ai_runtime": 1,
+                    "mobile_ai_events": 1,
+                    "mobile_ai_informations": 1,
                 }
 
                 # Reset security data
@@ -548,6 +582,7 @@ class TargetManager:
             "Passive Recon": 2,
             "Active Discovery": 3,
             "Deep Analysis": 4,
+            "Security Audit": 4,
             "AI Processing": 5,
             "Completed": 6,
             "Error": 6,
@@ -1363,7 +1398,7 @@ class TargetManager:
             target = session.query(Target).filter(Target.id == target_id).first()
             if not target:
                 return None
-            merged = normalize_web_target_config({**normalize_web_target_config(target.config or {}), **dict(config_patch or {})})
+            merged = normalize_target_config({**normalize_target_config(target.config or {}), **dict(config_patch or {})})
             target.config = merged
             flag_modified(target, "config")
             target.version += 1
@@ -1377,6 +1412,7 @@ class TargetManager:
         target_id: str,
         *,
         domain: Optional[str] = None,
+        package_name: Optional[str] = None,
         schedule: Optional[str] = None,
         enabled_steps: Optional[List[str]] = None,
         config_patch: Optional[Dict[str, Any]] = None,
@@ -1404,6 +1440,25 @@ class TargetManager:
                     raise ValueError("Another target already uses this domain")
                 target.domain = clean_domain
 
+            if package_name is not None:
+                clean_package = str(package_name or "").strip()
+                if not clean_package:
+                    raise ValueError("Package name is required")
+                duplicate = (
+                    session.query(Target)
+                    .filter(
+                        Target.id != target_id,
+                        Target.package_name == clean_package,
+                        Target.target_type == target.target_type,
+                    )
+                    .first()
+                )
+                if duplicate:
+                    raise ValueError("Another target already uses this package name")
+                target.package_name = clean_package
+                if target.target_type == "mobile":
+                    target.domain = clean_package
+
             if schedule == "none":
                 schedule = None
             if schedule not in (None, "daily", "weekly"):
@@ -1415,8 +1470,8 @@ class TargetManager:
                 flag_modified(target, "enabled_steps")
 
             if config_patch is not None:
-                merged = normalize_web_target_config(
-                    {**normalize_web_target_config(target.config or {}), **dict(config_patch or {})}
+                merged = normalize_target_config(
+                    {**normalize_target_config(target.config or {}), **dict(config_patch or {})}
                 )
                 target.config = merged
                 flag_modified(target, "config")
@@ -1509,6 +1564,137 @@ class TargetManager:
             session.rollback()
             print(f"[DB ERROR] {e}")
             raise
+        finally:
+            session.close()
+
+    def update_mobile_ai_runtime(self, target_id: str, runtime_patch: Dict[str, Any]) -> bool:
+        session = SessionLocal()
+        try:
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return False
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+            current = pd.get("mobile_ai_runtime") or {}
+            if not isinstance(current, dict):
+                current = {}
+            merged = {
+                **_default_mobile_ai_runtime(),
+                **copy.deepcopy(current),
+                **dict(runtime_patch or {}),
+            }
+            pd["mobile_ai_runtime"] = merged
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                cv = dict(t.v or {})
+                cv["mobile_ai_runtime"] = cv.get("mobile_ai_runtime", 0) + 1
+                t.v = cv
+            session.commit()
+            return True
+        finally:
+            session.close()
+
+    def append_mobile_ai_event(self, target_id: str, event: Dict[str, Any], max_events: int = 400) -> bool:
+        session = SessionLocal()
+        try:
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return False
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+            events = pd.get("mobile_ai_events") or []
+            if not isinstance(events, list):
+                events = []
+            events = [item for item in copy.deepcopy(events) if isinstance(item, dict)]
+            record = dict(event or {})
+            events.append(record)
+            if max_events > 0:
+                events = events[-max_events:]
+            pd["mobile_ai_events"] = events
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                cv = dict(t.v or {})
+                cv["mobile_ai_events"] = cv.get("mobile_ai_events", 0) + 1
+                t.v = cv
+            session.commit()
+            return True
+        finally:
+            session.close()
+
+    def save_mobile_ai_information(self, target_id: str, item: Dict[str, Any]) -> bool:
+        session = SessionLocal()
+        try:
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return False
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+
+            items = pd.get("mobile_ai_informations") or []
+            if not isinstance(items, list):
+                items = []
+            items = [record for record in copy.deepcopy(items) if isinstance(record, dict)]
+            normalized = copy.deepcopy(item) if isinstance(item, dict) else {"title": str(item or "")}
+            record_id = str(normalized.get("id") or "").strip()
+            updated = False
+            for idx, existing in enumerate(items):
+                existing_id = str(existing.get("id") or "").strip()
+                if record_id and record_id == existing_id:
+                    merged = copy.deepcopy(existing)
+                    for key, value in normalized.items():
+                        if value is None:
+                            continue
+                        merged[key] = value
+                    items[idx] = merged
+                    updated = True
+                    break
+            if not updated:
+                items.insert(0, normalized)
+
+            pd["mobile_ai_informations"] = items
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            t = session.query(Target).filter(Target.id == target_id).first()
+            if t:
+                t.version += 1
+                cv = dict(t.v or {})
+                cv["mobile_ai_informations"] = cv.get("mobile_ai_informations", 0) + 1
+                t.v = cv
+            session.commit()
+            return True
         finally:
             session.close()
 

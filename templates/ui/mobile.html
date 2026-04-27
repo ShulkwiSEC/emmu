@@ -25,16 +25,17 @@
   </header>
 
   <!-- ═══ STATS STRIP ═══ -->
-  {% set active_count = targets|selectattr('status','equalto','Scanning')|list|length %}
+  {% set active_count = namespace(v=0) %}
+  {% for t in targets %}{% if t.status in ['Scanning', 'AI Processing'] %}{% set active_count.v = active_count.v + 1 %}{% endif %}{% endfor %}
   <div class="ma-stats">
     <div class="ma-stat ma-stat--apps" onclick="setSort('default', this)">
       <div id="stat-total-targets" class="ma-stat__num">{{ targets|length }}</div>
       <div class="ma-stat__label">APPS</div>
     </div>
     <div class="ma-stat ma-stat--live" onclick="setSort('status', this)">
-      <div id="stat-total-scanning" class="ma-stat__num">{{ active_count }}</div>
+      <div id="stat-total-scanning" class="ma-stat__num">{{ active_count.v }}</div>
       <div class="ma-stat__label">ACTIVE</div>
-      {% if active_count > 0 %}<div class="ma-stat__pulse"></div>{% endif %}
+      {% if active_count.v > 0 %}<div class="ma-stat__pulse"></div>{% endif %}
     </div>
     {% for cat_id, cat in categories.items() %}
     {% set cat_total = namespace(v=0) %}
@@ -130,7 +131,7 @@
     {% endfor %}
 
     <div class="ma-card
-      {% if t.status == 'Scanning' and not t.paused %}ma-card--scanning
+      {% if t.status in ['Scanning', 'AI Processing'] and not t.paused %}ma-card--scanning
       {% elif t.status == 'Completed' %}ma-card--done
       {% elif t.status == 'Error' %}ma-card--error{% endif %}"
       data-target-id="{{ t.id }}"
@@ -153,8 +154,8 @@
             <span class="ma-tag status-badge
               {% if t.status == 'Completed' %}ma-tag--ok
               {% elif t.status == 'Error' %}ma-tag--err
-              {% elif t.status == 'Scanning' %}ma-tag--live{% endif %}">
-              {% if t.status == 'Scanning' and not t.paused %}<span class="ma-dot ma-dot--live"></span>{% endif %}
+              {% elif t.status in ['Scanning', 'AI Processing'] %}ma-tag--live{% endif %}">
+              {% if t.status in ['Scanning', 'AI Processing'] and not t.paused %}<span class="ma-dot ma-dot--live"></span>{% endif %}
               {{ 'PAUSED' if t.paused else t.status|upper }}
             </span>
             {% if has_critical.v %}
@@ -169,7 +170,7 @@
       </div>
 
       <!-- Progress bar -->
-      <div class="ma-prog status-badge" {% if t.status != 'Scanning' or t.paused %}style="display:none"{% endif %}>
+      <div class="ma-prog status-badge" {% if t.status not in ['Scanning', 'AI Processing'] or t.paused %}style="display:none"{% endif %}>
         <div class="ma-prog__track"><div class="ma-prog__fill prog-fill" style="width:{{ t.scan_progress or 5 }}%"></div></div>
         <div class="ma-prog__lbl prog-phase">{{ t.current_phase or 'Initializing…' }}</div>
       </div>
@@ -274,22 +275,131 @@
         <option value="daily">Daily scan</option>
       </select>
 
-      <details class="ma-adv">
-        <summary class="ma-adv__summary">⚙ PIPELINE CONFIGURATION</summary>
-        <div class="ma-pipeline">
-          {% for phase_name, steps in phases %}
-          <div class="ma-phase">
-            <div class="ma-phase__name">{{ phase_name }}</div>
-            {% for step in steps %}
-            <label class="ma-check">
-              <input type="checkbox" name="steps" value="{{ step }}" checked class="ma-checkbox">
-              <span>{{ categories[step].label if step in categories else step.replace('_',' ').title() }}</span>
-            </label>
+      <div class="ma-pane-switch">
+        <button type="button" id="pane-btn-analysis" class="ma-pane-switch__btn ma-pane-switch__btn--on" onclick="switchTargetPane('analysis')">SCAN</button>
+        <button type="button" id="pane-btn-ai" class="ma-pane-switch__btn" onclick="switchTargetPane('ai')">AI AGENT🤖</button>
+      </div>
+
+      <div id="ma-pane-analysis" class="ma-pane-section">
+        <details class="ma-adv">
+          <summary class="ma-adv__summary">⚙ PIPELINE CONFIGURATION</summary>
+          <div class="ma-pipeline">
+            {% for phase_name, steps in phases %}
+            <div class="ma-phase">
+              <div class="ma-phase__name">{{ phase_name }}</div>
+              {% for step in steps %}
+              <label class="ma-check">
+                <input type="checkbox" name="steps" value="{{ step }}" checked class="ma-checkbox">
+                <span>{{ categories[step].label if step in categories else step.replace('_',' ').title() }}</span>
+              </label>
+              {% endfor %}
+            </div>
             {% endfor %}
           </div>
-          {% endfor %}
+        </details>
+      </div>
+
+      <div id="ma-pane-ai" class="ma-pane-section" style="display:none">
+        <label class="ma-check ma-check--strong">
+          <input type="checkbox" name="mobile_ai_enabled" value="1" class="ma-checkbox">
+          <span>Enable autonomous post-static mobile AI agent</span>
+        </label>
+
+        <label class="ma-label" style="margin-top:.95rem">WORKFLOW</label>
+        <select name="workflow_mode" class="ma-select ma-select--full">
+          <option value="standard">Standard — one focused autonomous operator</option>
+          <option value="collaborative_swarm">Collaborative Swarm — parallel specialists then merge</option>
+          <option value="single_bridge">Single Bridge — force one bridge/backend only</option>
+          <option value="emmuaterasu">Emmuaterasu — aggressive autonomous planning + execution</option>
+        </select>
+
+        <div class="ma-ai-grid">
+          <label class="ma-field">
+            <span class="ma-label">LAB PROFILE</span>
+            <select name="mobile_ai_lab_profile" id="mobile-ai-lab-profile" class="ma-select ma-select--full">
+              <option value="redroid">redroid container + host ADB + live preview</option>
+              <option value="usb_device">Physical Android device via ADB + live preview</option>
+              <option value="android-emulator-frida">Legacy docker-android + noVNC</option>
+            </select>
+          </label>
+          <label class="ma-field">
+            <span class="ma-label">RUNTIME BASE</span>
+            <select name="mobile_ai_runtime_base" class="ma-select ma-select--full">
+              <option value="wsl2_linux">WSL2/Linux Docker runtime</option>
+              <option value="windows_wsl2">Windows host with WSL2 coordination</option>
+              <option value="host_agnostic">Host agnostic experimental</option>
+            </select>
+          </label>
         </div>
-      </details>
+
+        <div class="ma-ai-grid">
+          <label class="ma-field">
+            <span class="ma-label">ADB DEVICE</span>
+            <select name="mobile_ai_device_serial" id="mobile-ai-device-serial" class="ma-select ma-select--full">
+              <option value="">Auto select first available device</option>
+              {% for device in available_mobile_devices %}
+              <option value="{{ device.serial }}">{{ device.label }}</option>
+              {% endfor %}
+            </select>
+            <div class="ma-hint">Used for the `Physical Android device` profile. If empty, EMMU picks the first ready device.</div>
+          </label>
+          <div class="ma-field" style="display:flex; align-items:end;">
+            <button type="button" class="ma-btn ma-btn--ghost" onclick="refreshMobileDeviceOptions()">↻ REFRESH DEVICES</button>
+          </div>
+        </div>
+
+        <label class="ma-label">VISUALIZATION</label>
+        <select name="mobile_ai_overlay_mode" class="ma-select ma-select--full">
+          <option value="side_timeline">Side timeline beside live view</option>
+          <option value="both">Side timeline plus lightweight frame annotations</option>
+          <option value="on_frame_overlay">Frame overlay focused monitor</option>
+        </select>
+
+        <div class="ma-ai-grid">
+          <label class="ma-field">
+            <span class="ma-label">REPORTS CHANNEL</span>
+            <input type="text" name="discord_main_reports_channel" class="ma-input ma-input--mono" placeholder="discord channel id">
+          </label>
+          <label class="ma-field">
+            <span class="ma-label">LOGS CHANNEL</span>
+            <input type="text" name="discord_logs_channel" class="ma-input ma-input--mono" placeholder="discord channel id">
+          </label>
+        </div>
+
+        <div class="ma-ai-cols">
+          <div class="ma-ai-box">
+            <div class="ma-label">ALLOWED AGENTS</div>
+            <div class="ma-hint">Leave empty to use EMMU defaults.</div>
+            <div class="ma-chip-list">
+              {% for agent in available_agents %}
+              <label class="ma-check ma-check--chip">
+                <input type="checkbox" name="allowed_agent_ids" value="{{ agent.id }}" class="ma-checkbox">
+                <span>{{ agent.name or agent.id }}</span>
+              </label>
+              {% else %}
+              <div class="ma-hint">No internal agents available.</div>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="ma-ai-box">
+            <div class="ma-label">ALLOWED BRIDGES</div>
+            <div class="ma-hint">Use this to constrain execution to specific bridges.</div>
+            <div class="ma-chip-list">
+              {% for bridge in available_bridges %}
+              <label class="ma-check ma-check--chip">
+                <input type="checkbox" name="allowed_bridge_ids" value="{{ bridge.id }}" class="ma-checkbox" {% if not bridge.enabled %}disabled{% endif %}>
+                <span>{{ bridge.name or bridge.id }}</span>
+              </label>
+              {% else %}
+              <div class="ma-hint">No bridges configured.</div>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+
+        <label class="ma-label" style="margin-top:.9rem">OPERATOR NOTES</label>
+        <textarea name="operator_notes" rows="4" class="ma-input ma-input--mono" style="resize:vertical" placeholder="Scope notes, runtime hints, usernames, test flows, anti-tamper clues..."></textarea>
+      </div>
 
       <button type="submit" class="ma-btn ma-btn--primary ma-btn--submit">🚀 INITIATE ANALYSIS</button>
     </form>
@@ -309,9 +419,51 @@ function updateDropzone(input){
   document.getElementById('dropzone-hint').textContent=input.files[0]?input.files[0].name:'No file selected';
   document.getElementById('dropzone').classList.toggle('ma-dropzone--on',!!input.files[0]);
 }
-function openModal(){document.getElementById('addModal').style.display='flex';setAddMode('package');setTimeout(()=>document.getElementById('packageInput').focus(),50);}
+function switchTargetPane(name){
+  document.getElementById('ma-pane-analysis').style.display=name==='analysis'?'block':'none';
+  document.getElementById('ma-pane-ai').style.display=name==='ai'?'block':'none';
+  document.getElementById('pane-btn-analysis').classList.toggle('ma-pane-switch__btn--on',name==='analysis');
+  document.getElementById('pane-btn-ai').classList.toggle('ma-pane-switch__btn--on',name==='ai');
+}
+function applyMobileDeviceOptions(devices){
+  const select = document.getElementById('mobile-ai-device-serial');
+  if(!select) return;
+  const current = select.value;
+  const base = [`<option value="">Auto select first available device</option>`];
+  (devices || []).forEach(device => {
+    const serial = String(device.serial || '');
+    const label = String(device.label || serial);
+    const selected = current && current === serial ? ' selected' : '';
+    base.push(`<option value="${serial.replace(/"/g,'&quot;')}"${selected}>${label}</option>`);
+  });
+  select.innerHTML = base.join('');
+}
+function syncMobileAiProfileWithDeviceSelection(){
+  const profile = document.getElementById('mobile-ai-lab-profile');
+  const device = document.getElementById('mobile-ai-device-serial');
+  if(!profile || !device) return;
+  if(device.value && profile.value === 'redroid'){
+    profile.value = 'usb_device';
+  }
+}
+async function refreshMobileDeviceOptions(){
+  try{
+    const r = await fetch('/api/mobile-ai/devices');
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error || 'Device discovery failed');
+    applyMobileDeviceOptions(data.devices || []);
+  }catch(err){
+    console.error(err);
+  }
+}
+function openModal(){document.getElementById('addModal').style.display='flex';setAddMode('package');switchTargetPane('analysis');refreshMobileDeviceOptions();setTimeout(()=>document.getElementById('packageInput').focus(),50);}
 function closeModal(){document.getElementById('addModal').style.display='none';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
+document.addEventListener('change', e => {
+  if(e.target && e.target.id === 'mobile-ai-device-serial'){
+    syncMobileAiProfileWithDeviceSelection();
+  }
+});
 
 let currentStatusFilter='all';
 function setStatusFilter(status,btn){
@@ -324,7 +476,13 @@ function filterTargets(){
   document.querySelectorAll('.ma-card').forEach(card=>{
     const matchQ=card.dataset.domain.includes(q);
     const findings=parseInt(card.dataset.findings||'0');
-    const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter;
+    const matchS=currentStatusFilter==='all'
+      ? true
+      : currentStatusFilter==='Scanning'
+        ? (card.dataset.status==='Scanning'||card.dataset.status==='AI Processing')
+        : currentStatusFilter==='vulnerable'
+          ? findings>0
+          : card.dataset.status===currentStatusFilter;
     const vis=(matchQ&&matchS);
     card.style.display=vis?'':'none';
     if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
@@ -1095,6 +1253,66 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
 }
 .ma-toggle__btn--on { background: var(--ma-green); color: #080c0a; }
 
+.ma-pane-switch {
+  display: flex;
+  gap: .35rem;
+  margin: .2rem 0 1rem;
+}
+.ma-pane-switch__btn {
+  flex: 1;
+  padding: .55rem .7rem;
+  font-family: var(--ma-font-ui);
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  border: 1px solid var(--ma-border);
+  border-radius: var(--ma-radius);
+  background: transparent;
+  color: var(--ma-muted);
+  cursor: pointer;
+  transition: all .15s;
+}
+.ma-pane-switch__btn:hover { border-color: rgba(0,255,100,.3); color: var(--ma-text); }
+.ma-pane-switch__btn--on { border-color: rgba(0,255,100,.45); color: var(--ma-green); background: rgba(0,255,100,.08); }
+.ma-pane-section { margin-bottom: .95rem; }
+.ma-ai-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+}
+.ma-ai-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+  margin-top: .85rem;
+}
+.ma-ai-box {
+  border: 1px solid var(--ma-border);
+  border-radius: var(--ma-radius);
+  padding: .8rem;
+  background: rgba(0,255,100,.02);
+}
+.ma-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-top: .7rem;
+}
+.ma-check--chip {
+  border: 1px solid var(--ma-border);
+  border-radius: var(--ma-radius);
+  padding: .38rem .5rem;
+  background: var(--ma-bg2);
+  margin-bottom: 0;
+}
+.ma-check--strong {
+  font-family: var(--ma-font-ui);
+  font-weight: 700;
+  font-size: .75rem;
+  letter-spacing: .02em;
+}
+
 /* Form fields */
 .ma-field { margin-bottom: .9rem; }
 .ma-label { display: block; font-family: var(--ma-font-ui); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ma-muted); font-weight: 700; margin-bottom: 4px; }
@@ -1144,6 +1362,7 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
   .ma-sug-grid { grid-template-columns: 1fr; }
   .ma-modal__box { padding: 1.25rem 1rem; }
   .ma-pipeline { grid-template-columns: repeat(2,1fr); }
+  .ma-ai-grid, .ma-ai-cols { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) {
   .ma-logo__title { font-size: 1.1rem; }

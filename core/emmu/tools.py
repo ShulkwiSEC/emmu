@@ -39,6 +39,12 @@ def _get_mobile_pipeline():
     return MOBILE_PIPELINE
 
 
+def _get_mobile_lab_manager():
+    from core.bugbounty.mobile import MOBILE_LAB_MANAGER
+
+    return MOBILE_LAB_MANAGER
+
+
 def _get_analysis_manager():
     from core.emmuOEC.manager import ANALYSIS_MANAGER
 
@@ -329,6 +335,46 @@ def _build_mobile_finding_payload(
         "timestamp": time.time(),
     }
 
+
+def _build_mobile_ai_information_payload(
+    title: str,
+    summary: str = "",
+    markdown: str = "",
+    status: str = "DRAFT",
+    exploit_path: str = "",
+    exploit_command: str = "",
+    finding_id: str = "",
+    category: str = "",
+    file: str = "",
+    line: int = 0,
+    information_id: str = "",
+) -> Dict[str, Any]:
+    clean_title = str(title or "").strip() or "Untitled AI information"
+    clean_markdown = str(markdown or "").strip()
+    clean_summary = str(summary or "").strip() or _markdown_excerpt(clean_markdown) or clean_title
+    clean_status = str(status or "DRAFT").strip().upper() or "DRAFT"
+    clean_category = str(category or "runtime_note").strip() or "runtime_note"
+    try:
+        clean_line = max(0, int(line or 0))
+    except Exception:
+        clean_line = 0
+    return {
+        "id": str(information_id or "").strip() or f"ai-info:{_slugify(clean_title)}",
+        "title": clean_title,
+        "summary": clean_summary,
+        "markdown": clean_markdown,
+        "status": clean_status,
+        "exploit_path": str(exploit_path or "").strip(),
+        "exploit_command": str(exploit_command or "").strip(),
+        "finding_id": str(finding_id or "").strip(),
+        "category": clean_category,
+        "file": str(file or "").strip(),
+        "line": clean_line,
+        "source": "ai_agent",
+        "updated_at": time.time(),
+        "timestamp": time.time(),
+    }
+
 @function_tool
 def search_skills_knowledge(query: str) -> str:
     """
@@ -609,6 +655,9 @@ def get_target_details(target_id: str) -> str:
         details["mobile_vulnerabilities"] = target.get("mobile_vulnerabilities") or {}
         details["mobile_vulnerabilities_flat"] = _flatten_mobile_findings(target)
         details["mobile_recon_findings"] = target.get("mobile_findings") or {}
+        details["mobile_ai_runtime"] = target.get("mobile_ai_runtime") or {}
+        details["mobile_ai_events"] = target.get("mobile_ai_events") or []
+        details["mobile_ai_informations"] = target.get("mobile_ai_informations") or []
     return f"Target Details:\n{json.dumps(details, indent=2)}"
 
 
@@ -680,6 +729,9 @@ def save_mobile_target_finding(
     file: str = "",
     line: int = 0,
     finding_id: str = "",
+    ai_information_id: str = "",
+    exploit_path: str = "",
+    exploit_command: str = "",
 ) -> str:
     """
     Save or update a mobile bug bounty finding for an Android target.
@@ -690,6 +742,35 @@ def save_mobile_target_finding(
         return f"Error: Target {target_id} not found."
     if target.get("target_type") != "mobile":
         return f"Error: Target {target_id} is not a mobile target."
+
+    clean_status = str(status or "CONFIRMED").strip().upper()
+    clean_ai_information_id = str(ai_information_id or "").strip()
+    clean_exploit_path = str(exploit_path or "").strip()
+    clean_exploit_command = str(exploit_command or "").strip()
+
+    if clean_status == "CONFIRMED":
+        ai_infos = target.get("mobile_ai_informations") or []
+        linked_info = None
+        if clean_ai_information_id:
+            for item in ai_infos:
+                if str((item or {}).get("id") or "").strip() == clean_ai_information_id:
+                    linked_info = item
+                    break
+        has_exploit_evidence = bool(clean_exploit_path or clean_exploit_command)
+        has_linked_confirmation = bool(
+            linked_info
+            and (
+                str(linked_info.get("status") or "").strip().upper() in {"CONFIRMED", "EXPLOIT_CONFIRMED"}
+                or str(linked_info.get("exploit_path") or "").strip()
+                or str(linked_info.get("exploit_command") or "").strip()
+            )
+        )
+        if not has_exploit_evidence and not has_linked_confirmation:
+            return (
+                "Error: Do not save a CONFIRMED mobile finding until exploit evidence is written and saved. "
+                "Save the work first with `save_mobile_ai_information(...)` including `exploit_path`/`exploit_command`, "
+                "or pass `ai_information_id` linked to a confirmed AI information record."
+            )
 
     payload = _build_mobile_finding_payload(
         category=category,
@@ -702,6 +783,12 @@ def save_mobile_target_finding(
         line=line,
         finding_id=finding_id,
     )
+    if clean_ai_information_id:
+        payload["ai_information_id"] = clean_ai_information_id
+    if clean_exploit_path:
+        payload["exploit_path"] = clean_exploit_path
+    if clean_exploit_command:
+        payload["exploit_command"] = clean_exploit_command
     TARGET_MANAGER.save_mobile_finding(target_id, payload["category"], payload)
     logger.info(
         "Saved mobile finding for %s category=%s id=%s",
@@ -713,6 +800,174 @@ def save_mobile_target_finding(
         f"Saved mobile finding '{payload['title']}' to target {target_id} "
         f"in category '{payload['category']}'."
     )
+
+
+@function_tool
+def get_mobile_ai_informations(target_id: str) -> str:
+    """
+    Return structured mobile AI notes, exploit drafts, and verification records for a mobile target.
+    Use this before saving a confirmed finding.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+    return json.dumps(target.get("mobile_ai_informations") or [], indent=2, default=str)
+
+
+@function_tool
+def save_mobile_ai_information(
+    target_id: str,
+    title: str,
+    summary: str = "",
+    markdown: str = "",
+    status: str = "DRAFT",
+    exploit_path: str = "",
+    exploit_command: str = "",
+    finding_id: str = "",
+    category: str = "",
+    file: str = "",
+    line: int = 0,
+    information_id: str = "",
+) -> str:
+    """
+    Save structured mobile AI work-in-progress information for a target.
+    Use this for exploit drafts, Frida notes, runtime validation records, and unconfirmed but valuable analysis.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+
+    payload = _build_mobile_ai_information_payload(
+        title=title,
+        summary=summary,
+        markdown=markdown,
+        status=status,
+        exploit_path=exploit_path,
+        exploit_command=exploit_command,
+        finding_id=finding_id,
+        category=category,
+        file=file,
+        line=line,
+        information_id=information_id,
+    )
+    TARGET_MANAGER.save_mobile_ai_information(target_id, payload)
+    logger.info("Saved mobile AI information for %s id=%s", target_id, payload["id"])
+    return f"Saved AI information '{payload['title']}' to target {target_id}."
+
+
+@function_tool
+def get_mobile_lab_status(target_id: str) -> str:
+    """
+    Return the current mobile AI lab runtime state for a mobile target.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+    status = _get_mobile_lab_manager().get_status(target_id)
+    return json.dumps(status, indent=2, default=str)
+
+
+@function_tool
+def start_mobile_lab(target_id: str) -> str:
+    """
+    Start the persistent mobile runtime for a mobile target.
+    The selected profile may use redroid, a physical ADB device, or the legacy docker-android path.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+    status = _get_mobile_lab_manager().start_lab(target_id)
+    return json.dumps(status, indent=2, default=str)
+
+
+@function_tool
+def stop_mobile_lab(target_id: str) -> str:
+    """
+    Stop the persistent mobile emulator lab for a mobile target.
+    """
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target {target_id} not found."
+    if target.get("target_type") != "mobile":
+        return f"Error: Target {target_id} is not a mobile target."
+    status = _get_mobile_lab_manager().stop_lab(target_id)
+    return json.dumps(status, indent=2, default=str)
+
+
+@function_tool
+def mobile_adb_command(target_id: str, command: str, capture_output: bool = True) -> str:
+    """
+    Run an ADB command against the target's active mobile runtime.
+    Provide the part after `adb`, for example: `shell pm list packages`.
+    """
+    del capture_output  # The current implementation always captures command output.
+    result = _get_mobile_lab_manager().run_adb(target_id, command)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_app_action(target_id: str, action: str, value: str = "", extra: str = "") -> str:
+    """
+    Execute a higher-level app interaction inside the mobile lab.
+
+    Supported actions:
+    - install_apk
+    - uninstall
+    - launch
+    - start_activity
+    - force_stop
+    - clear_data
+    - tap
+    - text
+    - keyevent
+    - swipe
+    - screenshot
+    - shell
+    """
+    result = _get_mobile_lab_manager().app_action(target_id, action, value=value, extra=extra)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_frida_command(target_id: str, action: str, script_path: str = "", package_name: str = "") -> str:
+    """
+    Run a Frida operation against the target's active mobile runtime.
+
+    Supported actions:
+    - ps
+    - start-server
+    - attach-script
+    """
+    result = _get_mobile_lab_manager().frida_action(
+        target_id,
+        action,
+        script_path=script_path,
+        package_name=package_name,
+    )
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_collect_artifact(target_id: str, artifact_type: str) -> str:
+    """
+    Capture an artifact from the mobile lab into the target workspace.
+
+    Supported artifact types:
+    - screenshot
+    - logcat
+    - uiautomator
+    - package_info
+    """
+    result = _get_mobile_lab_manager().collect_artifact(target_id, artifact_type)
+    return json.dumps(result, indent=2, default=str)
 
 
 @function_tool
@@ -1880,4 +2135,3 @@ def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:
         return "Finding broadcasted successfully to the swarm."
     except Exception as e:
         return f"Error broadcasting finding: {str(e)}"
-

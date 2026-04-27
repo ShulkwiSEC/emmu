@@ -14,6 +14,7 @@ from typing import Dict, List, Set, Optional
 from core.bugbounty.mobile.context import MobilePipelineItem, MobileScanContext
 from core.bugbounty.mobile.steps import analyzer as analyzer_steps
 from core.bugbounty.mobile.patterns import CATEGORIES
+from core.bugbounty.target_config import normalize_target_config
 
 logger = logging.getLogger(__name__)
 
@@ -254,10 +255,23 @@ class MobilePipeline:
                 tm.update_target_status(target_id, "Error")
                 return
 
-            tm.update_target_phase(target_id, "Completed", "Done", progress=100)
-            tm.update_target_status(target_id, "Completed")
-            tm.append_log(target_id, "FINISHED Mobile Scan for " + str(package_name))
-            tm.flush_logs()
+            refreshed_target = tm.get_target(target_id) or {}
+            config = normalize_target_config(refreshed_target.get("config") or {})
+            if config.get("mobile_ai_enabled"):
+                from core.bugbounty.mobile.ai_workflow import MOBILE_AI_WORKFLOW_MANAGER
+
+                tm.update_target_status(target_id, "AI Processing")
+                tm.update_target_phase(target_id, "AI Processing", "Launching mobile AI workflow", progress=100)
+                tm.append_log(target_id, "FINISHED Mobile Scan for " + str(package_name))
+                tm.append_log(target_id, "[mobile-ai] Launching post-static mobile AI workflow.")
+                tm.flush_logs()
+                if not MOBILE_AI_WORKFLOW_MANAGER.start_workflow(target_id):
+                    raise RuntimeError("Failed to schedule mobile AI workflow.")
+            else:
+                tm.update_target_phase(target_id, "Completed", "Done", progress=100)
+                tm.update_target_status(target_id, "Completed")
+                tm.append_log(target_id, "FINISHED Mobile Scan for " + str(package_name))
+                tm.flush_logs()
 
             with self._lock:
                 self._active.pop(target_id, None)

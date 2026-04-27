@@ -21,6 +21,7 @@ from core.core.orchestrator import run_prompt_with_fallback
 from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    send_from_directory, session, url_for)
 
+from core.bugbounty.target_config import normalize_target_config
 from core.bugbounty.targets import TARGET_MANAGER, normalize_target_source
 from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
 from core.core.config import Config
@@ -28,7 +29,7 @@ from core.emmu.achievements import ACHIEVEMENT_MANAGER
 from core.emmu.writeups import WRITEUP_MANAGER
 from core.bugbounty.web.scanner import PIPELINE
 from core.bugbounty.web.ai_workflow import AI_WORKFLOW_MANAGER
-from core.bugbounty.mobile import MOBILE_PIPELINE
+from core.bugbounty.mobile import MOBILE_PIPELINE, MOBILE_AI_WORKFLOW_MANAGER, MOBILE_LAB_MANAGER
 from core.bugbounty.web.scanner.plugin_registry import PLUGIN_REGISTRY
 from core.bugbounty.mobile.patterns import CATEGORIES
 from core.emmuOEC import ANALYSIS_MANAGER, ANALYSIS_PIPELINE, ANALYSIS_PLUGIN_REGISTRY
@@ -73,7 +74,7 @@ def _target_workspace_root(target_id: str) -> str:
 def _ensure_target_workspace_layout(target_id: str) -> Dict[str, str]:
     root = _target_workspace_root(target_id)
     mapping = {"root": root}
-    for folder in ("ai", "reports", "notes", "terminal"):
+    for folder in ("ai", "reports", "notes", "terminal", "lab"):
         path = os.path.join(root, folder)
         os.makedirs(path, exist_ok=True)
         mapping[folder] = path
@@ -189,11 +190,18 @@ def _stop_target_scan(target):
     pipeline = _get_target_pipeline(target)
     pipeline.stop_scan(target["id"])
     AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
+    MOBILE_AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
+    if target and target.get("target_type") == "mobile":
+        try:
+            MOBILE_LAB_MANAGER.stop_lab(target["id"])
+        except Exception:
+            pass
 
 
 def _start_target_scan(target):
     _ensure_target_workspace_layout(target["id"])
     AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
+    MOBILE_AI_WORKFLOW_MANAGER.stop_workflow(target["id"])
     TARGET_MANAGER.resume_target(target["id"])
     TARGET_MANAGER.update_target_status(target["id"], "Scanning")
 
@@ -668,6 +676,7 @@ def mobile_view():
         }
 
     targets = TARGET_MANAGER.get_all_targets(target_type="mobile")
+    available_bridges = _get_oec_bridge_choices()
     return render_template(
         "ui/mobile.html",
         active_page="mobile",
@@ -675,6 +684,11 @@ def mobile_view():
         phases=MOBILE_PIPELINE.PHASES,
         target_type="mobile",
         categories=safe_categories,
+        available_agents=_get_analysis_agent_choices(),
+        default_allowed_ids=ANALYSIS_MANAGER.get_default_allowed_agent_ids(),
+        available_bridges=available_bridges,
+        default_allowed_bridge_ids=_get_default_oec_bridge_ids(),
+        available_mobile_devices=MOBILE_LAB_MANAGER.list_available_devices(),
     )
 
 
@@ -1201,8 +1215,36 @@ def target_add():
             flash(f"Target '{package_name}' already exists.", "warning")
             return redirect(url_for("mobile_view"))
 
+        allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
+        allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
+        has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
+        selected_device_serial = str(request.form.get("mobile_ai_device_serial") or "").strip()
+        selected_lab_profile = str(request.form.get("mobile_ai_lab_profile") or "redroid").strip() or "redroid"
+        if selected_device_serial and selected_lab_profile == "redroid":
+            selected_lab_profile = "usb_device"
+        target_config = {
+            "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
+            "allowed_agent_ids": allowed_agent_ids if has_explicit_backend_selection else [],
+            "allowed_bridge_ids": allowed_bridge_ids if has_explicit_backend_selection else [],
+            "allowed_agent_ids_explicit": has_explicit_backend_selection,
+            "allowed_bridge_ids_explicit": has_explicit_backend_selection,
+            "discord_main_reports_channel": str(request.form.get("discord_main_reports_channel") or "").strip(),
+            "discord_logs_channel": str(request.form.get("discord_logs_channel") or "").strip(),
+            "operator_notes": str(request.form.get("operator_notes") or ""),
+            "mobile_ai_enabled": bool(request.form.get("mobile_ai_enabled")),
+            "mobile_ai_lab_profile": selected_lab_profile,
+            "mobile_ai_overlay_mode": str(request.form.get("mobile_ai_overlay_mode") or "side_timeline").strip() or "side_timeline",
+            "mobile_ai_runtime_base": str(request.form.get("mobile_ai_runtime_base") or "wsl2_linux").strip() or "wsl2_linux",
+            "mobile_ai_device_serial": selected_device_serial,
+        }
+
         target = TARGET_MANAGER.add_target(
-            package_name, schedule, enabled_steps=enabled_steps, target_type="mobile", package_name=package_name
+            package_name,
+            schedule,
+            enabled_steps=enabled_steps,
+            target_type="mobile",
+            package_name=package_name,
+            config=target_config,
         )
         
         # Handle APK upload if present
@@ -1552,6 +1594,7 @@ def target_delete(target_id):
         return redirect(url_for("targets_view"))
         
     t_type = target.get("target_type", "web")
+    _stop_target_scan(target)
     
     # 1. Queue background cleanup of everything
     queue_target_cleanup(target_id, delete_apk=True)
@@ -1572,6 +1615,101 @@ def target_refresh(target_id):
     if not target:
         return jsonify({"error": "Not Found"}), 404
     return jsonify(target)
+
+
+def _require_mobile_target(target_id: str):
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return None, (jsonify({"error": "Target not found"}), 404)
+    if target.get("target_type") != "mobile":
+        return None, (jsonify({"error": "Target is not a mobile target"}), 400)
+    return target, None
+
+
+@app.route("/api/targets/<target_id>/mobile-ai/state")
+def api_target_mobile_ai_state(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    target, error = _require_mobile_target(target_id)
+    if error:
+        return error
+    runtime = MOBILE_LAB_MANAGER.get_status(target_id)
+    refreshed = TARGET_MANAGER.get_target(target_id) or target
+    return jsonify(
+        {
+            "ok": True,
+            "runtime": runtime,
+            "events": refreshed.get("mobile_ai_events") or [],
+            "config": normalize_target_config(refreshed.get("config") or {}),
+        }
+    )
+
+
+@app.route("/api/mobile-ai/devices")
+def api_mobile_ai_devices():
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    return jsonify({"ok": True, "devices": MOBILE_LAB_MANAGER.list_available_devices()})
+
+
+@app.route("/api/targets/<target_id>/mobile-ai/start", methods=["POST"])
+def api_target_mobile_ai_start(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    _, error = _require_mobile_target(target_id)
+    if error:
+        return error
+    try:
+        runtime = MOBILE_LAB_MANAGER.start_lab(target_id)
+        return jsonify({"ok": True, "runtime": runtime})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/targets/<target_id>/mobile-ai/stop", methods=["POST"])
+def api_target_mobile_ai_stop(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    _, error = _require_mobile_target(target_id)
+    if error:
+        return error
+    try:
+        runtime = MOBILE_LAB_MANAGER.stop_lab(target_id)
+        return jsonify({"ok": True, "runtime": runtime})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/targets/<target_id>/mobile-ai/restart-lab", methods=["POST"])
+def api_target_mobile_ai_restart_lab(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    _, error = _require_mobile_target(target_id)
+    if error:
+        return error
+    try:
+        runtime = MOBILE_LAB_MANAGER.restart_lab(target_id)
+        return jsonify({"ok": True, "runtime": runtime})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/targets/<target_id>/mobile-ai/live-preview")
+def api_target_mobile_ai_live_preview(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    _, error = _require_mobile_target(target_id)
+    if error:
+        return error
+    try:
+        from io import BytesIO
+        from flask import send_file
+
+        payload = BytesIO(MOBILE_LAB_MANAGER.capture_live_preview(target_id))
+        payload.seek(0)
+        return send_file(payload, mimetype="image/png", max_age=0)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 @app.route("/api/targets/<target_id>/findings", methods=["POST"])
@@ -1648,15 +1786,22 @@ def api_target_settings_update(target_id):
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
         return jsonify({"error": "Target not found"}), 404
-    if target.get("target_type") != "web":
-        return jsonify({"error": "Settings endpoint is only available for web targets"}), 400
 
     payload = request.get_json(silent=True) or {}
+    is_mobile = target.get("target_type") == "mobile"
     domain = str(payload.get("domain") or "").strip()
-    if not domain:
-        return jsonify({"error": "Domain is required"}), 400
+    package_name = str(payload.get("package_name") or target.get("package_name") or "").strip()
 
-    all_step_ids = {step for _, steps in PIPELINE.PHASES for step in steps}
+    if is_mobile:
+        if not package_name:
+            return jsonify({"error": "Package name is required"}), 400
+        domain = domain or package_name
+    else:
+        if not domain:
+            return jsonify({"error": "Domain is required"}), 400
+
+    phases = MOBILE_PIPELINE.PHASES if is_mobile else PIPELINE.PHASES
+    all_step_ids = {step for _, steps in phases for step in steps}
     enabled_steps = [
         str(step).strip()
         for step in (payload.get("enabled_steps") or [])
@@ -1678,11 +1823,26 @@ def api_target_settings_update(target_id):
         "discord_logs_channel": str(payload.get("discord_logs_channel") or "").strip(),
         "operator_notes": str(payload.get("operator_notes") or ""),
     }
+    if is_mobile:
+        selected_device_serial = str(payload.get("mobile_ai_device_serial") or "").strip()
+        selected_lab_profile = str(payload.get("mobile_ai_lab_profile") or "redroid").strip() or "redroid"
+        if selected_device_serial and selected_lab_profile == "redroid":
+            selected_lab_profile = "usb_device"
+        config_patch.update(
+            {
+                "mobile_ai_enabled": bool(payload.get("mobile_ai_enabled")),
+                "mobile_ai_lab_profile": selected_lab_profile,
+                "mobile_ai_overlay_mode": str(payload.get("mobile_ai_overlay_mode") or "side_timeline").strip() or "side_timeline",
+                "mobile_ai_runtime_base": str(payload.get("mobile_ai_runtime_base") or "wsl2_linux").strip() or "wsl2_linux",
+                "mobile_ai_device_serial": selected_device_serial,
+            }
+        )
 
     try:
         updated = TARGET_MANAGER.update_target_settings(
             target_id,
             domain=domain,
+            package_name=package_name if is_mobile else None,
             schedule=payload.get("schedule"),
             enabled_steps=enabled_steps,
             config_patch=config_patch,
@@ -1694,7 +1854,10 @@ def api_target_settings_update(target_id):
 
     if not updated:
         return jsonify({"error": "Target not found"}), 404
-    TARGET_MANAGER.append_log(target_id, "[settings] Web target settings updated.")
+    TARGET_MANAGER.append_log(
+        target_id,
+        "[settings] Mobile target settings updated." if is_mobile else "[settings] Web target settings updated.",
+    )
     TARGET_MANAGER.flush_logs()
     return jsonify({"ok": True, "target": updated})
 
@@ -2879,7 +3042,7 @@ def api_suggestions():
         Config,
         program_type = request.args.get("program_type", "web"),
         only_private = request.args.get("only_private", "false") == "true",  # ← default false
-        max_reports  = int(request.args.get("max_reports", 500)),
+        max_reports  = int(request.args.get("max_reports", 500)) or 500,
         only_new     = request.args.get("only_new", "false") == "true",
         limit        = int(request.args.get("limit", 30)),
         platform     = request.args.get("platform", "all"),

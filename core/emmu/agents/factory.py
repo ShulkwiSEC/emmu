@@ -136,6 +136,15 @@ class AgentFactory:
             save_mobile_target_finding,
             get_mobile_patterns,
             add_mobile_pattern,
+            get_mobile_lab_status,
+            start_mobile_lab,
+            stop_mobile_lab,
+            mobile_adb_command,
+            mobile_app_action,
+            mobile_frida_command,
+            mobile_collect_artifact,
+            get_mobile_ai_informations,
+            save_mobile_ai_information,
             get_hackerone_programs,
             get_hackerone_program_details,
             get_intigriti_programs,
@@ -204,7 +213,10 @@ class AgentFactory:
             "`run_emmuoec_finding_exploit(...)` to execute and debug it until the proof is real, "
             "`update_emmuoec_finding(...)` to store the final deep writeup, and "
             "`delete_emmuoec_finding(..., confirm=True)` if later evidence shows the finding is a false positive. "
-            "For mobile targets, use `save_mobile_target_finding(...)` to persist markdown-backed findings. "
+            "For mobile targets, use `start_mobile_lab(...)`, `get_mobile_lab_status(...)`, `mobile_adb_command(...)`, "
+            "`mobile_app_action(...)`, `mobile_frida_command(...)`, `mobile_collect_artifact(...)`, "
+            "`get_mobile_ai_informations(...)`, and `save_mobile_ai_information(...)` for runtime operations and exploit tracking, "
+            "and `save_mobile_target_finding(...)` to persist markdown-backed findings only after exploit evidence is real. "
             "If a flag is correct or operator visibility matters, use `broadcast_finding(task_id, agent_id, finding)`, "
             "`notify_user`, or `notify_discord` to notify operators. "
             "Prefer calling tools rather than asserting actions in plain text."
@@ -236,6 +248,15 @@ class AgentFactory:
                 save_mobile_target_finding,
                 get_mobile_patterns,
                 add_mobile_pattern,
+                get_mobile_lab_status,
+                start_mobile_lab,
+                stop_mobile_lab,
+                mobile_adb_command,
+                mobile_app_action,
+                mobile_frida_command,
+                mobile_collect_artifact,
+                get_mobile_ai_informations,
+                save_mobile_ai_information,
 
                 # Bug bounty platform tools
                 get_hackerone_programs,

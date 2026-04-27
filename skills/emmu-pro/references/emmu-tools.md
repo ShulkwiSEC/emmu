@@ -46,6 +46,15 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 | `get_mobile_targets` | `()` | Returns all mobile targets |
 | `start_mobile_scan` | `(package_name, apk_path=None)` | Downloads APK if no path provided |
 | `save_mobile_target_finding` | `(target_id, category, title, markdown, severity="Info", summary="", status="CONFIRMED", file="", line=0, finding_id="")` | Primary AI vuln path; supports markdown + file/line |
+| `get_mobile_lab_status` | `(target_id)` | Returns current runtime status, profile, active tool, live-view mode, and last heartbeat |
+| `start_mobile_lab` | `(target_id)` | Starts the selected mobile runtime profile: `redroid`, `usb_device`, or legacy docker-android |
+| `stop_mobile_lab` | `(target_id)` | Stops or detaches the active mobile runtime |
+| `mobile_adb_command` | `(target_id, command, capture_output=True)` | Runs ADB against the active runtime or attached phone |
+| `mobile_app_action` | `(target_id, action, value="", extra="")` | High-level runtime helpers such as install, uninstall, launch, start activity, force-stop, clear data, tap, text, swipe, screenshot, or shell |
+| `mobile_frida_command` | `(target_id, action, script_path="", package_name="")` | Frida status, ps, spawn, attach, and script execution helpers |
+| `mobile_collect_artifact` | `(target_id, artifact_type)` | Collects screenshots, UI XML, logcat, and package/runtime evidence into the workspace |
+| `get_mobile_ai_informations` | `(target_id)` | Returns structured exploit drafts, Frida notes, and runtime validation records |
+| `save_mobile_ai_information` | `(target_id, title, summary="", markdown="", status="DRAFT", exploit_path="", exploit_command="", finding_id="", category="", file="", line=0, information_id="")` | Saves unconfirmed or exploit-tracking mobile AI work before it becomes a confirmed finding |
 | `get_mobile_patterns` | `()` | Returns CATEGORIES dict with all detection regexes |
 | `add_mobile_pattern` | `(category_id, pattern_id, regex, description)` | Persists to patterns.py immediately |
 
@@ -55,6 +64,8 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 **Storage separation (never mix):**
 - `mobile_findings` → automated scanner recon output
 - `mobile_vulnerabilities` → `save_mobile_target_finding()` AI outputs only
+- `mobile_ai_runtime` → runtime state for dashboard live-view/status controls
+- `mobile_ai_events` → operator-facing activity stream mirrored into target logs
 
 ---
 
