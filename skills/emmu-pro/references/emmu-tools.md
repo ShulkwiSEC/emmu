@@ -55,6 +55,9 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 | `mobile_set_orientation` | `(target_id, orientation)` | `orientation`: portrait | landscape |
 | `mobile_list_apps` | `(target_id)` | Lists all launcher apps with package names |
 | `mobile_list_elements_on_screen` | `(target_id)` | Returns JSON list of UI elements with coordinates, text, and labels |
+| `mobile_click_by_selector` | `(target_id, text=None, resource_id=None, class_name=None, description=None, index=0, timeout=10.0)` | Clicks element by high-level selector |
+| `mobile_wait_for_element` | `(target_id, text=None, resource_id=None, class_name=None, description=None, timeout=15.0)` | Waits for element visibility |
+| `mobile_drag` | `(target_id, x1, y1, x2, y2, duration_ms=500)` | Drag and drop simulation |
 | `mobile_click_on_screen_at_coordinates` | `(target_id, x: int, y: int)` | Sends a tap event to specific coordinates |
 | `mobile_double_tap_on_screen` | `(target_id, x: int, y: int)` | Sends two rapid tap events |
 | `mobile_long_press_on_screen_at_coordinates` | `(target_id, x: int, y: int, duration_ms: int = 1000)` | Simulates a long press |

@@ -96,6 +96,15 @@ mobile_list_elements_on_screen(target_id)
   → returns a structured JSON list of UI elements with coordinates, text, and labels
   → PREFER this over raw uiautomator artifact for interaction planning
 
+mobile_click_by_selector(target_id, text=None, resource_id=None, class_name=None, description=None, index=0, timeout=10.0)
+  → clicks an element matching the provided selector. More robust than coordinates.
+
+mobile_wait_for_element(target_id, text=None, resource_id=None, class_name=None, description=None, timeout=15.0)
+  → waits for an element to appear and returns its info.
+
+mobile_drag(target_id, x1, y1, x2, y2, duration_ms=500)
+  → performs a drag-and-drop action.
+
 mobile_click_on_screen_at_coordinates(target_id, x, y)
 mobile_double_tap_on_screen(target_id, x, y)
 mobile_long_press_on_screen_at_coordinates(target_id, x, y, duration_ms=1000)

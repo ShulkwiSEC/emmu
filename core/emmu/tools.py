@@ -1002,6 +1002,101 @@ def mobile_list_elements_on_screen(target_id: str) -> str:
 
 
 @function_tool
+def mobile_click_by_selector(
+    target_id: str,
+    text: str = None,
+    resource_id: str = None,
+    class_name: str = None,
+    description: str = None,
+    index: int = 0,
+    timeout: float = 10.0,
+) -> str:
+    """
+    Click on an element by selector (text, resourceId, className, description).
+    More reliable than coordinate clicks — handles dynamic layouts and element reflow.
+    At least one selector must be provided.
+    """
+    result = _get_mobile_lab_manager().click_by_selector(
+        target_id, text=text, resource_id=resource_id, class_name=class_name, description=description, index=index, timeout=timeout
+    )
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_drag(target_id: str, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500) -> str:
+    """
+    Drag from location (x1, y1) and drop on another location (x2, y2).
+    """
+    result = _get_mobile_lab_manager().drag(target_id, x1, y1, x2, y2, duration_ms=duration_ms)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_wait_for_element(
+    target_id: str,
+    text: str = None,
+    resource_id: str = None,
+    class_name: str = None,
+    description: str = None,
+    timeout: float = 15.0,
+) -> str:
+    """
+    Wait for an element to appear on screen.
+    Returns element info when found or error on timeout.
+    """
+    result = _get_mobile_lab_manager().wait_for_element(
+        target_id, text=text, resource_id=resource_id, class_name=class_name, description=description, timeout=timeout
+    )
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_open_notification(target_id: str) -> str:
+    """
+    Access the notifications seen on the mobile device.
+    """
+    result = _get_mobile_lab_manager().open_notification(target_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_shell_command(target_id: str, command: str) -> str:
+    """
+    Execute a raw shell command on the android device.
+    """
+    result = _get_mobile_lab_manager().shell(target_id, command)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_wait(target_id: str, seconds: int) -> str:
+    """
+    Wait for a specific amount of time on the mobile device.
+    """
+    time.sleep(seconds)
+    return json.dumps({"ok": True, "waited": seconds})
+
+
+@function_tool
+def mobile_get_device_state(target_id: str) -> str:
+    """
+    Get a combined snapshot of the device state: screen size, orientation, and elements.
+    """
+    manager = _get_mobile_lab_manager()
+    size = manager.get_screen_size(target_id)
+    orient = manager.get_orientation(target_id)
+    elements = manager.list_elements(target_id)
+    
+    state = {
+        "screen_size": size,
+        "orientation": orient,
+        "elements_count": len(elements),
+        "elements": elements
+    }
+    return json.dumps(state, indent=2, default=str)
+
+
+@function_tool
 def mobile_click_on_screen_at_coordinates(target_id: str, x: int, y: int) -> str:
     """
     Click at specific x,y coordinates on the mobile screen.

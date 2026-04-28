@@ -262,6 +262,75 @@ class MobileLabRuntimeManager:
                 self._append_runtime_log(target_id, f"disconnecting stale offline adb endpoint {device.serial}")
                 self._run(["adb", "disconnect", device.serial], timeout=20)
 
+    def click_by_selector(
+        self,
+        target_id: str,
+        text: str = None,
+        resource_id: str = None,
+        class_name: str = None,
+        description: str = None,
+        index: int = 0,
+        timeout: float = 10.0,
+    ) -> Dict[str, Any]:
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            elements = self.list_elements(target_id)
+            matches = []
+            for el in elements:
+                is_match = True
+                if text and el.get("text") != text: is_match = False
+                if resource_id and el.get("identifier") != resource_id: is_match = False
+                if class_name and el.get("type") != class_name: is_match = False
+                if description and el.get("label") != description: is_match = False
+                
+                if is_match:
+                    matches.append(el)
+            
+            if matches and index < len(matches):
+                el = matches[index]
+                cx = el["rect"]["x"] + el["rect"]["width"] // 2
+                cy = el["rect"]["y"] + el["rect"]["height"] // 2
+                return self.run_adb(target_id, f"shell input tap {cx} {cy}")
+            
+            time.sleep(1.0)
+            
+        return {"ok": False, "error": f"Element not found within {timeout}s"}
+
+    def drag(self, target_id: str, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 500) -> Dict[str, Any]:
+        return self.run_adb(target_id, f"shell input swipe {x1} {y1} {x2} {y2} {duration_ms}")
+
+    def wait_for_element(
+        self,
+        target_id: str,
+        text: str = None,
+        resource_id: str = None,
+        class_name: str = None,
+        description: str = None,
+        timeout: float = 15.0,
+    ) -> Dict[str, Any]:
+        start_time = time.time()
+        while time.time() - start_time < timeout:
+            elements = self.list_elements(target_id)
+            for el in elements:
+                is_match = True
+                if text and el.get("text") != text: is_match = False
+                if resource_id and el.get("identifier") != resource_id: is_match = False
+                if class_name and el.get("type") != class_name: is_match = False
+                if description and el.get("label") != description: is_match = False
+                
+                if is_match:
+                    return {"ok": True, "element": el}
+            
+            time.sleep(1.0)
+            
+        return {"ok": False, "error": f"Element not found within {timeout}s"}
+
+    def open_notification(self, target_id: str) -> Dict[str, Any]:
+        return self.run_adb(target_id, "shell cmd statusbar expand-notifications")
+
+    def shell(self, target_id: str, command: str) -> Dict[str, Any]:
+        return self.run_adb(target_id, f"shell {command}")
+
     def _host_adb(
         self,
         serial: str,

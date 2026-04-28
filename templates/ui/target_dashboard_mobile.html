@@ -1409,13 +1409,22 @@ body::before {
           <div class="gt-ai-head">
             <div>
               <div class="gt-ai-title">Bridge Execution Logs</div>
-              <div class="gt-ai-sub">Raw subprocess output from the AI bridge (Real-time)</div>
+              <div class="gt-ai-sub">Cleaned output from the AI bridge (Real-time)</div>
             </div>
             <div class="gt-ai-actions">
               <button class="btn btn-ghost btn-xs" onclick="clearBridgeLogs()">Clear</button>
             </div>
           </div>
-          <div class="gt-mini-log" id="bridge-logs-container" style="height: 300px; background: #040608; color: #a78bfa; font-size: 0.65rem; padding: 1rem;"></div>
+          <div class="gt-mini-log" id="bridge-logs-container" style="height: 250px; background: #040608; color: #a78bfa; font-size: 0.65rem; padding: 1rem;"></div>
+        </div>
+        <div class="gt-card gt-ai-card" style="grid-column: 1 / -1;">
+          <div class="gt-ai-head">
+            <div>
+              <div class="gt-ai-title">Bridge RAW Logs</div>
+              <div class="gt-ai-sub">Unfiltered subprocess stream (ANSI inclusive)</div>
+            </div>
+          </div>
+          <div class="gt-mini-log" id="bridge-raw-logs-container" style="height: 250px; background: #000; color: #39ff14; font-size: 0.6rem; padding: 1rem; font-family: 'JetBrains Mono', monospace;"></div>
         </div>
       </div>
     </div>

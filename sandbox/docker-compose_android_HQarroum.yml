@@ -1,0 +1,11 @@
+services:
+  android-emulator:
+    image: hqarroum/docker-android
+    privileged: true
+    environment:
+      - API_LEVEL=30
+      - IMG_TYPE=google_apis  # This is the critical line for root
+    ports:
+      - "5555:5555"
+    devices:
+      - "/dev/kvm:/dev/kvm"
