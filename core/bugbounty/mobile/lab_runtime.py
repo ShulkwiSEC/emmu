@@ -273,6 +273,143 @@ class MobileLabRuntimeManager:
         command = ["adb", "-s", serial, *args]
         return self._run(command, timeout=timeout, text=text)
 
+    def _get_screen_size_info(self, target_id: str) -> Dict[str, Any]:
+        runtime = self._require_running(target_id)
+        result = self.run_adb(target_id, "shell wm size")
+        output = str(result.get("output") or "").strip()
+        # Physical size: 1080x2400
+        if "Physical size:" in output:
+            size_str = output.split(":")[-1].strip()
+            w, h = map(int, size_str.split("x"))
+            return {"width": w, "height": h, "scale": 1.0}
+        return {"width": 0, "height": 0, "scale": 1.0}
+
+    def get_screen_size(self, target_id: str) -> Dict[str, Any]:
+        return self._get_screen_size_info(target_id)
+
+    def get_orientation(self, target_id: str) -> str:
+        result = self.run_adb(target_id, "shell settings get system user_rotation")
+        rotation = str(result.get("output") or "").strip()
+        return "portrait" if rotation == "0" else "landscape"
+
+    def set_orientation(self, target_id: str, orientation: str) -> Dict[str, Any]:
+        value = "0" if orientation.lower() == "portrait" else "1"
+        self.run_adb(target_id, "shell settings put system accelerometer_rotation 0")
+        self.run_adb(target_id, f"shell content insert --uri content://settings/system --bind name:s:user_rotation --bind value:i:{value}")
+        return {"ok": True, "orientation": orientation.lower()}
+
+    def list_apps(self, target_id: str) -> List[Dict[str, str]]:
+        result = self.run_adb(target_id, "shell cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
+        apps = []
+        for line in str(result.get("output") or "").splitlines():
+            line = line.strip()
+            if line.startswith("packageName="):
+                pkg = line.split("=")[1]
+                if pkg not in [a["packageName"] for a in apps]:
+                    apps.append({"packageName": pkg, "appName": pkg})
+        return apps
+
+    def list_elements(self, target_id: str) -> List[Dict[str, Any]]:
+        import xml.etree.ElementTree as ET
+        
+        # Capture UI dump
+        paths = self._paths(target_id)
+        dump_name = f"ui_dump_tmp.xml"
+        remote = f"/data/local/tmp/{dump_name}"
+        self.run_adb(target_id, f"shell uiautomator dump {shlex.quote(remote)}")
+        result = self.run_adb(target_id, f"shell cat {shlex.quote(remote)}")
+        xml_content = result.get("output") or ""
+        
+        if not xml_content.strip().startswith("<?xml"):
+            start = xml_content.find("<?xml")
+            if start != -1:
+                xml_content = xml_content[start:]
+            else:
+                return []
+
+        try:
+            root = ET.fromstring(xml_content)
+        except Exception:
+            return []
+
+        elements = []
+
+        def traverse(node):
+            attrib = node.attrib
+            if any(attrib.get(k) for k in ("text", "content-desc", "resource-id")) or attrib.get("checkable") == "true":
+                bounds = attrib.get("bounds", "[0,0][0,0]")
+                # [left,top][right,bottom]
+                import re
+                match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+                if match:
+                    l, t, r, b = map(int, match.groups())
+                    elements.append({
+                        "type": attrib.get("class", "node"),
+                        "text": attrib.get("text", ""),
+                        "label": attrib.get("content-desc", ""),
+                        "identifier": attrib.get("resource-id", ""),
+                        "rect": {
+                            "x": l,
+                            "y": t,
+                            "width": r - l,
+                            "height": b - t
+                        },
+                        "focused": attrib.get("focused") == "true"
+                    })
+            for child in node:
+                traverse(child)
+
+        traverse(root)
+        return elements
+
+    def start_screen_recording(self, target_id: str, output_path: str = "", time_limit: int = 180) -> Dict[str, Any]:
+        runtime = self._require_running(target_id)
+        if not output_path:
+            paths = self._paths(target_id)
+            output_path = os.path.join(paths.artifacts, f"recording_{int(_now())}.mp4")
+        
+        # On Android, screenrecord is a blocking command, so we run it in background
+        serial = runtime.get("adb_serial")
+        remote_path = f"/data/local/tmp/recording_tmp.mp4"
+        
+        cmd = ["adb", "-s", serial, "shell", "screenrecord", "--time-limit", str(time_limit), remote_path]
+        # We need to track this process to stop it later
+        # For simplicity in this implementation, we'll just store the metadata
+        TARGET_MANAGER.update_mobile_ai_runtime(target_id, {
+            "recording_active": True,
+            "recording_remote_path": remote_path,
+            "recording_local_path": output_path
+        })
+        
+        # Start the process
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        
+        return {"ok": True, "output_path": output_path}
+
+    def stop_screen_recording(self, target_id: str) -> Dict[str, Any]:
+        runtime = self.get_status(target_id)
+        if not runtime.get("recording_active"):
+            return {"ok": False, "error": "No active recording found."}
+        
+        remote_path = runtime.get("recording_remote_path")
+        local_path = runtime.get("recording_local_path")
+        serial = runtime.get("adb_serial")
+        
+        # Kill screenrecord
+        self.run_adb(target_id, "shell pkill -INT screenrecord")
+        time.sleep(2) # Wait for it to finalize the file
+        
+        # Pull the file
+        self._run(["adb", "-s", serial, "pull", remote_path, local_path], timeout=60)
+        self.run_adb(target_id, f"shell rm {remote_path}")
+        
+        TARGET_MANAGER.update_mobile_ai_runtime(target_id, {
+            "recording_active": False,
+            "last_artifact": _safe_rel(local_path, self._workspace_root(target_id))
+        })
+        
+        return {"ok": True, "artifact_path": local_path}
+
     def _docker_adb(
         self,
         runtime: Dict[str, Any],

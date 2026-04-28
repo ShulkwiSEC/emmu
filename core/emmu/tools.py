@@ -956,6 +956,149 @@ def mobile_frida_command(target_id: str, action: str, script_path: str = "", pac
 
 
 @function_tool
+def mobile_get_screen_size(target_id: str) -> str:
+    """
+    Get the screen size of the mobile device in pixels.
+    """
+    result = _get_mobile_lab_manager().get_screen_size(target_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_get_orientation(target_id: str) -> str:
+    """
+    Get the current screen orientation of the device (portrait/landscape).
+    """
+    result = _get_mobile_lab_manager().get_orientation(target_id)
+    return json.dumps({"orientation": result}, indent=2, default=str)
+
+
+@function_tool
+def mobile_set_orientation(target_id: str, orientation: str) -> str:
+    """
+    Change the screen orientation (portrait/landscape).
+    """
+    result = _get_mobile_lab_manager().set_orientation(target_id, orientation)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_list_apps(target_id: str) -> str:
+    """
+    List all installed apps on the device.
+    """
+    result = _get_mobile_lab_manager().list_apps(target_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_list_elements_on_screen(target_id: str) -> str:
+    """
+    List UI elements on screen with their coordinates and properties.
+    Use this to find elements to interact with.
+    """
+    result = _get_mobile_lab_manager().list_elements(target_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_click_on_screen_at_coordinates(target_id: str, x: int, y: int) -> str:
+    """
+    Click at specific x,y coordinates on the mobile screen.
+    """
+    result = _get_mobile_lab_manager().app_action(target_id, "tap", value=f"{x} {y}")
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_double_tap_on_screen(target_id: str, x: int, y: int) -> str:
+    """
+    Double-tap at specific coordinates on the mobile screen.
+    """
+    # Double tap is just two taps
+    _get_mobile_lab_manager().app_action(target_id, "tap", value=f"{x} {y}")
+    time.sleep(0.1)
+    result = _get_mobile_lab_manager().app_action(target_id, "tap", value=f"{x} {y}")
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_long_press_on_screen_at_coordinates(target_id: str, x: int, y: int, duration_ms: int = 1000) -> str:
+    """
+    Long press at specific coordinates on the mobile screen.
+    """
+    # A long press on Android can be simulated by a swipe from and to the same point with a duration
+    result = _get_mobile_lab_manager().app_action(target_id, "swipe", value=f"{x} {y} {x} {y} {duration_ms}")
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_swipe_on_screen(target_id: str, direction: str, x: int = None, y: int = None, distance: int = 400) -> str:
+    """
+    Swipe on the screen in a given direction (up, down, left, right).
+    If x and y are provided, starts the swipe from those coordinates.
+    """
+    size = _get_mobile_lab_manager().get_screen_size(target_id)
+    w, h = size["width"], size["height"]
+    
+    if x is None or y is None:
+        x, y = w // 2, h // 2
+    
+    x1, y1 = x, y
+    if direction.lower() == "up":
+        y1 = max(0, y - distance)
+    elif direction.lower() == "down":
+        y1 = min(h, y + distance)
+    elif direction.lower() == "left":
+        x1 = max(0, x - distance)
+    elif direction.lower() == "right":
+        x1 = min(w, x + distance)
+    
+    result = _get_mobile_lab_manager().app_action(target_id, "swipe", value=f"{x} {y} {x1} {y1} 500")
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_type_keys(target_id: str, text: str, submit: bool = False) -> str:
+    """
+    Type text into the focused element.
+    """
+    res1 = _get_mobile_lab_manager().app_action(target_id, "text", value=text)
+    if submit:
+        _get_mobile_lab_manager().app_action(target_id, "keyevent", value="66") # KEYCODE_ENTER
+    return json.dumps(res1, indent=2, default=str)
+
+
+@function_tool
+def mobile_start_screen_recording(target_id: str, output: str = "", time_limit: int = 180) -> str:
+    """
+    Start recording the screen of the mobile device.
+    """
+    result = _get_mobile_lab_manager().start_screen_recording(target_id, output_path=output, time_limit=time_limit)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_stop_screen_recording(target_id: str) -> str:
+    """
+    Stop the active screen recording.
+    """
+    result = _get_mobile_lab_manager().stop_screen_recording(target_id)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
+def mobile_open_url(target_id: str, url: str) -> str:
+    """
+    Open a URL in the device browser.
+    """
+    # shell am start -a android.intent.action.VIEW -d <url>
+    cmd = f"shell am start -a android.intent.action.VIEW -d {shlex.quote(url)}"
+    result = _get_mobile_lab_manager().run_adb(target_id, cmd)
+    return json.dumps(result, indent=2, default=str)
+
+
+@function_tool
 def mobile_collect_artifact(target_id: str, artifact_type: str) -> str:
     """
     Capture an artifact from the mobile lab into the target workspace.

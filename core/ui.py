@@ -1694,6 +1694,15 @@ def api_target_mobile_ai_restart_lab(target_id):
         return jsonify({"error": str(exc)}), 500
 
 
+@app.route("/api/targets/<target_id>/mobile-ai/clear-bridge-logs", methods=["POST"])
+def target_mobile_ai_clear_bridge_logs(target_id):
+    TARGET_MANAGER.update_mobile_ai_runtime(target_id, {
+        "bridge_logs": "",
+        "bridge_logs_raw": ""
+    })
+    return jsonify({"ok": True})
+
+
 @app.route("/api/targets/<target_id>/mobile-ai/live-preview")
 def api_target_mobile_ai_live_preview(target_id):
     if not session.get("authed"):
@@ -1903,6 +1912,26 @@ def api_target_file_content(target_id):
         return jsonify({"content": content})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+@app.route("/api/targets/<target_id>/raw-file")
+def api_target_raw_file(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    file_path = request.args.get("path")
+    if not file_path:
+        return "Path required", 400
+    
+    try:
+        abs_path = _resolve_target_workspace_path(target_id, file_path)
+        if not os.path.isfile(abs_path):
+            return "File not found", 404
+            
+        directory = os.path.dirname(abs_path)
+        filename = os.path.basename(abs_path)
+        return send_from_directory(directory, filename)
+    except Exception as e:
+        return str(e), 500
 
 
 @app.route("/api/targets/<target_id>/workspace-entry", methods=["POST"])

@@ -303,6 +303,7 @@ class GeminiCLIBridge(BaseBridge):
         specialist_key: Optional[str] = None,
         session_id: str = "default",
         cwd: Optional[str] = None,
+        on_log_chunk: Optional[callable] = None,
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
             try:
@@ -354,9 +355,31 @@ class GeminiCLIBridge(BaseBridge):
                         stderr=asyncio.subprocess.PIPE,
                     )
 
-                    stdout_bytes, stderr_bytes = await proc.communicate()
-                    out_str = stdout_bytes.decode(errors="ignore")
-                    err_str = stderr_bytes.decode(errors="ignore")
+                    # Real-time streaming
+                    out_chunks = []
+                    err_chunks = []
+
+                    async def read_stream(stream, chunks, is_err=False):
+                        while True:
+                            data = await stream.read(4096)
+                            if not data:
+                                break
+                            text = data.decode(errors="ignore")
+                            chunks.append(text)
+                            if on_log_chunk:
+                                try:
+                                    on_log_chunk(text, is_err=is_err)
+                                except Exception:
+                                    pass
+
+                    await asyncio.gather(
+                        read_stream(proc.stdout, out_chunks),
+                        read_stream(proc.stderr, err_chunks, is_err=True)
+                    )
+                    await proc.wait()
+
+                    out_str = "".join(out_chunks)
+                    err_str = "".join(err_chunks)
 
                     is_api_error = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "429" in out_str or "RESOURCE_EXHAUSTED" in out_str
 
@@ -368,10 +391,14 @@ class GeminiCLIBridge(BaseBridge):
                             )
                             cmd = fallback_cmd
                             tried_model_fallback = True
+                            if on_log_chunk:
+                                on_log_chunk("\n--- RETRYING WITH DEFAULT MODEL ---\n", is_err=True)
                             continue
                         if is_api_error:
                             self._log(f"RETRY: Attempt {attempt + 1} hit 429. Backing off {backoff}s...")
                             if attempt < max_retries - 1:
+                                if on_log_chunk:
+                                    on_log_chunk(f"\n--- HIT 429, RETRYING IN {backoff}s (Attempt {attempt+1}/{max_retries}) ---\n", is_err=True)
                                 await asyncio.sleep(backoff)
                                 backoff *= 2
                                 continue
@@ -393,6 +420,8 @@ class GeminiCLIBridge(BaseBridge):
                     if is_api_error or api_error_summary or top_level_empty_response:
                         self._log(f"RETRY: API Error or Empty output matching criteria. Attempt {attempt + 1}. Backing off {backoff}s... Summary: {api_error_summary}")
                         if attempt < max_retries - 1:
+                            if on_log_chunk:
+                                on_log_chunk(f"\n--- EMPTY OR ERROR PAYLOAD, RETRYING IN {backoff}s (Attempt {attempt+1}/{max_retries}) ---\n", is_err=True)
                             await asyncio.sleep(backoff)
                             backoff *= 2
                             continue
@@ -405,6 +434,8 @@ class GeminiCLIBridge(BaseBridge):
                     if not response_text:
                         self._log(f"RETRY: gemini returned an empty response body. Attempt {attempt + 1}. Backing off {backoff}s...")
                         if attempt < max_retries - 1:
+                            if on_log_chunk:
+                                on_log_chunk(f"\n--- EMPTY RESPONSE TEXT, RETRYING IN {backoff}s (Attempt {attempt+1}/{max_retries}) ---\n", is_err=True)
                             await asyncio.sleep(backoff)
                             backoff *= 2
                             continue
@@ -419,7 +450,7 @@ class GeminiCLIBridge(BaseBridge):
                 except Exception as exc:
                     self._log(f"EXCEPTION: {exc}")
                     if attempt == max_retries - 1:
-                        return False, f"Maximum retries exceeded with exception: {exc}\n--- STDOUT ---\n{out_str[:2000] if 'out_str' in locals() else ''}\n--- STDERR ---\n{err_str[:2000] if 'err_str' in locals() else ''}"
+                        return False, f"Maximum retries exceeded with exception: {exc}\n--- STDOUT ---\n{out_str if 'out_str' in locals() else ''}\n--- STDERR ---\n{err_str if 'err_str' in locals() else ''}"
                     await asyncio.sleep(backoff)
                     backoff *= 2
 

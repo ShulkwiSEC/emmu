@@ -50,7 +50,20 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 | `start_mobile_lab` | `(target_id)` | Starts the selected mobile runtime profile: `redroid`, `usb_device`, or legacy docker-android |
 | `stop_mobile_lab` | `(target_id)` | Stops or detaches the active mobile runtime |
 | `mobile_adb_command` | `(target_id, command, capture_output=True)` | Runs ADB against the active runtime or attached phone |
-| `mobile_app_action` | `(target_id, action, value="", extra="")` | High-level runtime helpers such as install, uninstall, launch, start activity, force-stop, clear data, tap, text, swipe, screenshot, or shell |
+| `mobile_get_screen_size` | `(target_id)` | Returns pixel dimensions: `{"width": 1080, "height": 2400, "scale": 1.0}` |
+| `mobile_get_orientation` | `(target_id)` | Returns `portrait` or `landscape` |
+| `mobile_set_orientation` | `(target_id, orientation)` | `orientation`: portrait | landscape |
+| `mobile_list_apps` | `(target_id)` | Lists all launcher apps with package names |
+| `mobile_list_elements_on_screen` | `(target_id)` | Returns JSON list of UI elements with coordinates, text, and labels |
+| `mobile_click_on_screen_at_coordinates` | `(target_id, x: int, y: int)` | Sends a tap event to specific coordinates |
+| `mobile_double_tap_on_screen` | `(target_id, x: int, y: int)` | Sends two rapid tap events |
+| `mobile_long_press_on_screen_at_coordinates` | `(target_id, x: int, y: int, duration_ms: int = 1000)` | Simulates a long press |
+| `mobile_swipe_on_screen` | `(target_id, direction: str, x: int = None, y: int = None, distance: int = 400)` | direction: `up\|down\|left\|right` |
+| `mobile_type_keys` | `(target_id, text: str, submit: bool = False)` | Types text; `submit=True` sends ENTER |
+| `mobile_open_url` | `(target_id, url: str)` | Opens URL via VIEW intent |
+| `mobile_start_screen_recording` | `(target_id, output: str = "", time_limit: int = 180)` | Starts .mp4 capture to lab artifacts |
+| `mobile_stop_screen_recording` | `(target_id)` | Finalizes recording and returns artifact path |
+| `mobile_app_action` | `(target_id, action, value="", extra="")` | Legacy dispatcher: install, uninstall, launch, force-stop, clear-data, tap, text, swipe, screenshot, etc. |
 | `mobile_frida_command` | `(target_id, action, script_path="", package_name="")` | Frida status, ps, spawn, attach, and script execution helpers |
 | `mobile_collect_artifact` | `(target_id, artifact_type)` | Collects screenshots, UI XML, logcat, and package/runtime evidence into the workspace |
 | `get_mobile_ai_informations` | `(target_id)` | Returns structured exploit drafts, Frida notes, and runtime validation records |

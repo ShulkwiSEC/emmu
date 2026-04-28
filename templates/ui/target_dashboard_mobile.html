@@ -1249,6 +1249,7 @@ body::before {
           <div class="ide-title-mid">EMMU · Code Explorer</div>
           <div class="ide-toolbar">
             <span id="ide-badge" class="ide-badge">READ-ONLY</span>
+            <button onclick="togglePreview()" id="preview-btn" class="btn btn-ghost btn-xs">👁️ Preview</button>
             <button onclick="toggleRO()" id="ro-btn" class="btn btn-ghost btn-xs ide-hide-xs">🔓</button>
             <button onclick="saveFile()" class="btn btn-ghost btn-xs ide-hide-xs" style="color:var(--gt-green);">💾</button>
             <button onclick="openAi()" class="btn btn-ai btn-xs">🤖 AI</button>
@@ -1293,6 +1294,9 @@ body::before {
               <div class="ide-welcome-sub">Select a file to begin</div>
             </div>
             <div id="monaco-container"></div>
+            <div id="preview-container" style="display:none; flex:1; overflow:auto; background:white; color:black; padding:1.5rem; position:relative;">
+              <!-- Dynamic content: img, div for md, or iframe for html -->
+            </div>
             <div class="ide-term" id="ide-term">
               <div class="ide-term-bar" onclick="toggleTerm()">
                 <div class="ide-term-label"><span class="ide-term-pip"></span>Terminal</div>
@@ -1400,6 +1404,18 @@ body::before {
             </div>
           </div>
           <div class="gt-ai-timeline" id="ai-timeline"></div>
+        </div>
+        <div class="gt-card gt-ai-card" style="grid-column: 1 / -1;">
+          <div class="gt-ai-head">
+            <div>
+              <div class="gt-ai-title">Bridge Execution Logs</div>
+              <div class="gt-ai-sub">Raw subprocess output from the AI bridge (Real-time)</div>
+            </div>
+            <div class="gt-ai-actions">
+              <button class="btn btn-ghost btn-xs" onclick="clearBridgeLogs()">Clear</button>
+            </div>
+          </div>
+          <div class="gt-mini-log" id="bridge-logs-container" style="height: 300px; background: #040608; color: #a78bfa; font-size: 0.65rem; padding: 1rem;"></div>
         </div>
       </div>
     </div>
@@ -1690,13 +1706,65 @@ body::before {
     return response.json();
   }
 
+  let previewMode = false;
+  const PREVIEW_EXTS = ['md', 'markdown', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'html', 'htm'];
+
+  function togglePreview() {
+    if (!window._path) { toast('No file open','error'); return; }
+    previewMode = !previewMode;
+    const btn = document.getElementById('preview-btn');
+    btn.textContent = previewMode ? '⌨️ Code' : '👁️ Preview';
+    btn.classList.toggle('btn-primary', previewMode);
+    
+    document.getElementById('monaco-container').style.display = previewMode ? 'none' : 'block';
+    document.getElementById('preview-container').style.display = previewMode ? 'block' : 'none';
+    
+    if (previewMode) updatePreview();
+    else editor?.layout();
+  }
+
+  async function updatePreview() {
+    if (!window._path) return;
+    const container = document.getElementById('preview-container');
+    const ext = window._path.split('.').pop().toLowerCase();
+    
+    if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext)) {
+      container.innerHTML = `<div style="display:flex; justify-content:center; align-items:center; min-height:100%;">
+        <img src="/api/targets/${TARGET_ID}/raw-file?path=${encodeURIComponent(window._path)}&t=${Date.now()}" 
+             style="max-width:100%; max-height:100%; object-fit:contain; box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+      </div>`;
+    } else if (ext === 'md' || ext === 'markdown') {
+      const content = editor.getValue();
+      container.innerHTML = `<div class="gt-finding-md" style="background:white; color:#1e293b; padding:2rem; border-radius:0; border:none; max-width:800px; margin:0 auto; box-shadow:0 4px 20px rgba(0,0,0,0.05);">
+        ${marked.parse(content)}
+      </div>`;
+    } else if (ext === 'html' || ext === 'htm') {
+      container.innerHTML = `<iframe src="/api/targets/${TARGET_ID}/raw-file?path=${encodeURIComponent(window._path)}" 
+              style="width:100%; height:100%; border:none; background:white;"></iframe>`;
+    } else {
+      container.innerHTML = `<div style="padding:2rem; color:#64748b; text-align:center; font-family:var(--gt-mono);">
+        <div style="font-size:2rem; margin-bottom:1rem;">🚫</div>
+        No preview available for .${ext} files
+      </div>`;
+    }
+  }
+
   function applyEditorFileState(path, content, lang, exp, openTabEntry) {
     const label = path.split('/').pop();
+    const ext = path.split('.').pop().toLowerCase();
+    
+    // Auto-switch preview if it's an image
+    const isImg = ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext);
+    if (isImg && !previewMode) togglePreview();
+    else if (!isImg && previewMode && !['md', 'markdown', 'html', 'htm'].includes(ext)) togglePreview();
+
     editor.setValue(content || '');
     monaco.editor.setModelLanguage(editor.getModel(), lang);
     window._path = path;
     window._scriptPath = path;
     updateAiCtx();
+    if (previewMode) updatePreview();
+    
     document.getElementById('btn-run').style.display = exp ? 'inline-flex' : 'none';
     const badge = document.getElementById('ide-badge');
     badge.textContent = exp ? 'EXPLOIT' : 'SOURCE';
@@ -2163,6 +2231,16 @@ body::before {
     if (adbSerial) adbSerial.textContent = runtime.adb_serial || '—';
     if (lastArtifact) lastArtifact.textContent = runtime.last_artifact || '—';
 
+    const bridgeLogs = document.getElementById('bridge-logs-container');
+    if (bridgeLogs) {
+      const logs = runtime.bridge_logs || '';
+      if (bridgeLogs.textContent !== logs) {
+        const atBottom = bridgeLogs.scrollHeight - bridgeLogs.scrollTop <= bridgeLogs.clientHeight + 50;
+        bridgeLogs.textContent = logs;
+        if (atBottom) bridgeLogs.scrollTop = bridgeLogs.scrollHeight;
+      }
+    }
+
     let liveUrl = String(runtime.novnc_url || '').trim();
     if (!liveUrl) {
       const port = Number(runtime.novnc_port || 0);
@@ -2225,6 +2303,17 @@ body::before {
       await poll();
     } catch (err) {
       alert(`Mobile AI action failed: ${err.message}`);
+    }
+  }
+
+  async function clearBridgeLogs() {
+    try {
+      await fetch(`/api/targets/${TARGET_ID}/mobile-ai/clear-bridge-logs`, { method: 'POST' });
+      const container = document.getElementById('bridge-logs-container');
+      if (container) container.textContent = '';
+      await poll();
+    } catch (err) {
+      console.error('Failed to clear bridge logs', err);
     }
   }
 

@@ -74,6 +74,8 @@ def _default_mobile_ai_runtime() -> Dict[str, Any]:
         "started_at": 0.0,
         "stopped_at": 0.0,
         "error": "",
+        "bridge_logs": "",
+        "bridge_logs_raw": "",
     }
 
 class TargetManager:

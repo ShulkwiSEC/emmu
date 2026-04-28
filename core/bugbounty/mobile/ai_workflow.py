@@ -202,10 +202,35 @@ class MobileAIWorkflowManager:
                     """    main()\n"""
                 )
 
+    def _create_log_callback(self, target_id: str):
+        def _callback(chunk: str, is_err: bool = False):
+            # Update mobile_ai_runtime with bridge logs
+            # We use bridge_logs for readable output and bridge_logs_raw for everything
+            runtime = TARGET_MANAGER.get_target(target_id).get("mobile_ai_runtime") or {}
+            current_raw = runtime.get("bridge_logs_raw", "")
+            current_clean = runtime.get("bridge_logs", "")
+            
+            new_raw = (current_raw + chunk)[-100000:] # Keep last 100k
+            
+            # Clean chunk: remove terminal escape codes and some noise
+            clean_chunk = chunk
+            # Basic ANSI removal
+            import re
+            clean_chunk = re.sub(r'\x1b\[[0-9;]*[mGJK]', '', clean_chunk)
+            
+            new_clean = (current_clean + clean_chunk)[-50000:] # Keep last 50k
+            
+            TARGET_MANAGER.update_mobile_ai_runtime(target_id, {
+                "bridge_logs_raw": new_raw,
+                "bridge_logs": new_clean
+            })
+        return _callback
+
     async def _run_standard(
         self,
         prompt: str,
         *,
+        target_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -216,12 +241,14 @@ class MobileAIWorkflowManager:
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
+            on_log_chunk=self._create_log_callback(target_id),
         )
 
     async def _run_single_bridge(
         self,
         prompt: str,
         *,
+        target_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -233,9 +260,11 @@ class MobileAIWorkflowManager:
                 allowed_agent_ids=[],
                 allowed_bridge_ids=[allowed_bridge_ids[0]],
                 cwd=cwd,
+                on_log_chunk=self._create_log_callback(target_id),
             )
         return await self._run_standard(
             prompt,
+            target_id=target_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=[],
             cwd=cwd,
@@ -245,6 +274,7 @@ class MobileAIWorkflowManager:
         self,
         prompt: str,
         *,
+        target_id: str,
         target_name: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
@@ -263,6 +293,7 @@ class MobileAIWorkflowManager:
                     allowed_agent_ids=allowed_agent_ids,
                     allowed_bridge_ids=allowed_bridge_ids,
                     cwd=cwd,
+                    on_log_chunk=self._create_log_callback(target_id),
                 )
                 for sub_prompt in prompts.values()
             ],
@@ -289,6 +320,7 @@ class MobileAIWorkflowManager:
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
+            on_log_chunk=self._create_log_callback(target_id),
         )
         provider_label = provider or ", ".join([p for p in providers if p]) or "collaborative_swarm"
         return ok, reply, provider_label
@@ -297,6 +329,7 @@ class MobileAIWorkflowManager:
         self,
         prompt: str,
         *,
+        target_id: str,
         target_name: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
@@ -314,6 +347,7 @@ class MobileAIWorkflowManager:
             allowed_bridge_ids=allowed_bridge_ids,
             prefer_internal_agents=True,
             cwd=cwd,
+            on_log_chunk=self._create_log_callback(target_id),
         )
         if not ok_plan:
             return ok_plan, plan_reply, plan_provider
@@ -329,6 +363,7 @@ class MobileAIWorkflowManager:
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
+            on_log_chunk=self._create_log_callback(target_id),
         )
         if not ok_exec:
             return ok_exec, exec_reply, exec_provider
@@ -346,6 +381,7 @@ class MobileAIWorkflowManager:
         mode: str,
         prompt: str,
         *,
+        target_id: str,
         target_name: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
@@ -355,6 +391,7 @@ class MobileAIWorkflowManager:
         if clean_mode == "single_bridge":
             return await self._run_single_bridge(
                 prompt,
+                target_id=target_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -362,6 +399,7 @@ class MobileAIWorkflowManager:
         if clean_mode == "collaborative_swarm":
             return await self._run_collaborative_swarm(
                 prompt,
+                target_id=target_id,
                 target_name=target_name,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
@@ -370,6 +408,7 @@ class MobileAIWorkflowManager:
         if clean_mode == "emmuaterasu":
             return await self._run_emmuaterasu(
                 prompt,
+                target_id=target_id,
                 target_name=target_name,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
@@ -377,6 +416,7 @@ class MobileAIWorkflowManager:
             )
         return await self._run_standard(
             prompt,
+            target_id=target_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
@@ -457,6 +497,7 @@ class MobileAIWorkflowManager:
             ok, reply, provider = await self._execute_mode(
                 config.get("workflow_mode", "standard"),
                 prompt,
+                target_id=target_id,
                 target_name=target_name,
                 allowed_agent_ids=allowed_agents,
                 allowed_bridge_ids=allowed_bridges,

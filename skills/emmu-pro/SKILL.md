@@ -92,6 +92,32 @@ stop_mobile_lab(target_id)
 mobile_adb_command(target_id, command, capture_output=True)
   → execute ADB commands against the runtime emulator
 
+mobile_list_elements_on_screen(target_id)
+  → returns a structured JSON list of UI elements with coordinates, text, and labels
+  → PREFER this over raw uiautomator artifact for interaction planning
+
+mobile_click_on_screen_at_coordinates(target_id, x, y)
+mobile_double_tap_on_screen(target_id, x, y)
+mobile_long_press_on_screen_at_coordinates(target_id, x, y, duration_ms=1000)
+mobile_swipe_on_screen(target_id, direction, x=None, y=None, distance=400)
+  → direction: up | down | left | right
+  → if x/y are None, swipes from center
+
+mobile_type_keys(target_id, text, submit=False)
+  → types text into focused element, optionally sends ENTER
+
+mobile_open_url(target_id, url)
+  → opens URL in the device browser (Android VIEW intent)
+
+mobile_get_screen_size(target_id)
+mobile_get_orientation(target_id)
+mobile_set_orientation(target_id, orientation)
+  → orientation: portrait | landscape
+
+mobile_start_screen_recording(target_id, output="", time_limit=180)
+mobile_stop_screen_recording(target_id)
+  → captures .mp4 video of the session into the lab artifacts
+
 mobile_app_action(target_id, action, value="", extra="")
   → high-level app lifecycle and interaction actions
   → use for install, uninstall, launch, force-stop, clear-data, taps, text, keyevents, screenshots
@@ -123,8 +149,7 @@ add_mobile_pattern(category_id, pattern_id, regex, description)
 - The autonomous mobile AI workflow starts only after static scan completes.
 - Keep all runtime evidence, scripts, dumps, and reports inside the target workspace.
 - `mobile_ai_events` and dashboard logs must stay operator-facing. Do not treat them as raw chain-of-thought storage.
-- Prefer the mobile lab tools over ad hoc shell assumptions when operating emulator, ADB, or Frida from an agent.
-- `mobile_ai_device_serial` can pin execution to a specific plugged-in phone when the profile is `usb_device`.
+- Prefer the granular interaction tools (`mobile_click_on_screen_at_coordinates`, etc.) over raw `mobile_app_action` for readability.
 - If the APK exists but the package is not installed, install it yourself before declaring the app unavailable.
 - Runtime validation should include exploit debugging, not just static reasoning. Save Frida hooks and exploit helpers as real files under the target workspace.
 - Do not save a confirmed mobile finding unless exploit evidence is written and saved, or a confirmed `AI Informations` record already contains that exploit evidence.
@@ -339,10 +364,18 @@ notify_discord(
 5. **Keep the EMMU dashboard in sync.**
    During manual workflows, call `update_target_status()` regularly so the UI reflects real progress.
 
-6. **Notify intentionally.**
+6. Notify intentionally.
    Discord for confirmed vulns and milestones. notify_user as fallback.
 
-7. **MCP registration failures are a schema problem, not a tool body problem.**
+7. The "Mobile Interaction Loop" for Agents:
+   - Call `mobile_get_screen_size()` to understand the canvas.
+   - Call `mobile_list_elements_on_screen()` to find interactive components.
+   - Call `mobile_collect_artifact(artifact_type="screenshot")` or `mobile_app_action(action="screenshot")` to see the current state visually.
+   - Use `mobile_click_on_screen_at_coordinates()` or `mobile_type_keys()` to interact.
+   - Repeat.
+
+8. MCP registration failures are a schema problem, not a tool body problem.
+
    Inspect `scripts/mcp_emmu_server.py` — check proxy `__signature__`, `__annotations__`, and Pydantic schema generation first.
 
 ---

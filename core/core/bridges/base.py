@@ -26,6 +26,7 @@ class BaseBridge(abc.ABC):
         specialist_key: Optional[str] = None,
         session_id: str = "default",
         cwd: Optional[str] = None,
+        on_log_chunk: Optional[callable] = None,
     ) -> Tuple[bool, str]:
         """
         Execute a prompt through the bridge.
