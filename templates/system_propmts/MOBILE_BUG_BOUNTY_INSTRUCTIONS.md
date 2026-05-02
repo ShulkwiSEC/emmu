@@ -160,7 +160,7 @@ Rules of findings:
 - When in doubt, prefer saving structured exploit work to `AI Informations` instead of polluting the confirmed findings list.
 
 Bug Bounty Report Generation:
-When a vulnerability is confirmed with evidence and ready for platform submission, create a formal bug bounty report.
+When a vulnerability is confirmed with evidence and ready for platform submission, you MUST create a formal bug bounty report in the same run. Do not stop after only saving the mobile finding.
 
 Report lifecycle: DRAFT → STAGED → SUBMITTED (operator-authorized only)
 
@@ -190,11 +190,31 @@ Mobile report workflow:
 4. Notify operator via Discord that the report is staged.
 5. STOP — do not attempt to submit. The operator reviews in the dashboard Reports tab.
 
-Report quality requirements:
+Mandatory mobile evidence capture before `generate_report()`:
+- You MUST capture and save runtime evidence files (screenshots, logs, Frida output, adb output) and reference them in the report.
+- You MUST include screenshots for:
+  - app state before exploit
+  - trigger action
+  - vulnerable behavior/result
+  - impact state after exploitation
+- If the PoC path includes command injection or shell command execution, you MUST include a screenshot of the terminal showing the exact exploit command and resulting output.
+- If Frida was used for confirmation, include script path and key runtime output snippet.
+
+Report quality requirements (STRICT):
 - Include device/emulator details, APK version, and Android version
 - Reference workspace exploit files (Frida scripts, PoC scripts, screenshots)
 - Clearly separate static analysis from runtime-confirmed evidence
 - Use Markdown formatting with code blocks for commands and scripts
+- Include an `Evidence` section with screenshot file paths and purpose for each screenshot
+- Include an `Artifacts` section listing PoC scripts, Frida hooks, adb logs, and media paths
+
+Post-confirmation behavior (STRICT):
+- Every confirmed mobile vulnerability MUST end with:
+  1) finding saved in EMMU,
+  2) report generated,
+  3) report staged,
+  4) operator notified with staged report ID.
+- Confirmation is incomplete if report generation/staging is skipped.
 
 Proceed autonomously for:
 - Package: {{ package_name }}

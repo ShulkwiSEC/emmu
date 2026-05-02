@@ -320,6 +320,45 @@ submit_report_to_platform(report_id, confirm_send=False)
 - Always stage before submission; always include vulnerability_information in Markdown
 - Reports are stored as JSON files in `workspace/reports/`
 
+**CRITICAL: Post-confirmation enforcement**
+- A confirmed vulnerability is incomplete unless ALL are done in the same run:
+  1) finding saved in EMMU
+  2) report generated
+  3) report staged
+  4) operator notified with staged report ID
+- If PoC includes command execution/command injection, evidence MUST include a terminal screenshot that shows exploit command + output.
+
+**Report input schema (agent contract):**
+```
+{
+  "title": "string (specific vuln title)",
+  "platform": "hackerone | intigriti",
+  "program_handle": "string (program slug/handle)",
+  "vulnerability_information": "markdown (required)",
+  "severity_rating": "none | low | medium | high | critical",
+  "impact": "string (required for quality)",
+  "source_type": "web | mobile | oec",
+  "source_target_id": "string",
+  "finding_id": "string (optional but recommended)",
+  "weakness_id": "int (optional, HackerOne)",
+  "structured_scope_id": "int (optional, HackerOne)"
+}
+```
+
+**Required `vulnerability_information` structure (Markdown):**
+- `## Summary`
+- `## Preconditions`
+- `## Steps to Reproduce`
+- `## PoC` (requests/responses/commands/scripts)
+- `## Evidence` (screenshots + what each proves)
+- `## Artifacts` (workspace file paths)
+- `## Impact`
+- `## Mitigation`
+
+**Report templates (must use):**
+- Canonical template: `templates/system_propmts/REPORT_TEMPLATE.md`
+- Example quality bar: `templates/system_propmts/REPORT_TEMPLATE_EXAMPLE.md`
+
 ### Platform Intelligence
 
 ```

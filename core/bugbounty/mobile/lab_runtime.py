@@ -574,7 +574,7 @@ class MobileLabRuntimeManager:
         return {
             "enabled": bool(config.get("mobile_ai_enabled")),
             "status": status,
-            "lab_profile": config.get("mobile_ai_lab_profile", "redroid"),
+            "lab_profile": config.get("mobile_ai_lab_profile", "usb_device"),
             "runtime_base": config.get("mobile_ai_runtime_base", "wsl2_linux"),
             "overlay_mode": config.get("mobile_ai_overlay_mode", "side_timeline"),
             "device_source": device_source,
@@ -614,7 +614,7 @@ class MobileLabRuntimeManager:
             target_id,
             config,
             status="error",
-            device_source=str(config.get("mobile_ai_lab_profile") or "redroid"),
+            device_source=str(config.get("mobile_ai_lab_profile") or "usb_device"),
             adb_serial="",
             current_action=current_action,
             current_tool=tool,
@@ -1021,7 +1021,7 @@ class MobileLabRuntimeManager:
                 self._append_runtime_log(target_id, "start_lab skipped because runtime is already running")
                 return runtime
 
-            profile = str(config.get("mobile_ai_lab_profile") or "redroid").strip().lower()
+            profile = str(config.get("mobile_ai_lab_profile") or "usb_device").strip().lower()
             if str(config.get("mobile_ai_device_serial") or "").strip() and profile == "redroid":
                 self._append_runtime_log(
                     target_id,

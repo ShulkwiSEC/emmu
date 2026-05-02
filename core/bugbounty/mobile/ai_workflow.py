@@ -154,7 +154,7 @@ class MobileAIWorkflowManager:
             discord_logs_channel=config.get("discord_logs_channel", ""),
             operator_notes=config.get("operator_notes", ""),
             novnc_url=novnc_url,
-            lab_profile=config.get("mobile_ai_lab_profile", "redroid"),
+            lab_profile=config.get("mobile_ai_lab_profile", "usb_device"),
             runtime_base=config.get("mobile_ai_runtime_base", "wsl2_linux"),
             device_serial=config.get("mobile_ai_device_serial", ""),
             active_device_serial=active_serial,

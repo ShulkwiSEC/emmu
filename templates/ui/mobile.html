@@ -307,29 +307,21 @@
 
         <label class="ma-label" style="margin-top:.95rem">WORKFLOW</label>
         <select name="workflow_mode" class="ma-select ma-select--full">
-          <option value="standard">Standard — one focused autonomous operator</option>
-          <option value="collaborative_swarm">Collaborative Swarm — parallel specialists then merge</option>
-          <option value="single_bridge">Single Bridge — force one bridge/backend only</option>
-          <option value="emmuaterasu">Emmuaterasu — aggressive autonomous planning + execution</option>
+          <option value="standard">Standard (recommended)</option>
+          <option value="collaborative_swarm">Collaborative Swarm</option>
+          <option value="single_bridge">Single Bridge</option>
+          <option value="emmuaterasu">Emmuaterasu</option>
         </select>
+        <input type="hidden" name="mobile_ai_lab_profile" value="usb_device">
+        <input type="hidden" name="mobile_ai_runtime_base" value="wsl2_linux">
+        <input type="hidden" name="mobile_ai_overlay_mode" value="side_timeline">
 
-        <div class="ma-ai-grid">
-          <label class="ma-field">
-            <span class="ma-label">LAB PROFILE</span>
-            <select name="mobile_ai_lab_profile" id="mobile-ai-lab-profile" class="ma-select ma-select--full">
-              <option value="redroid">redroid container + host ADB + live preview</option>
-              <option value="usb_device">Physical Android device via ADB + live preview</option>
-              <option value="android-emulator-frida">Legacy docker-android + noVNC</option>
-            </select>
-          </label>
-          <label class="ma-field">
-            <span class="ma-label">RUNTIME BASE</span>
-            <select name="mobile_ai_runtime_base" class="ma-select ma-select--full">
-              <option value="wsl2_linux">WSL2/Linux Docker runtime</option>
-              <option value="windows_wsl2">Windows host with WSL2 coordination</option>
-              <option value="host_agnostic">Host agnostic experimental</option>
-            </select>
-          </label>
+        <div class="ma-ai-box" style="margin-bottom:.8rem;">
+          <div class="ma-label" style="margin-bottom:.35rem;">ROOTED LAB MODE</div>
+          <div class="ma-hint">
+            Locked to rooted ADB device mode for reliability (physical phone or rooted emulator exposed over ADB).
+            Run device commands from Windows with <code>kali run adb devices</code>.
+          </div>
         </div>
 
         <div class="ma-ai-grid">
@@ -341,19 +333,12 @@
               <option value="{{ device.serial }}">{{ device.label }}</option>
               {% endfor %}
             </select>
-            <div class="ma-hint">Used for the `Physical Android device` profile. If empty, EMMU picks the first ready device.</div>
+            <div class="ma-hint">Optional. Leave empty to auto-pick the first ready rooted ADB device.</div>
           </label>
           <div class="ma-field" style="display:flex; align-items:end;">
             <button type="button" class="ma-btn ma-btn--ghost" onclick="refreshMobileDeviceOptions()">↻ REFRESH DEVICES</button>
           </div>
         </div>
-
-        <label class="ma-label">VISUALIZATION</label>
-        <select name="mobile_ai_overlay_mode" class="ma-select ma-select--full">
-          <option value="side_timeline">Side timeline beside live view</option>
-          <option value="both">Side timeline plus lightweight frame annotations</option>
-          <option value="on_frame_overlay">Frame overlay focused monitor</option>
-        </select>
 
         <div class="ma-ai-grid">
           <label class="ma-field">
@@ -438,14 +423,6 @@ function applyMobileDeviceOptions(devices){
   });
   select.innerHTML = base.join('');
 }
-function syncMobileAiProfileWithDeviceSelection(){
-  const profile = document.getElementById('mobile-ai-lab-profile');
-  const device = document.getElementById('mobile-ai-device-serial');
-  if(!profile || !device) return;
-  if(device.value && profile.value === 'redroid'){
-    profile.value = 'usb_device';
-  }
-}
 async function refreshMobileDeviceOptions(){
   try{
     const r = await fetch('/api/mobile-ai/devices');
@@ -459,11 +436,6 @@ async function refreshMobileDeviceOptions(){
 function openModal(){document.getElementById('addModal').style.display='flex';setAddMode('package');switchTargetPane('analysis');refreshMobileDeviceOptions();setTimeout(()=>document.getElementById('packageInput').focus(),50);}
 function closeModal(){document.getElementById('addModal').style.display='none';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
-document.addEventListener('change', e => {
-  if(e.target && e.target.id === 'mobile-ai-device-serial'){
-    syncMobileAiProfileWithDeviceSelection();
-  }
-});
 
 let currentStatusFilter='all';
 function setStatusFilter(status,btn){

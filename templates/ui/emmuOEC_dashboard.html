@@ -1860,7 +1860,7 @@ window.addEventListener('orientationchange',()=>{setTimeout(setVH,200);});
 .vsc-kv-row strong { font:700 .58rem var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-secondary); }
 .vsc-kv-row span { font:.8rem var(--font-ui);color:var(--text-primary);overflow-wrap:anywhere; }
 .vsc-inline-actions { display:flex;flex-wrap:wrap;gap:.5rem; }
-.vsc-finding-preview { padding:.95rem 1rem;min-height:240px; }
+.vsc-finding-preview { padding:1rem 1.05rem; min-height:240px; border:1px solid rgba(255,255,255,.08); border-radius:.85rem; background:rgba(15,23,42,.55); }
 .vsc-finding-output-wrap { padding:.8rem 1rem 1rem; }
 .vsc-evidence--tall { min-height:240px;max-height:520px; }
 
@@ -1971,18 +1971,18 @@ textarea.vsc-input { min-height:90px;resize:vertical; }
 .vsc-msg__markdown > :first-child { margin-top:0; }
 .vsc-msg__markdown > :last-child { margin-bottom:0; }
 .vsc-msg__markdown p,.vsc-msg__markdown ul,.vsc-msg__markdown ol,.vsc-msg__markdown blockquote,.vsc-msg__markdown pre,.vsc-msg__markdown table { margin:.7rem 0; }
-.vsc-msg__markdown h1,.vsc-msg__markdown h2,.vsc-msg__markdown h3,.vsc-msg__markdown h4 { margin:.95rem 0 .5rem;color:var(--text-primary);line-height:1.25; }
+.vsc-msg__markdown h1,.vsc-msg__markdown h2,.vsc-msg__markdown h3,.vsc-msg__markdown h4 { margin:.95rem 0 .5rem;color:var(--text-primary);line-height:1.25; border-bottom:1px solid rgba(255,255,255,.08); padding-bottom:.25rem; }
 .vsc-msg__markdown ul,.vsc-msg__markdown ol { padding-left:1.2rem; }
 .vsc-msg__markdown li { margin:.2rem 0; }
 .vsc-msg__markdown a { color:#8fd5ff;text-decoration:none; }
 .vsc-msg__markdown a:hover { text-decoration:underline; }
-.vsc-msg__markdown code { padding:.12rem .34rem;border-radius:5px;background:rgba(255,255,255,.06);font:.72rem var(--font-mono);color:#9fe5ff; }
-.vsc-msg__markdown pre { overflow:auto;-webkit-overflow-scrolling:touch;padding:.8rem .9rem;border-radius:.85rem;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.06); }
-.vsc-msg__markdown pre code { padding:0;background:transparent;color:#bfdcff; }
-.vsc-msg__markdown blockquote { padding:.7rem .85rem;border-left:3px solid rgba(59,130,246,.5);background:rgba(59,130,246,.06);border-radius:.7rem;color:#d9e9ff; }
-.vsc-msg__markdown table { width:100%;border-collapse:collapse;display:block;overflow:auto;-webkit-overflow-scrolling:touch; }
-.vsc-msg__markdown th,.vsc-msg__markdown td { padding:.5rem .65rem;border:1px solid rgba(255,255,255,.08);text-align:left; }
-.vsc-msg__markdown th { background:rgba(255,255,255,.04);color:var(--text-primary); }
+.vsc-msg__markdown code { padding:.12rem .34rem;border-radius:5px;background:rgba(255,255,255,.08);font:.72rem var(--font-mono);color:#c7e7ff; border:1px solid rgba(255,255,255,.06); }
+.vsc-msg__markdown pre { overflow:auto;-webkit-overflow-scrolling:touch;padding:.8rem .9rem;border-radius:.85rem;background:rgba(2,6,23,.9);border:1px solid rgba(255,255,255,.1); }
+.vsc-msg__markdown pre code { padding:0;background:transparent;color:#cfe6ff; border:none; }
+.vsc-msg__markdown blockquote { padding:.7rem .85rem;border-left:3px solid rgba(96,165,250,.75);background:rgba(96,165,250,.08);border-radius:.7rem;color:#e1eeff; }
+.vsc-msg__markdown table { width:100%;border-collapse:collapse;display:block;overflow:auto;-webkit-overflow-scrolling:touch; border:1px solid rgba(255,255,255,.1); border-radius:.65rem; }
+.vsc-msg__markdown th,.vsc-msg__markdown td { padding:.5rem .65rem;border:1px solid rgba(255,255,255,.09);text-align:left; }
+.vsc-msg__markdown th { background:rgba(255,255,255,.06);color:var(--text-primary); }
 .vsc-msg__markdown .katex-display { overflow:auto hidden;padding:.2rem 0; }
 .vsc-msg__markdown .mermaid { display:block;overflow:auto;padding:.8rem;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.06);border-radius:.85rem; }
 .vsc-chat-dock { position:sticky;bottom:0;z-index:3;margin-top:auto;padding:.75rem 0 1rem;background:linear-gradient(180deg,rgba(13,17,23,0),rgba(13,17,23,.9) 18%,rgba(13,17,23,.98));backdrop-filter:blur(12px); }

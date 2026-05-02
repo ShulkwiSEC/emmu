@@ -1355,7 +1355,7 @@ def target_add():
         allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
         has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
         selected_device_serial = str(request.form.get("mobile_ai_device_serial") or "").strip()
-        selected_lab_profile = str(request.form.get("mobile_ai_lab_profile") or "redroid").strip() or "redroid"
+        selected_lab_profile = str(request.form.get("mobile_ai_lab_profile") or "usb_device").strip() or "usb_device"
         if selected_device_serial and selected_lab_profile == "redroid":
             selected_lab_profile = "usb_device"
         target_config = {
@@ -1970,7 +1970,7 @@ def api_target_settings_update(target_id):
     }
     if is_mobile:
         selected_device_serial = str(payload.get("mobile_ai_device_serial") or "").strip()
-        selected_lab_profile = str(payload.get("mobile_ai_lab_profile") or "redroid").strip() or "redroid"
+        selected_lab_profile = str(payload.get("mobile_ai_lab_profile") or "usb_device").strip() or "usb_device"
         if selected_device_serial and selected_lab_profile == "redroid":
             selected_lab_profile = "usb_device"
         config_patch.update(

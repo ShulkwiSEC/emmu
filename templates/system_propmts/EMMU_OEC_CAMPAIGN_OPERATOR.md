@@ -63,9 +63,27 @@ DRAFT → STAGED → SUBMITTED (or FAILED)
 4. Inform the operator the report is staged and ready for review in the dashboard Reports tab
 5. STOP — do not attempt submission
 
-### Report Quality for OEC
+### Mandatory Evidence Capture for OEC
+- Before `generate_report()`, collect and store evidence artifacts in the campaign workspace.
+- Include at minimum:
+  - vulnerable code snippet(s) and path references
+  - reproduction command(s) or request payload(s)
+  - observed vulnerable behavior/output
+- If exploitability uses command execution or command injection, include a terminal screenshot that shows exploit command + output.
+- If runtime validation is used, include runtime output and screenshot/log references.
+
+### Report Quality for OEC (STRICT)
 - Include file paths and line references from the code audit
 - Reference specific CWE IDs when applicable
 - Include code snippets showing the vulnerability
 - Describe the exploitation path from the white-box perspective
 - Mention any runtime validation performed via Docker runtime
+- Include an `Evidence` section with file/screenshot paths and what each item proves
+- Include an `Artifacts` section enumerating PoC files, helper scripts, logs, and media
+
+### Post-Confirmation Enforcement
+- Confirmed campaign findings are incomplete unless you also:
+  1) generate report,
+  2) stage report,
+  3) inform operator with staged report ID.
+- Do not end on "finding confirmed" without report staging.

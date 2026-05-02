@@ -2,6 +2,10 @@
 {% block title %}{{ target.domain }} - Web Dashboard{% endblock %}
 
 {% block content %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it-katex@2.0.3/dist/markdown-it-katex.min.js"></script>
 <style>
   /* ── Layout ─────────────────────────────────────────── */
   .emmu-layout {
@@ -647,6 +651,35 @@
   .empty-icon  { font-size: 2.25rem; opacity: 0.2; margin-bottom: 0.6rem; }
   .empty-title { font-size: 0.82rem; font-weight: 700; margin-bottom: 0.25rem; }
   .empty-sub   { font-size: 0.68rem; opacity: 0.5; }
+
+  .reports-board { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: .9rem; }
+  .reports-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; margin-bottom:.85rem; }
+  .reports-title-wrap { display:flex; align-items:center; gap:.55rem; }
+  .reports-title { font-size:.82rem; font-weight:800; color:var(--text-primary); }
+  .reports-total-badge { font-size:.55rem; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(96,165,250,.12); color:#93c5fd; border:1px solid rgba(96,165,250,.24); font-family:var(--font-mono); }
+  .reports-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:.5rem; margin-bottom:.8rem; }
+  .reports-stat-card { border:1px solid var(--border-color); border-radius:10px; background:rgba(255,255,255,.015); padding:.55rem .6rem; }
+  .reports-stat-label { font-size:.52rem; letter-spacing:.09em; text-transform:uppercase; color:var(--text-secondary); font-weight:700; margin-bottom:.1rem; }
+  .reports-stat-value { font-size:1.15rem; font-family:var(--font-mono); font-weight:800; }
+  .reports-list { display:flex; flex-direction:column; gap:.45rem; }
+  .report-issue-row { border:1px solid var(--border-color); border-radius:10px; padding:.62rem .72rem; background:rgba(255,255,255,.015); cursor:pointer; transition:.15s ease; }
+  .report-issue-row:hover { border-color:var(--border-hi); background:rgba(255,255,255,.03); transform:translateY(-1px); }
+  .report-issue-title { font-size:.74rem; font-weight:700; color:var(--text-primary); margin:0 0 .36rem; }
+  .report-issue-meta { display:flex; flex-wrap:wrap; gap:.3rem; }
+  .report-status-open { color:#fbbf24; }
+  .report-status-closed { color:#34d399; }
+  .report-detail-layout { display:flex; flex-direction:column; gap:.65rem; }
+  .report-preview-shell { border:1px solid var(--border-color); border-radius:10px; overflow:hidden; background:rgba(2,6,23,.35); }
+  .report-preview-toolbar { display:flex; gap:.35rem; padding:.48rem .56rem; border-bottom:1px solid var(--border-color); background:rgba(255,255,255,.02); }
+  .report-preview-pane { padding:.75rem; max-height:340px; overflow-y:auto; font-size:.7rem; color:var(--text-primary); white-space:pre-wrap; }
+  .report-markdown { color:var(--text-primary); line-height:1.6; }
+  .report-markdown h1,.report-markdown h2,.report-markdown h3,.report-markdown h4 { margin:.8rem 0 .45rem; }
+  .report-markdown code { padding:.12rem .3rem; border-radius:5px; background:rgba(255,255,255,.06); font-family:var(--font-mono); font-size:.68rem; }
+  .report-markdown pre { background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:.7rem; overflow:auto; }
+  .report-markdown pre code { background:transparent; padding:0; }
+  .report-markdown table { width:100%; border-collapse:collapse; display:block; overflow:auto; }
+  .report-markdown th,.report-markdown td { border:1px solid rgba(255,255,255,.12); padding:.4rem .55rem; text-align:left; }
+  .report-markdown blockquote { border-left:3px solid rgba(96,165,250,.6); background:rgba(96,165,250,.07); margin:.7rem 0; padding:.45rem .65rem; border-radius:6px; }
 
   /* Settings */
   .settings-shell { display: grid; gap: 0.85rem; }
@@ -1517,16 +1550,18 @@
 
 <!-- Reports -->
     <div id="tab-reports" class="tab-pane" style="display:none;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.7rem;">
-        <div style="display:flex;align-items:center;gap:0.5rem;">
-          <span style="font-size:1.1rem;">📝</span>
-          <span style="font-size:0.82rem;font-weight:700;color:var(--text-primary);">Bug Bounty Reports</span>
-          <span id="reports-total-badge" style="font-size:0.55rem;font-weight:700;padding:2px 7px;border-radius:20px;background:rgba(139,92,246,0.1);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);font-family:var(--font-mono);">0</span>
+      <div class="reports-board">
+        <div class="reports-head">
+          <div class="reports-title-wrap">
+            <span style="font-size:1rem;">📝</span>
+            <span class="reports-title">Bug Bounty Reports</span>
+            <span id="reports-total-badge" class="reports-total-badge">0</span>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="loadReportsTab()">↺ Refresh</button>
         </div>
-        <button class="btn btn-outline btn-sm" onclick="loadReportsTab()" style="border-color:rgba(139,92,246,0.25);color:#a78bfa;">↺ Refresh</button>
+        <div id="reports-stats-grid" class="reports-stats"></div>
+        <div id="reports-list" class="reports-list"></div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:0.5rem;margin-bottom:0.8rem;" id="reports-stats-grid"></div>
-      <div id="reports-list" style="display:flex;flex-direction:column;gap:0.45rem;"></div>
     </div>
 
     <!-- Reports Detail Modal -->
@@ -2665,6 +2700,26 @@
 
   // ── Reports Tab ─────────────────────────────────────────
   let reportsCache = [];
+  let reportPreviewMode = 'preview';
+
+  function getReportMarkdownRenderer() {
+    if (typeof window.markdownit !== 'function') return null;
+    if (!window.__reportMdWeb) {
+      const md = window.markdownit({ html: false, linkify: true, breaks: true, typographer: true });
+      if (typeof window.markdownitKatex === 'function') md.use(window.markdownitKatex);
+      window.__reportMdWeb = md;
+    }
+    return window.__reportMdWeb;
+  }
+
+  function renderReportMarkdown(raw) {
+    const source = String(raw || '');
+    const md = getReportMarkdownRenderer();
+    if (!md) return `<pre>${esc(source || '(No description)')}</pre>`;
+    const rendered = md.render(source || '(No description)');
+    if (window.DOMPurify) return window.DOMPurify.sanitize(rendered);
+    return rendered;
+  }
 
   async function loadReportsTab() {
     try {
@@ -2691,9 +2746,9 @@
       { label:'Staged', val:stats.staged, color:'#fbbf24' },
       { label:'Submitted', val:stats.submitted, color:'#34d399' },
       { label:'Failed', val:stats.failed, color:'#f87171' },
-    ].map(s => `<div style="background:var(--card-bg);border:1px solid var(--border-color);border-radius:8px;padding:0.6rem 0.75rem;text-align:center;">
-      <div style="font-size:0.5rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-secondary);font-weight:700;margin-bottom:0.15rem;">${s.label}</div>
-      <div style="font-size:1.3rem;font-weight:800;color:${s.color};font-family:var(--font-mono);">${s.val}</div>
+    ].map(s => `<div class="reports-stat-card">
+      <div class="reports-stat-label">${s.label}</div>
+      <div class="reports-stat-value" style="color:${s.color};">${s.val}</div>
     </div>`).join('');
 
     // List
@@ -2709,15 +2764,13 @@
       const statusColors = { draft:'#94a3b8', staged:'#fbbf24', submitted:'#34d399', failed:'#f87171' };
       const statusColor = statusColors[r.status]||'#94a3b8';
       const platIcon = (r.platform||'').includes('intigriti') ? '🛡️' : '🔺';
-      return `<div class="finding-card" style="border-left:3px solid ${statusColor};cursor:pointer;" onclick="viewReport('${esc(r.id)}')">
-        <div class="finding-head">
-          <div class="finding-name">${platIcon} ${esc(r.title||'Untitled')}</div>
-          <span class="sev-badge ${sevCls}">${sev.toUpperCase()}</span>
-        </div>
-        <div class="finding-meta" style="margin-top:0.3rem;">
+      return `<div class="report-issue-row" style="border-left:3px solid ${statusColor};" onclick="viewReport('${esc(r.id)}')">
+        <div class="report-issue-title">${platIcon} ${esc(r.title||'Untitled')}</div>
+        <div class="report-issue-meta">
           <span class="finding-chip" style="background:rgba(139,92,246,0.08);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);">${esc(r.platform||'hackerone')}</span>
           <span class="finding-chip">${esc(r.program_handle||'—')}</span>
-          <span class="finding-chip" style="color:${statusColor};">${(r.status||'draft').toUpperCase()}</span>
+          <span class="finding-chip ${(r.status||'draft') === 'submitted' ? 'report-status-closed' : 'report-status-open'}" style="color:${statusColor};">${(r.status||'draft').toUpperCase()}</span>
+          <span class="sev-badge ${sevCls}">${sev.toUpperCase()}</span>
           <span class="finding-chip" style="color:var(--text-secondary);">${r.created_at ? new Date(r.created_at).toLocaleDateString() : '—'}</span>
         </div>
       </div>`;
@@ -2731,16 +2784,30 @@
     const body = document.getElementById('report-modal-body');
     const acts = document.getElementById('report-modal-actions');
     body.innerHTML = `
-      <div style="margin-bottom:0.6rem;"><strong style="color:var(--text-primary);font-size:0.85rem;">${esc(r.title||'Untitled')}</strong></div>
+      <div class="report-detail-layout">
+      <div style="margin-bottom:0.2rem;"><strong style="color:var(--text-primary);font-size:0.85rem;">${esc(r.title||'Untitled')}</strong></div>
       <div style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-bottom:0.6rem;">
         <span class="finding-chip" style="background:rgba(139,92,246,0.08);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);">${esc(r.platform)}</span>
         <span class="finding-chip">${esc(r.program_handle||'—')}</span>
         <span class="sev-badge ${(r.severity_rating==='critical'||r.severity_rating==='high')?'sev-critical-b sev-high-b':r.severity_rating==='medium'?'sev-medium-b':'sev-info-b'}">${(r.severity_rating||'medium').toUpperCase()}</span>
       </div>
       <div style="font-size:0.68rem;color:var(--text-secondary);margin-bottom:0.5rem;"><strong>Status:</strong> ${(r.status||'draft').toUpperCase()} &nbsp;|&nbsp; <strong>Created:</strong> ${r.created_at||'—'}</div>
-      <div style="background:var(--bg-color);border:1px solid var(--border-color);border-radius:6px;padding:0.7rem;font-size:0.68rem;color:var(--text-primary);white-space:pre-wrap;max-height:300px;overflow-y:auto;">${esc(r.vulnerability_information||'(No description)')}</div>
+      <div class="report-preview-shell">
+        <div class="report-preview-toolbar">
+          <button class="btn btn-outline btn-sm" onclick="setReportPreviewMode('writeup')">Writeup</button>
+          <button class="btn btn-outline btn-sm" onclick="setReportPreviewMode('preview')">Preview</button>
+        </div>
+        <div id="report-writeup-raw" class="report-preview-pane" style="display:none;"></div>
+        <div id="report-writeup-preview" class="report-preview-pane report-markdown"></div>
+      </div>
       ${r.impact ? '<div style="margin-top:0.5rem;font-size:0.65rem;color:var(--text-secondary);"><strong>Impact:</strong> '+esc(r.impact)+'</div>' : ''}
+      </div>
     `;
+    const rawEl = document.getElementById('report-writeup-raw');
+    const previewEl = document.getElementById('report-writeup-preview');
+    if (rawEl) rawEl.textContent = String(r.vulnerability_information || '(No description)');
+    if (previewEl) previewEl.innerHTML = renderReportMarkdown(r.vulnerability_information || '(No description)');
+    setReportPreviewMode(reportPreviewMode);
     let btns = `<button class="btn btn-outline btn-sm" onclick="closeReportModal()">Close</button>`;
     if (r.status === 'draft' || r.status === 'staged') {
       btns += ` <button class="btn btn-outline btn-sm" style="color:#f87171;border-color:rgba(248,113,113,0.25);" onclick="deleteReportFromTab('${esc(r.id)}')">🗑 Delete</button>`;
@@ -2756,6 +2823,15 @@
   }
 
   function closeReportModal() { document.getElementById('report-detail-modal').hidden = true; }
+
+  function setReportPreviewMode(mode) {
+    reportPreviewMode = mode === 'writeup' ? 'writeup' : 'preview';
+    const rawEl = document.getElementById('report-writeup-raw');
+    const previewEl = document.getElementById('report-writeup-preview');
+    if (!rawEl || !previewEl) return;
+    rawEl.style.display = reportPreviewMode === 'writeup' ? 'block' : 'none';
+    previewEl.style.display = reportPreviewMode === 'preview' ? 'block' : 'none';
+  }
 
   async function deleteReportFromTab(id) {
     if (!confirm('Delete this report?')) return;

@@ -4,6 +4,10 @@
 {% block content %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/loader.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.0/dist/markdown-it.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/markdown-it-katex@2.0.3/dist/markdown-it-katex.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
 
@@ -293,6 +297,26 @@ body::before {
 .gt-empty-icon { font-size: 1.8rem; margin-bottom: 0.5rem; opacity: 0.25; }
 .gt-empty-title { font-size: 0.75rem; font-weight: 700; color: var(--gt-text-mid); margin-bottom: 0.2rem; }
 .gt-empty-sub { font-size: 0.62rem; opacity: 0.55; }
+
+.reports-board { padding: .65rem; }
+.reports-head { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.6rem; }
+.reports-title-wrap { display:flex; align-items:center; gap:.45rem; min-width:0; }
+.reports-title { font-size:.72rem; font-weight:800; color:var(--gt-text); }
+.reports-total-badge { font-size:.52rem; font-weight:700; padding:1px 6px; border-radius:999px; background:rgba(56,189,248,.12); color:var(--gt-cyan); border:1px solid rgba(56,189,248,.25); font-family:var(--gt-mono); }
+.reports-stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:.4rem; margin-bottom:.5rem; }
+.reports-stat-card { border:1px solid var(--gt-border); border-radius:8px; background:var(--gt-surface2); padding:.45rem .5rem; text-align:center; }
+.reports-stat-label { font-size:.44rem; text-transform:uppercase; letter-spacing:.1em; color:var(--gt-text-dim); font-family:var(--gt-mono); }
+.reports-stat-value { font-size:.95rem; font-family:var(--gt-mono); font-weight:800; }
+.report-issue-row { border:1px solid var(--gt-border); border-radius:10px; padding:.55rem .62rem; background:var(--gt-surface2); cursor:pointer; transition:var(--gt-t); }
+.report-issue-row:hover { border-color:var(--gt-border-mid); }
+.report-issue-title { font-size:.68rem; font-weight:700; color:var(--gt-text); margin-bottom:.3rem; }
+.report-issue-meta { display:flex; flex-wrap:wrap; gap:.25rem; }
+.report-preview-shell { border:1px solid var(--gt-border); border-radius:8px; overflow:hidden; background:var(--gt-bg); margin-top:.45rem; }
+.report-preview-toolbar { display:flex; gap:.3rem; padding:.4rem .5rem; border-bottom:1px solid var(--gt-border); background:var(--gt-surface2); }
+.report-preview-pane { padding:.6rem; max-height:260px; overflow-y:auto; font-size:.63rem; color:var(--gt-text); white-space:pre-wrap; }
+.report-markdown { line-height:1.6; }
+.report-markdown code { padding:.1rem .25rem; border-radius:4px; background:rgba(255,255,255,.07); font-family:var(--gt-mono); }
+.report-markdown pre { border:1px solid var(--gt-border); border-radius:7px; padding:.55rem; overflow:auto; background:rgba(0,0,0,.2); }
 
 /* ══ AI Agent ═══════════════════════════════════════════════ */
 .gt-ai-grid {
@@ -1369,7 +1393,7 @@ body::before {
           <div class="gt-ai-statusbar">
             <div class="gt-ai-pill" id="ai-runtime-status">IDLE</div>
             <div class="gt-ai-metric"><span>Workflow</span><strong>{{ ai_cfg.get('workflow_mode', 'standard') }}</strong></div>
-            <div class="gt-ai-metric"><span>Profile</span><strong>{{ ai_cfg.get('mobile_ai_lab_profile', 'redroid') }}</strong></div>
+            <div class="gt-ai-metric"><span>Profile</span><strong>{{ ai_cfg.get('mobile_ai_lab_profile', 'usb_device') }}</strong></div>
             <div class="gt-ai-metric"><span>Overlay</span><strong>{{ ai_cfg.get('mobile_ai_overlay_mode', 'side_timeline') }}</strong></div>
           </div>
           <div class="gt-ai-runtime-grid">
@@ -1450,16 +1474,18 @@ body::before {
     <!-- Reports -->
     <div id="tab-reports" class="tab-pane" style="display:none;">
       <div class="gt-card">
-        <div class="gt-findings-toolbar" style="justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:0.5rem;">
+        <div class="reports-board">
+        <div class="reports-head">
+          <div class="reports-title-wrap">
             <span style="font-size:0.95rem;">📝</span>
-            <span style="font-size:0.72rem;font-weight:700;color:var(--gt-text);">Bug Bounty Reports</span>
-            <span id="reports-total-badge" style="font-size:0.52rem;font-weight:700;padding:1px 6px;border-radius:20px;background:rgba(139,92,246,0.1);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);font-family:var(--gt-mono);">0</span>
+            <span class="reports-title">Bug Bounty Reports</span>
+            <span id="reports-total-badge" class="reports-total-badge">0</span>
           </div>
-          <button class="btn btn-ghost btn-xs" onclick="loadReportsTab()" style="color:#a78bfa;">↺ Refresh</button>
+          <button class="btn btn-ghost btn-xs" onclick="loadReportsTab()">↺ Refresh</button>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.4rem;padding:0.6rem;" id="reports-stats-grid"></div>
+        <div id="reports-stats-grid" class="reports-stats"></div>
         <div id="reports-list" class="gt-findings-list"></div>
+        </div>
       </div>
     </div>
 
@@ -2401,6 +2427,26 @@ body::before {
 
   // ── Reports Tab ───────────────────────────────────────
   let reportsCache = [];
+  let reportPreviewMode = 'preview';
+
+  function getReportMarkdownRenderer() {
+    if (typeof window.markdownit !== 'function') return null;
+    if (!window.__reportMdMobile) {
+      const md = window.markdownit({ html: false, linkify: true, breaks: true, typographer: true });
+      if (typeof window.markdownitKatex === 'function') md.use(window.markdownitKatex);
+      window.__reportMdMobile = md;
+    }
+    return window.__reportMdMobile;
+  }
+
+  function renderReportMarkdown(raw) {
+    const source = String(raw || '');
+    const md = getReportMarkdownRenderer();
+    if (!md) return `<pre>${esc(source || '(No description)')}</pre>`;
+    const rendered = md.render(source || '(No description)');
+    if (window.DOMPurify) return window.DOMPurify.sanitize(rendered);
+    return rendered;
+  }
 
   async function loadReportsTab() {
     try {
@@ -2426,9 +2472,9 @@ body::before {
       { label:'Staged', val:stats.staged, color:'var(--gt-amber)' },
       { label:'Submitted', val:stats.submitted, color:'var(--gt-green)' },
       { label:'Failed', val:stats.failed, color:'var(--gt-red)' },
-    ].map(s => `<div style="text-align:center;">
-      <div style="font-size:0.45rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--gt-text-dim);font-weight:700;font-family:var(--gt-mono);">${s.label}</div>
-      <div style="font-size:1.1rem;font-weight:800;color:${s.color};font-family:var(--gt-mono);">${s.val}</div>
+    ].map(s => `<div class="reports-stat-card">
+      <div class="reports-stat-label">${s.label}</div>
+      <div class="reports-stat-value" style="color:${s.color};">${s.val}</div>
     </div>`).join('');
 
     const el = document.getElementById('reports-list');
@@ -2443,18 +2489,15 @@ body::before {
       const statusColors = { draft:'var(--gt-text-dim)', staged:'var(--gt-amber)', submitted:'var(--gt-green)', failed:'var(--gt-red)' };
       const statusColor = statusColors[r.status]||'var(--gt-text-dim)';
       const platIcon = (r.platform||'').includes('intigriti') ? '🛡️' : '🔺';
-      return `<div class="gt-finding ${isHigh?'is-confirmed':'is-info'}" style="cursor:pointer;border-left-color:${statusColor};" onclick="viewReport('${esc(r.id)}')">
-        <div class="gt-finding-hdr">
-          <div class="gt-finding-hdr-left">
-            <div class="gt-finding-name">${platIcon} ${esc(r.title||'Untitled')}</div>
-            <div class="gt-finding-meta">
+      return `<div class="report-issue-row" style="border-left:3px solid ${statusColor};" onclick="viewReport('${esc(r.id)}')">
+            <div class="report-issue-title">${platIcon} ${esc(r.title||'Untitled')}</div>
+            <div class="report-issue-meta">
               <span class="gt-chip gt-chip-ai">${esc(r.platform||'hackerone')}</span>
               <span class="gt-chip gt-chip-loc">${esc(r.program_handle||'—')}</span>
               <span class="gt-chip" style="color:${statusColor};border-color:${statusColor};">${(r.status||'draft').toUpperCase()}</span>
+              <span class="gt-badge ${isHigh?'badge-confirmed':'badge-info'}">${sev}</span>
+              <span class="gt-chip">${r.created_at ? new Date(r.created_at).toLocaleDateString() : '—'}</span>
             </div>
-          </div>
-          <span class="gt-badge ${isHigh?'badge-confirmed':'badge-info'}">${sev}</span>
-        </div>
       </div>`;
     }).join('');
   }
@@ -2473,9 +2516,21 @@ body::before {
         <span class="gt-badge ${(r.severity_rating==='critical'||r.severity_rating==='high')?'badge-confirmed':'badge-info'}">${(r.severity_rating||'medium').toUpperCase()}</span>
       </div>
       <div style="font-size:0.62rem;color:var(--gt-text-dim);margin-bottom:0.5rem;"><strong>Status:</strong> ${(r.status||'draft').toUpperCase()} &nbsp;|&nbsp; <strong>Created:</strong> ${r.created_at||'—'}</div>
-      <div style="background:var(--gt-bg);border:1px solid var(--gt-border);border-radius:6px;padding:0.65rem;font-size:0.64rem;color:var(--gt-text);white-space:pre-wrap;max-height:260px;overflow-y:auto;font-family:var(--gt-mono);">${esc(r.vulnerability_information||'(No description)')}</div>
+      <div class="report-preview-shell">
+        <div class="report-preview-toolbar">
+          <button class="btn btn-ghost btn-xs" onclick="setReportPreviewMode('writeup')">Writeup</button>
+          <button class="btn btn-ghost btn-xs" onclick="setReportPreviewMode('preview')">Preview</button>
+        </div>
+        <div id="report-writeup-raw" class="report-preview-pane" style="display:none;"></div>
+        <div id="report-writeup-preview" class="report-preview-pane report-markdown"></div>
+      </div>
       ${r.impact ? '<div style="margin-top:0.4rem;font-size:0.6rem;color:var(--gt-text-dim);"><strong>Impact:</strong> '+esc(r.impact)+'</div>' : ''}
     `;
+    const rawEl = document.getElementById('report-writeup-raw');
+    const previewEl = document.getElementById('report-writeup-preview');
+    if (rawEl) rawEl.textContent = String(r.vulnerability_information || '(No description)');
+    if (previewEl) previewEl.innerHTML = renderReportMarkdown(r.vulnerability_information || '(No description)');
+    setReportPreviewMode(reportPreviewMode);
     let btns = `<button class="btn btn-ghost btn-xs" onclick="closeReportModal()">Close</button>`;
     if (r.status === 'draft' || r.status === 'staged') {
       btns += ` <button class="btn btn-danger btn-xs" onclick="deleteReportFromTab('${esc(r.id)}')">🗑 Delete</button>`;
@@ -2491,6 +2546,15 @@ body::before {
   }
 
   function closeReportModal() { document.getElementById('report-detail-modal').style.display = 'none'; }
+
+  function setReportPreviewMode(mode) {
+    reportPreviewMode = mode === 'writeup' ? 'writeup' : 'preview';
+    const rawEl = document.getElementById('report-writeup-raw');
+    const previewEl = document.getElementById('report-writeup-preview');
+    if (!rawEl || !previewEl) return;
+    rawEl.style.display = reportPreviewMode === 'writeup' ? 'block' : 'none';
+    previewEl.style.display = reportPreviewMode === 'preview' ? 'block' : 'none';
+  }
 
   async function deleteReportFromTab(id) {
     if (!confirm('Delete this report?')) return;

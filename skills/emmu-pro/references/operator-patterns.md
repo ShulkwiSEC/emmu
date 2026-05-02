@@ -212,6 +212,43 @@ See `poc.py` in the workspace.
 - Set `source_type` to match the subsystem (web/mobile/oec)
 - Link to workspace exploit files for supporting evidence
 
+**Mandatory completion rules:**
+- Confirmation is incomplete unless report is generated + staged + operator notified.
+- Include `Evidence` and `Artifacts` sections in `vulnerability_information`.
+- If command injection/command execution exists, include a terminal screenshot path showing command + output.
+
+**Recommended `vulnerability_information` skeleton:**
+```markdown
+## Summary
+...
+
+## Preconditions
+...
+
+## Steps to Reproduce
+1. ...
+
+## PoC
+~~~http
+...
+~~~
+
+## Evidence
+- [Trigger screenshot](workspace/.../screenshots/trigger.png) - shows exploit trigger input
+- [Result screenshot](workspace/.../screenshots/result.png) - shows vulnerable behavior
+- [Terminal screenshot](workspace/.../screenshots/terminal_cmdi.png) - shows exploit command + output
+
+## Artifacts
+- `workspace/.../poc.py`
+- `workspace/.../request_response.txt`
+
+## Impact
+...
+
+## Mitigation
+...
+```
+
 ---
 
 ## Pattern: Report Management (List, Edit, Delete)

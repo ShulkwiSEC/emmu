@@ -118,6 +118,61 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 - Reports persist as JSON files in `workspace/reports/`
 - Always include `vulnerability_information` in Markdown format with Steps to Reproduce + PoC
 
+### Reporting Input Schemas (Practical Contracts)
+
+#### 1) `generate_report` payload contract
+```json
+{
+  "title": "Reflected XSS via q parameter on /search",
+  "platform": "hackerone",
+  "program_handle": "target-program-slug",
+  "vulnerability_information": "## Summary\n...\n## Steps to Reproduce\n...\n## Evidence\n...",
+  "severity_rating": "high",
+  "impact": "Session theft and account takeover risk",
+  "source_type": "web",
+  "source_target_id": "TGT-123",
+  "finding_id": "finding-abc",
+  "weakness_id": 79,
+  "structured_scope_id": 123456
+}
+```
+
+#### 2) `stage_report` payload contract
+```json
+{
+  "report_id": "RPT-XXXXXXXXXXXX"
+}
+```
+
+#### 3) `update_report` payload contract (patch-style)
+```json
+{
+  "report_id": "RPT-XXXXXXXXXXXX",
+  "vulnerability_information": "## Summary\n(updated)\n...",
+  "impact": "Updated impact statement",
+  "severity_rating": "critical"
+}
+```
+
+### Required `vulnerability_information` sections
+- `Summary`
+- `Preconditions`
+- `Steps to Reproduce`
+- `PoC`
+- `Evidence`
+- `Artifacts`
+- `Impact`
+- `Mitigation`
+
+### Evidence requirements
+- Every confirmed report must reference saved artifacts under workspace paths.
+- Screenshots must show trigger + result + impact.
+- Command injection / command execution PoCs must include a terminal screenshot showing exploit command and resulting output.
+
+### Templates
+- Use `templates/system_propmts/REPORT_TEMPLATE.md` for structure.
+- Use `templates/system_propmts/REPORT_TEMPLATE_EXAMPLE.md` as quality reference.
+
 ---
 
 ## Background Missions

@@ -13,7 +13,7 @@ DEFAULT_TARGET_CONFIG: Dict[str, Any] = {
     "discord_logs_channel": "",
     "operator_notes": "",
     "mobile_ai_enabled": False,
-    "mobile_ai_lab_profile": "redroid",
+    "mobile_ai_lab_profile": "usb_device",
     "mobile_ai_overlay_mode": "side_timeline",
     "mobile_ai_runtime_base": "wsl2_linux",
     "mobile_ai_device_serial": "",
@@ -53,9 +53,9 @@ def normalize_target_config(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     data["operator_notes"] = str(data.get("operator_notes") or "")
     data["mobile_ai_enabled"] = bool(data.get("mobile_ai_enabled", False))
 
-    lab_profile = str(data.get("mobile_ai_lab_profile") or "redroid").strip().lower()
+    lab_profile = str(data.get("mobile_ai_lab_profile") or "usb_device").strip().lower()
     data["mobile_ai_lab_profile"] = (
-        lab_profile if lab_profile in _MOBILE_LAB_PROFILES else "redroid"
+        lab_profile if lab_profile in _MOBILE_LAB_PROFILES else "usb_device"
     )
 
     overlay_mode = str(data.get("mobile_ai_overlay_mode") or "side_timeline").strip().lower()

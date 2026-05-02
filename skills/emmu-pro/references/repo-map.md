@@ -54,7 +54,11 @@ emmu/
 │
 └── templates/
     ├── system_propmts/
-    │   └── MOBILE_BUG_BOUNTY_INSTRUCTIONS.md
+    │   ├── MOBILE_BUG_BOUNTY_INSTRUCTIONS.md
+    │   ├── WEB_BUG_BOUNTY_INSTRUCTIONS.md
+    │   ├── EMMU_OEC_CAMPAIGN_OPERATOR.md
+    │   ├── REPORT_TEMPLATE.md
+    │   └── REPORT_TEMPLATE_EXAMPLE.md
     └── ui/
         ├── targets.html              ← web target list
         ├── target_dashboard.html     ← web target detail
@@ -123,6 +127,12 @@ emmuaterasu          ← full autonomous mode
 HACKERONE_USERNAME   ← required for get_latest_bug_bounty_report
 HACKERONE_API_KEY    ← required for get_latest_bug_bounty_report
 Discord bot token    ← required for notify_discord
+```
+
+### Report pipeline artifacts
+```
+workspace/reports/*.json   ← report lifecycle state (draft/staged/submitted/failed)
+workspace/targets/<id>/... ← evidence artifacts referenced by vulnerability_information
 ```
 
 ---
