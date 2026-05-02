@@ -24,6 +24,7 @@ Choose ONE primary subsystem before acting:
 |-----------|-------------|
 | **Web Bug Bounty** | target domain, scan, web finding, recon, subdomain |
 | **Mobile Bug Bounty** | package name, APK, Android, decompile |
+| **Bug Bounty Reporting** | report, submit to platform, HackerOne, Intigriti, stage, draft |
 | **emmuOEC** | campaign, white-box, code audit, repo analysis |
 | **CTF** | challenge, flag, solver, CTF event |
 | **MCP / Tools** | tool registration, schema error, proxy wrapper |
@@ -272,6 +273,53 @@ delete_ctf_event(event_id)
 - `verify_flag()` enforces cooldowns per agent_id.
 - After correct verification, output `FLAG: <value>` and end turn.
 
+### Bug Bounty Reporting (Platform Submission Pipeline)
+
+```
+generate_report(
+  title, platform, program_handle, vulnerability_information,
+  severity_rating="medium", impact="",
+  source_type="web", source_target_id="", finding_id="",
+  weakness_id=None, structured_scope_id=None
+)
+  → creates a DRAFT report stored locally in workspace/reports/
+  → platform: "hackerone" or "intigriti"
+  → severity_rating: none | low | medium | high | critical
+  → source_type: web | mobile | oec
+  → does NOT submit anything — only creates a local draft
+
+stage_report(report_id)
+  → validates required fields (title, program_handle, vulnerability_information)
+  → promotes draft → staged for operator review
+
+list_reports(status="", platform="", source_type="", limit=20)
+  → lists reports with optional filters
+
+get_report_detail(report_id)
+  → returns full report JSON including vulnerability_information, impact, status
+
+update_report(report_id, title="", vulnerability_information="", impact="",
+              severity_rating="", program_handle="", platform="")
+  → patch-style: only non-empty fields are updated
+  → cannot edit submitted reports
+
+delete_report(report_id)
+  → deletes draft or staged reports only
+
+submit_report_to_platform(report_id, confirm_send=False)
+  → ⚠️ HUMAN GATE: confirm_send MUST be True (set by operator only)
+  → AI agent MUST NEVER set confirm_send=True autonomously
+  → HackerOne: submits via API to POST /hackers/reports
+  → Intigriti: returns formatted Markdown for manual submission (no API)
+```
+
+**CRITICAL: Report lifecycle rules:**
+- Reports follow: `draft` → `staged` → `submitted` (or `failed`)
+- The agent CAN create, stage, list, update, and delete reports freely
+- The agent MUST NOT call `submit_report_to_platform(confirm_send=True)` — this is operator-only
+- Always stage before submission; always include vulnerability_information in Markdown
+- Reports are stored as JSON files in `workspace/reports/`
+
 ### Platform Intelligence
 
 ```
@@ -401,6 +449,19 @@ Is the target mobile (Android)?
           YES → also update_emmuoec_finding(campaign_id, finding_id, ...)
 ```
 
+### "I want to create a bug bounty report for a confirmed finding"
+
+```
+1. generate_report(title, platform, program_handle, vulnerability_information, severity_rating, impact, source_type, source_target_id)
+   → creates a DRAFT report
+2. stage_report(report_id)
+   → validates fields and promotes to STAGED
+3. STOP — notify the operator that the report is ready for review
+4. Operator reviews via dashboard Reports tab
+5. Operator calls submit_report_to_platform(report_id, confirm_send=True)
+   → AI must NEVER do this step autonomously
+```
+
 ### "I want to run a CTF solver"
 
 ```
@@ -452,6 +513,17 @@ Is the target mobile (Android)?
 - Patterns: `core/bugbounty/mobile/patterns.py` (auto-edited by add_mobile_pattern)
 - UI: `templates/ui/mobile.html`, `templates/ui/target_dashboard_mobile.html`
 - Prompt: `templates/system_propmts/MOBILE_BUG_BOUNTY_INSTRUCTIONS.md`
+
+### Bug Bounty Reporting
+- Report store: `core/bugbounty/report_store.py` (REPORT_STORE singleton)
+- Report persistence: `workspace/reports/` (JSON files per report)
+- HackerOne client: `integrations/bugbounty/hackerone.py`
+- Intigriti client: `integrations/bugbounty/Intigriti.py`
+- Tools: `core/emmu/tools.py` (generate_report, stage_report, list_reports, etc.)
+- API routes: `core/ui.py` (`/api/reports/...`)
+- Dashboard: `templates/ui/dashboard.html` (main reports section)
+- Target dashboards: Reports tab in `target_dashboard_web.html` and `target_dashboard_mobile.html`
+- Docs: `docs/platform/bug-bounty-reporting.md`
 
 ### emmuOEC
 - Manager: `core/emmuOEC/manager.py`

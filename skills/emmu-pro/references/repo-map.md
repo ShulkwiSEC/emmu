@@ -9,6 +9,7 @@ emmu/
 ├── core/
 │   ├── bugbounty/
 │   │   ├── target_config.py      ← shared target config normalization for web/mobile AI settings
+│   │   ├── report_store.py       ← REPORT_STORE: owns all bug bounty report lifecycle state
 │   │   ├── web/
 │   │   │   └── scanner/         ← 3-phase web scan pipeline
 │   │   ├── mobile/
@@ -68,6 +69,7 @@ emmu/
 | Manager | Module | Owns |
 |---------|--------|------|
 | `TARGET_MANAGER` | `core/bugbounty/targets.py` | Web/mobile targets, subdomains, endpoints, secrets, web findings, mobile AI findings, mobile runtime state, mobile AI events |
+| `REPORT_STORE` | `core/bugbounty/report_store.py` | Bug bounty reports (draft, staged, submitted, failed), platform links, linking finding IDs |
 | `MISSION_MANAGER` | `core/core/missions.py` | Background mission queue, scheduling, intervals |
 | `NOTIFICATION_MANAGER` | `core/core/notifications.py` | Discord bot, Telegram/registered channel broadcast |
 | `WORKSPACE_MANAGER` | `core/core/workspace.py` | Mission-scoped file storage paths |
@@ -88,6 +90,7 @@ emmu/
 | Web Bug Bounty | get_active_targets, start_target_scan, get_target_details, add_target_finding, add_target_subdomain, add_target_endpoint, add_target_secret, update_target_status |
 | Mobile Bug Bounty | get_mobile_targets, start_mobile_scan, save_mobile_target_finding, get_mobile_lab_status, start_mobile_lab, stop_mobile_lab, mobile_adb_command, mobile_app_action, mobile_frida_command, mobile_collect_artifact, get_mobile_patterns, add_mobile_pattern |
 | Platform Intel | get_hackerone_programs, get_hackerone_program_details, get_latest_bug_bounty_report, get_intigriti_programs, get_intigriti_program_details, get_intigriti_program_scope |
+| Bug Bounty Reporting | generate_report, stage_report, list_reports, get_report_detail, update_report, delete_report, submit_report_to_platform |
 | Missions | schedule_background_mission, get_active_missions |
 | emmuOEC | list_emmuoec_campaigns, create_emmuoec_campaign, get_emmuoec_campaign_details, add_emmuoec_repo_artifact, start/pause/resume/relaunch/delete_emmuoec_campaign, update_emmuoec_campaign_settings, get_emmuoec_campaign_logs, get_emmuoec_workspace_context, get_emmuoec_campaign_tasks, get/update/delete_emmuoec_finding, list/read_emmuoec_workspace_files, save/run_emmuoec_finding_exploit, append_emmuoec_campaign_note |
 | CTF | list_ctf_events, get_ctf_event_details, get_ctf_event_runtime, get_ctf_challenge_logs, get_ctf_challenge_snapshot, get_ctf_solver_playbook, get_ctf_solver_playbook_by_category, solve_ctf_challenge, start/stop_ctf_event_autosolve, run_ctf_solver_command, verify_flag, get_swarm_findings, broadcast_finding, delete_ctf_event |

@@ -49,6 +49,7 @@
 - Web bug bounty target onboarding, recon, analysis, findings, exports, and workspace control.
 - Mobile APK-oriented analysis with decompile-first flows, reusable source workspaces, structured findings, and an opt-in autonomous runtime lab with redroid or physical-device execution plus live dashboard preview.
 - emmuOEC campaign-oriented white-box and executable assessment with loops, runtime validation, and exploit/report lifecycle support.
+- Bug bounty reporting platform with autonomous report generation (draft), staging for review, and platform-specific submission (HackerOne/Intigriti) with human-gate controls.
 - CTF event orchestration with solver workflows, bridge collaboration, leaderboard tracking, flag verification, and Discord logging.
 - Agent management, MCP server exposure, bridge backend overrides, local LLM profiles, environment editing, logs, and integrations.
 

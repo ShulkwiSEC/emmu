@@ -155,7 +155,10 @@
 
       <!-- Checkbox -->
       <input type="checkbox" class="target-checkbox wt2-cb wt2-card__check" value="{{ t.id }}" onchange="onTargetSelect(this)">
-
+      <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
+              onsubmit="return confirm('Delete {{ t.domain }}?')">
+          <button type="submit" class="wt2-del" title="Delete">✕</button>
+      </form>
       <!-- Head -->
       <div class="wt2-card__head">
         <div class="wt2-card__meta">
@@ -173,10 +176,6 @@
           </span>
           </div>
         </div>
-        <form method="POST" action="{{ url_for('target_delete', target_id=t.id) }}"
-              onsubmit="return confirm('Delete {{ t.domain }}?')" style="margin:0">
-          <button type="submit" class="wt2-del" title="Delete">✕</button>
-        </form>
       </div>
 
       <!-- Progress -->
@@ -819,6 +818,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   flex-shrink: 0;
   transition: all .15s;
   font-family: var(--wt2-font-mono);
+  content: '×';
 }
 .wt2-del:hover { color: var(--wt2-red); background: rgba(255,59,59,.1); }
 

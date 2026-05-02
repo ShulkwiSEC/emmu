@@ -23,6 +23,7 @@ from flask import (Flask, flash, jsonify, redirect, render_template, request,
 
 from core.bugbounty.target_config import normalize_target_config
 from core.bugbounty.targets import TARGET_MANAGER, normalize_target_source
+from core.bugbounty.report_store import REPORT_STORE
 from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
 from core.core.config import Config
 from core.emmu.achievements import ACHIEVEMENT_MANAGER
@@ -506,6 +507,7 @@ def check_auth():
 def dashboard():
     ctf_stats = CTF_MANAGER.get_global_stats()
     top_oec_files, top_oec_issues = _build_oec_dashboard_highlights()
+    report_stats = REPORT_STORE.get_report_stats()
     return render_template(
         "ui/dashboard.html",
         active_page="dashboard",
@@ -515,6 +517,7 @@ def dashboard():
         ctf_stats=ctf_stats,
         top_oec_files=top_oec_files,
         top_oec_issues=top_oec_issues,
+        report_stats=report_stats,
     )
 
 
@@ -525,6 +528,139 @@ def api_stats():
     mem = psutil.virtual_memory().percent
     disk = psutil.disk_usage("/").percent
     return jsonify({"cpu": cpu, "memory": mem, "disk": disk, "timestamp": time.time()})
+
+
+# --- Bug Bounty Reports API ---
+
+
+@app.route("/api/reports", methods=["GET", "POST"])
+def api_list_reports():
+    """List reports (GET) or create a new report (POST)."""
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        try:
+            report = REPORT_STORE.create_report(
+                title=data.get("title", ""),
+                platform=data.get("platform", "hackerone"),
+                program_handle=data.get("program_handle", ""),
+                severity_rating=data.get("severity_rating", "medium"),
+                vulnerability_information=data.get("vulnerability_information", ""),
+                impact=data.get("impact", ""),
+                weakness_id=data.get("weakness_id"),
+                structured_scope_id=data.get("structured_scope_id"),
+                source_type=data.get("source_type", "web"),
+                source_target_id=data.get("source_target_id", ""),
+                finding_id=data.get("finding_id", ""),
+            )
+            return jsonify({"status": "created", "report": report}), 201
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    # GET — list reports
+    status = request.args.get("status", "").strip() or None
+    platform = request.args.get("platform", "").strip() or None
+    source_type = request.args.get("source_type", "").strip() or None
+    source_target_id = request.args.get("target_id", "").strip() or None
+    limit = min(int(request.args.get("limit", 50)), 200)
+    reports = REPORT_STORE.list_reports(
+        status=status, platform=platform, source_type=source_type,
+        source_target_id=source_target_id, limit=limit,
+    )
+    return jsonify({"count": len(reports), "reports": reports})
+
+
+@app.route("/api/reports/<report_id>")
+def api_get_report(report_id):
+    """Get full report detail."""
+    report = REPORT_STORE.get_report(report_id)
+    if not report:
+        return jsonify({"error": "Report not found"}), 404
+    return jsonify(report)
+
+
+@app.route("/api/reports/<report_id>", methods=["PUT"])
+def api_update_report(report_id):
+    """Update report fields."""
+    data = request.get_json(silent=True) or {}
+    report = REPORT_STORE.update_report(report_id, **data)
+    if not report:
+        existing = REPORT_STORE.get_report(report_id)
+        if not existing:
+            return jsonify({"error": "Report not found"}), 404
+        return jsonify({"error": f"Cannot edit report with status '{existing['status']}'"}), 400
+    return jsonify({"status": "updated", "report": report})
+
+
+@app.route("/api/reports/<report_id>", methods=["DELETE"])
+def api_delete_report(report_id):
+    """Delete a draft/staged report."""
+    success = REPORT_STORE.delete_report(report_id)
+    if not success:
+        existing = REPORT_STORE.get_report(report_id)
+        if not existing:
+            return jsonify({"error": "Report not found"}), 404
+        return jsonify({"error": f"Cannot delete report with status '{existing['status']}'"}), 400
+    return jsonify({"status": "deleted", "report_id": report_id})
+
+
+@app.route("/api/reports/<report_id>/submit", methods=["POST"])
+def api_submit_report(report_id):
+    """Submit a staged report to the platform. Requires confirm=true in body."""
+    data = request.get_json(silent=True) or {}
+    confirm = data.get("confirm", False)
+
+    if not confirm:
+        return jsonify({
+            "error": "Submission blocked",
+            "message": "Operator confirmation required. Send {'confirm': true} to authorize.",
+        }), 403
+
+    report = REPORT_STORE.get_report(report_id)
+    if not report:
+        return jsonify({"error": "Report not found"}), 404
+
+    if report["status"] not in ("staged", "failed"):
+        return jsonify({"error": f"Report must be staged. Current status: {report['status']}"}), 400
+
+    platform = report["platform"]
+
+    if platform == "intigriti":
+        REPORT_STORE.mark_submitted(report_id, platform_report_id="manual", platform_url="")
+        return jsonify({
+            "status": "submitted",
+            "platform": "intigriti",
+            "message": "Report marked as submitted. Submit manually via the Intigriti portal.",
+            "report": REPORT_STORE.get_report(report_id),
+        })
+
+    if platform == "hackerone":
+        try:
+            from integrations.bugbounty.hackerone import HackerOneClient
+            client = HackerOneClient()
+            result = client.create_report(
+                team_handle=report["program_handle"],
+                title=report["title"],
+                vulnerability_information=report["vulnerability_information"],
+                impact=report.get("impact", ""),
+                severity_rating=report["severity_rating"],
+                weakness_id=report.get("weakness_id"),
+                structured_scope_id=report.get("structured_scope_id"),
+            )
+            platform_id = result.get("data", {}).get("id", "")
+            platform_url = f"https://hackerone.com/reports/{platform_id}" if platform_id else ""
+            REPORT_STORE.mark_submitted(report_id, platform_report_id=str(platform_id), platform_url=platform_url)
+            return jsonify({
+                "status": "submitted",
+                "platform": "hackerone",
+                "platform_report_id": platform_id,
+                "platform_url": platform_url,
+                "report": REPORT_STORE.get_report(report_id),
+            })
+        except Exception as exc:
+            REPORT_STORE.mark_failed(report_id, str(exc))
+            return jsonify({"error": str(exc), "report": REPORT_STORE.get_report(report_id)}), 502
+
+    return jsonify({"error": f"Unsupported platform: {platform}"}), 400
 
 
 # --- MCP Configuration ---

@@ -159,6 +159,43 @@ Rules of findings:
 - A confirmed vulnerability should either reference a saved exploit path directly or be linked to a confirmed `AI Informations` record with exploit details.
 - When in doubt, prefer saving structured exploit work to `AI Informations` instead of polluting the confirmed findings list.
 
+Bug Bounty Report Generation:
+When a vulnerability is confirmed with evidence and ready for platform submission, create a formal bug bounty report.
+
+Report lifecycle: DRAFT → STAGED → SUBMITTED (operator-authorized only)
+
+Available tools:
+- `generate_report(title, platform, program_handle, vulnerability_information, severity_rating, impact, source_type, source_target_id, finding_id)` — creates a DRAFT
+- `stage_report(report_id)` — promotes draft → staged for operator review
+- `list_reports(status, platform, source_type, limit)` — list existing reports
+- `get_report_detail(report_id)` — full report content
+- `update_report(report_id, ...)` — edit draft/staged reports
+- `delete_report(report_id)` — remove draft/staged reports
+- `submit_report_to_platform(report_id, confirm_send)` — ⚠️ OPERATOR ONLY
+
+⚠️ CRITICAL RULE: You MUST NEVER call `submit_report_to_platform(confirm_send=True)`.
+Only the human operator can authorize submission. You may create, stage, update, and delete reports freely.
+
+Mobile report workflow:
+1. Confirm the vulnerability with runtime evidence, Frida hooks, PoC scripts, or screenshots.
+2. Call `generate_report()` with:
+   - `platform`: "hackerone" or "intigriti"
+   - `program_handle`: the program's slug/handle
+   - `vulnerability_information`: full Markdown with runtime evidence, steps to reproduce, Frida scripts
+   - `severity_rating`: critical | high | medium | low | none
+   - `impact`: describe the security impact
+   - `source_type`: "mobile"
+   - `source_target_id`: the EMMU target ID
+3. Call `stage_report(report_id)` to promote for review.
+4. Notify operator via Discord that the report is staged.
+5. STOP — do not attempt to submit. The operator reviews in the dashboard Reports tab.
+
+Report quality requirements:
+- Include device/emulator details, APK version, and Android version
+- Reference workspace exploit files (Frida scripts, PoC scripts, screenshots)
+- Clearly separate static analysis from runtime-confirmed evidence
+- Use Markdown formatting with code blocks for commands and scripts
+
 Proceed autonomously for:
 - Package: {{ package_name }}
 - Target ID: {{ target_id | default('N/A') }}

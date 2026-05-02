@@ -104,6 +104,14 @@ The runtime layer also stores operator-facing telemetry:
 
 These are exposed through target refresh payloads and mirrored into the existing target log stream.
 
+## Bug Bounty Reporting
+
+The mobile subsystem integrates with the EMMU reporting engine to allow agents and operators to generate platform-ready reports from confirmed findings.
+
+- `generate_report(...)` with `source_type="mobile"`
+- `stage_report(report_id)` to promote for review
+- Reports are persisted separately in `workspace/reports/` to allow for cross-target reporting management.
+
 ## Workspace model
 
 Mobile target data stays under the target workspace:

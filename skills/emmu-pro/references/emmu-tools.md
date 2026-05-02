@@ -98,6 +98,28 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 
 ---
 
+## Bug Bounty Reporting (Platform Submission Pipeline)
+
+| Tool | Signature | Notes |
+|------|-----------|-------|
+| `generate_report` | `(title, platform, program_handle, vulnerability_information, severity_rating="medium", impact="", source_type="web", source_target_id="", finding_id="", weakness_id=None, structured_scope_id=None)` | Creates a DRAFT report stored in `workspace/reports/`. platform: `hackerone\|intigriti`. severity: `none\|low\|medium\|high\|critical`. source_type: `web\|mobile\|oec` |
+| `stage_report` | `(report_id: str)` | Validates required fields (title, program_handle, vulnerability_information) and promotes `draft` → `staged` |
+| `list_reports` | `(status="", platform="", source_type="", limit=20)` | Lists reports with optional filters. status: `draft\|staged\|submitted\|failed` |
+| `get_report_detail` | `(report_id: str)` | Full report JSON with all fields |
+| `update_report` | `(report_id, title="", vulnerability_information="", impact="", severity_rating="", program_handle="", platform="")` | Patch-style: only non-empty fields updated. Cannot edit submitted reports |
+| `delete_report` | `(report_id: str)` | Deletes draft or staged reports only |
+| `submit_report_to_platform` | `(report_id: str, confirm_send: bool = False)` | ⚠️ **HUMAN GATE** — `confirm_send` MUST be True, set by operator ONLY. HackerOne: API submission. Intigriti: returns formatted Markdown for manual submission |
+
+**Report lifecycle:** `draft` → `staged` → `submitted` (or `failed`)
+
+**Critical rules:**
+- Agent CAN freely: create, stage, list, update, delete reports
+- Agent MUST NEVER: call `submit_report_to_platform(confirm_send=True)`
+- Reports persist as JSON files in `workspace/reports/`
+- Always include `vulnerability_information` in Markdown format with Steps to Reproduce + PoC
+
+---
+
 ## Background Missions
 
 | Tool | Signature | Notes |

@@ -1159,6 +1159,10 @@ body::before {
         <span class="gt-nav-badge" id="nav-count-{{ cat_id }}">{{ target.mobile_findings.get(cat_id, [])|length }}</span>
       </button>
       {% endfor %}
+      <button onclick="switchTab('reports')" id="tab-btn-reports" class="gt-nav-link">
+        <span class="nav-icon">📝</span><span>Reports</span>
+        <span class="gt-nav-badge" id="nav-count-reports" style="background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.2);">0</span>
+      </button>
       <button onclick="switchTab('logs')" id="tab-btn-logs" class="gt-nav-link">
         <span class="nav-icon">📟</span><span>Logs</span>
       </button>
@@ -1443,6 +1447,34 @@ body::before {
     </div>
     {% endfor %}
 
+    <!-- Reports -->
+    <div id="tab-reports" class="tab-pane" style="display:none;">
+      <div class="gt-card">
+        <div class="gt-findings-toolbar" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <span style="font-size:0.95rem;">📝</span>
+            <span style="font-size:0.72rem;font-weight:700;color:var(--gt-text);">Bug Bounty Reports</span>
+            <span id="reports-total-badge" style="font-size:0.52rem;font-weight:700;padding:1px 6px;border-radius:20px;background:rgba(139,92,246,0.1);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);font-family:var(--gt-mono);">0</span>
+          </div>
+          <button class="btn btn-ghost btn-xs" onclick="loadReportsTab()" style="color:#a78bfa;">↺ Refresh</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.4rem;padding:0.6rem;" id="reports-stats-grid"></div>
+        <div id="reports-list" class="gt-findings-list"></div>
+      </div>
+    </div>
+
+    <!-- Reports Detail Modal -->
+    <div id="report-detail-modal" style="display:none;position:fixed;inset:0;z-index:10001;background:rgba(2,6,23,0.7);backdrop-filter:blur(8px);padding:1rem;" onclick="if(event.target===this)closeReportModal()">
+      <div style="max-width:640px;margin:2rem auto;background:var(--gt-surface);border:1px solid var(--gt-border);border-radius:var(--gt-radius);overflow:hidden;">
+        <div style="padding:0.75rem 0.95rem;border-bottom:1px solid var(--gt-border);display:flex;justify-content:space-between;align-items:center;">
+          <h3 style="font-size:0.8rem;font-weight:700;color:var(--gt-text);margin:0;">Report Detail</h3>
+          <button class="btn btn-ghost btn-xs" onclick="closeReportModal()">Close</button>
+        </div>
+        <div id="report-modal-body" style="padding:0.85rem 0.95rem;max-height:60vh;overflow-y:auto;"></div>
+        <div id="report-modal-actions" style="padding:0.6rem 0.95rem;border-top:1px solid var(--gt-border);display:flex;gap:0.35rem;justify-content:flex-end;"></div>
+      </div>
+    </div>
+
     <!-- ── LOGS ── -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="gt-log-wrap">
@@ -1483,6 +1515,7 @@ body::before {
       initMonaco();
     }
     if (name === 'findings' || name === 'ai_information' || name.startsWith('mobile_')) renderPane(name);
+    if (name === 'reports' && !reportsCache.length) loadReportsTab();
     document.querySelectorAll('.gt-stat').forEach(c => c.classList.toggle('is-active', c.dataset.pane === name));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -2177,6 +2210,7 @@ body::before {
         <div class="gt-finding-actions">
           ${locationChips}
           ${extraMeta}
+          <span class="gt-chip gt-chip-ai" style="border-color:rgba(139,92,246,0.25);color:#a78bfa;cursor:pointer;" onclick='generateBBReport(${JSON.stringify(String(it.id || ""))},${JSON.stringify(String(it.title || it.value || ""))},${JSON.stringify(String(it.description || ""))},${JSON.stringify(String(it.severity || "medium"))})'>📝 Report</span>
         </div>
       </div>`;
     }).join('');
@@ -2364,6 +2398,149 @@ body::before {
   async function runStep(s)   { await fetch(`/api/targets/${TARGET_ID}/run-step/${s}`,{method:'POST'}); poll(); }
   async function skipStep(s)  { await fetch(`/api/targets/${TARGET_ID}/skip-step/${s}`,{method:'POST'}); poll(); }
   function copyLogs() { navigator.clipboard.writeText(document.getElementById('log-pre').textContent); }
+
+  // ── Reports Tab ───────────────────────────────────────
+  let reportsCache = [];
+
+  async function loadReportsTab() {
+    try {
+      const resp = await fetch(`/api/reports?target_id=${TARGET_ID}&limit=100`);
+      const data = await resp.json();
+      reportsCache = data.reports || data || [];
+      renderReportsTab();
+    } catch (e) { console.error('loadReportsTab', e); }
+  }
+
+  function renderReportsTab() {
+    const list = reportsCache;
+    const badge = document.getElementById('nav-count-reports');
+    const totalBadge = document.getElementById('reports-total-badge');
+    if (badge) badge.textContent = list.length;
+    if (totalBadge) totalBadge.textContent = list.length;
+
+    const stats = { draft:0, staged:0, submitted:0, failed:0 };
+    list.forEach(r => stats[r.status] = (stats[r.status]||0)+1);
+    const grid = document.getElementById('reports-stats-grid');
+    if (grid) grid.innerHTML = [
+      { label:'Draft', val:stats.draft, color:'var(--gt-text-dim)' },
+      { label:'Staged', val:stats.staged, color:'var(--gt-amber)' },
+      { label:'Submitted', val:stats.submitted, color:'var(--gt-green)' },
+      { label:'Failed', val:stats.failed, color:'var(--gt-red)' },
+    ].map(s => `<div style="text-align:center;">
+      <div style="font-size:0.45rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--gt-text-dim);font-weight:700;font-family:var(--gt-mono);">${s.label}</div>
+      <div style="font-size:1.1rem;font-weight:800;color:${s.color};font-family:var(--gt-mono);">${s.val}</div>
+    </div>`).join('');
+
+    const el = document.getElementById('reports-list');
+    if (!el) return;
+    if (!list.length) {
+      el.innerHTML = `<div class="gt-empty"><div class="gt-empty-icon">📝</div><div class="gt-empty-title">No reports yet</div><div class="gt-empty-sub">Click 📝 Report on findings to create a draft</div></div>`;
+      return;
+    }
+    el.innerHTML = list.map(r => {
+      const sev = String(r.severity_rating||'medium').toUpperCase();
+      const isHigh = sev==='CRITICAL'||sev==='HIGH';
+      const statusColors = { draft:'var(--gt-text-dim)', staged:'var(--gt-amber)', submitted:'var(--gt-green)', failed:'var(--gt-red)' };
+      const statusColor = statusColors[r.status]||'var(--gt-text-dim)';
+      const platIcon = (r.platform||'').includes('intigriti') ? '🛡️' : '🔺';
+      return `<div class="gt-finding ${isHigh?'is-confirmed':'is-info'}" style="cursor:pointer;border-left-color:${statusColor};" onclick="viewReport('${esc(r.id)}')">
+        <div class="gt-finding-hdr">
+          <div class="gt-finding-hdr-left">
+            <div class="gt-finding-name">${platIcon} ${esc(r.title||'Untitled')}</div>
+            <div class="gt-finding-meta">
+              <span class="gt-chip gt-chip-ai">${esc(r.platform||'hackerone')}</span>
+              <span class="gt-chip gt-chip-loc">${esc(r.program_handle||'—')}</span>
+              <span class="gt-chip" style="color:${statusColor};border-color:${statusColor};">${(r.status||'draft').toUpperCase()}</span>
+            </div>
+          </div>
+          <span class="gt-badge ${isHigh?'badge-confirmed':'badge-info'}">${sev}</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  async function viewReport(reportId) {
+    const r = reportsCache.find(x => x.id === reportId);
+    if (!r) return;
+    const modal = document.getElementById('report-detail-modal');
+    const body = document.getElementById('report-modal-body');
+    const acts = document.getElementById('report-modal-actions');
+    body.innerHTML = `
+      <div style="margin-bottom:0.5rem;"><strong style="color:var(--gt-text);font-size:0.82rem;">${esc(r.title||'Untitled')}</strong></div>
+      <div style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+        <span class="gt-chip gt-chip-ai">${esc(r.platform)}</span>
+        <span class="gt-chip gt-chip-loc">${esc(r.program_handle||'—')}</span>
+        <span class="gt-badge ${(r.severity_rating==='critical'||r.severity_rating==='high')?'badge-confirmed':'badge-info'}">${(r.severity_rating||'medium').toUpperCase()}</span>
+      </div>
+      <div style="font-size:0.62rem;color:var(--gt-text-dim);margin-bottom:0.5rem;"><strong>Status:</strong> ${(r.status||'draft').toUpperCase()} &nbsp;|&nbsp; <strong>Created:</strong> ${r.created_at||'—'}</div>
+      <div style="background:var(--gt-bg);border:1px solid var(--gt-border);border-radius:6px;padding:0.65rem;font-size:0.64rem;color:var(--gt-text);white-space:pre-wrap;max-height:260px;overflow-y:auto;font-family:var(--gt-mono);">${esc(r.vulnerability_information||'(No description)')}</div>
+      ${r.impact ? '<div style="margin-top:0.4rem;font-size:0.6rem;color:var(--gt-text-dim);"><strong>Impact:</strong> '+esc(r.impact)+'</div>' : ''}
+    `;
+    let btns = `<button class="btn btn-ghost btn-xs" onclick="closeReportModal()">Close</button>`;
+    if (r.status === 'draft' || r.status === 'staged') {
+      btns += ` <button class="btn btn-danger btn-xs" onclick="deleteReportFromTab('${esc(r.id)}')">🗑 Delete</button>`;
+    }
+    if (r.status === 'draft') {
+      btns += ` <button class="btn btn-ghost btn-xs" style="color:var(--gt-amber);border-color:rgba(251,191,36,0.25);" onclick="stageReport('${esc(r.id)}')">⬆ Stage</button>`;
+    }
+    if (r.status === 'staged') {
+      btns += ` <button class="btn btn-primary btn-xs" onclick="submitReportFromTab('${esc(r.id)}')">🚀 Submit</button>`;
+    }
+    acts.innerHTML = btns;
+    modal.style.display = 'block';
+  }
+
+  function closeReportModal() { document.getElementById('report-detail-modal').style.display = 'none'; }
+
+  async function deleteReportFromTab(id) {
+    if (!confirm('Delete this report?')) return;
+    await fetch(`/api/reports/${id}`, { method: 'DELETE' });
+    closeReportModal();
+    loadReportsTab();
+  }
+
+  async function stageReport(id) {
+    const resp = await fetch(`/api/reports/${id}`, { method: 'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ status: 'staged' }) });
+    if (resp.ok) { closeReportModal(); loadReportsTab(); toast('Report staged', 'success'); }
+    else { const d = await resp.json().catch(()=>({})); toast('Stage failed: '+(d.error||'Unknown'), 'error'); }
+  }
+
+  async function submitReportFromTab(id) {
+    if (!confirm('⚠️ AUTHORIZE SUBMISSION\n\nThis will submit the report to the bug bounty platform.\nAre you absolutely sure?')) return;
+    const resp = await fetch(`/api/reports/${id}/submit`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ confirm: true }) });
+    const d = await resp.json().catch(()=>({}));
+    if (resp.ok) { toast('✅ Report submitted!', 'success'); closeReportModal(); loadReportsTab(); }
+    else toast('❌ Submission failed: '+(d.error||'Unknown'), 'error');
+  }
+
+  async function generateBBReport(findingId, findingTitle, findingDesc, findingSeverity) {
+    const platform = prompt('Target platform? (hackerone / intigriti)', 'hackerone');
+    if (!platform) return;
+    const programHandle = prompt('Program handle (e.g. "my-company"):', '');
+    if (!programHandle) return;
+    try {
+      const resp = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: findingTitle || 'Untitled Finding',
+          platform: platform.trim().toLowerCase(),
+          program_handle: programHandle.trim(),
+          vulnerability_information: findingDesc || '',
+          severity_rating: (findingSeverity || 'medium').toLowerCase(),
+          impact: '',
+          source_type: 'mobile',
+          source_target_id: TARGET_ID,
+          finding_id: String(findingId || ''),
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        toast('✅ Draft report created!', 'success');
+        reportsCache = [];
+      } else toast('❌ ' + (data.error || 'Failed'), 'error');
+    } catch (err) { toast('Error: ' + err, 'error'); }
+  }
 
   setInterval(poll, 5000);
   setInterval(() => {

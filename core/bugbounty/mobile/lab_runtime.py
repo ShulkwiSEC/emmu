@@ -237,7 +237,7 @@ class MobileLabRuntimeManager:
         ok, _ = self._adb_available()
         if not ok:
             return []
-        result = self._run(["adb", "devices", "-l"], timeout=20)
+        result = self._run(["adb", "devices", "-l"], timeout=20) or None
         if result.returncode != 0:
             return []
         return [device.to_dict() for device in self._parse_adb_devices(result.stdout or "")]
@@ -246,7 +246,7 @@ class MobileLabRuntimeManager:
         ok, _ = self._adb_available()
         if not ok:
             return "adb unavailable"
-        result = self._run(["adb", "devices", "-l"], timeout=20)
+        result = self._run(["adb", "devices", "-l"], timeout=20) or None
         return (result.stdout or result.stderr or "").strip() or "adb devices returned no output"
 
     def _docker_logs_tail(self, container: str, *, lines: int = 120) -> str:

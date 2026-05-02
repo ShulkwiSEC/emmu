@@ -161,6 +161,77 @@ schedule_background_mission(
 
 ---
 
+## Pattern: Bug Bounty Report Submission (Confirmed Finding → Platform)
+
+```
+# After confirming a vulnerability with evidence and PoC:
+
+1. generate_report(
+     title="Reflected XSS via q parameter on /search",
+     platform="hackerone",
+     program_handle="target-corp",
+     vulnerability_information="""
+## Summary
+Reflected XSS on the /search endpoint via the `q` parameter.
+
+## Steps to Reproduce
+1. Navigate to `https://target.com/search?q=<script>alert(1)</script>`
+2. Observe script execution in the browser console.
+
+## Impact
+Attacker can steal session cookies and hijack user accounts.
+
+## PoC
+See `poc.py` in the workspace.
+     """,
+     severity_rating="high",
+     impact="Session hijacking, cookie theft, full account takeover",
+     source_type="web",             # or "mobile" / "oec"
+     source_target_id="abc123",     # EMMU target ID
+     finding_id="finding-xyz"       # optional EMMU finding ID
+   )
+   → returns report_id (e.g. "RPT-XXXXXXXXXXXX")
+
+2. stage_report(report_id)
+   → validates fields and promotes to STAGED
+
+3. notify_discord(
+     "📝 Bug bounty report staged for review: Reflected XSS on /search (HIGH) — target-corp",
+     channel_id="...",
+     severity="info"
+   )
+
+4. STOP — do NOT call submit_report_to_platform()
+   → Operator reviews in dashboard Reports tab
+   → Operator calls submit_report_to_platform(report_id, confirm_send=True)
+```
+
+**Key rules:**
+- Agent generates and stages reports but NEVER submits
+- `vulnerability_information` must be Markdown with Summary, Steps, Impact, PoC
+- Set `source_type` to match the subsystem (web/mobile/oec)
+- Link to workspace exploit files for supporting evidence
+
+---
+
+## Pattern: Report Management (List, Edit, Delete)
+
+```
+1. list_reports(status="draft", platform="hackerone", source_type="web")
+   → review existing reports and their states
+
+2. get_report_detail(report_id)
+   → read full report content
+
+3. update_report(report_id, vulnerability_information="...", impact="...")
+   → patch specific fields (only draft/staged)
+
+4. delete_report(report_id)
+   → remove unwanted draft/staged reports
+```
+
+---
+
 ## Pattern: MCP Tool Debugging
 
 ```

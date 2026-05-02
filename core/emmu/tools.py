@@ -11,6 +11,7 @@ from typing import List, Dict, Any, Optional
 from cai.sdk.agents import function_tool
 from core.bugbounty.mobile.patterns import CATEGORIES
 from core.bugbounty.targets import TARGET_MANAGER
+from core.bugbounty.report_store import REPORT_STORE
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.core.workspace import WORKSPACE_MANAGER
 from core.core.missions import MISSION_MANAGER
@@ -2373,3 +2374,368 @@ def broadcast_finding(task_id: str, agent_id: str, finding: str) -> str:
         return "Finding broadcasted successfully to the swarm."
     except Exception as e:
         return f"Error broadcasting finding: {str(e)}"
+
+
+# =============================================================================
+# Bug Bounty Report Tools
+# =============================================================================
+
+
+@function_tool
+def generate_report(
+    title: str,
+    platform: str,
+    program_handle: str,
+    vulnerability_information: str,
+    severity_rating: str = "medium",
+    impact: str = "",
+    source_type: str = "web",
+    source_target_id: str = "",
+    finding_id: str = "",
+    weakness_id: int = None,
+    structured_scope_id: int = None,
+) -> str:
+    """
+    Generate a structured vulnerability report and save it as a DRAFT.
+
+    The report is stored locally and NOT sent to any platform. Use stage_report()
+    to promote it, then submit_report_to_platform() (with operator confirmation) to submit.
+
+    Args:
+        title: Report title (e.g. "Reflected XSS on /search endpoint").
+        platform: Target bug bounty platform — "hackerone" or "intigriti".
+        program_handle: The program handle/ID on the platform.
+        vulnerability_information: Full vulnerability description in Markdown.
+        severity_rating: One of: none, low, medium, high, critical.
+        impact: Description of the security impact.
+        source_type: Origin of the finding — "web", "mobile", or "oec".
+        source_target_id: EMMU target ID this report originates from.
+        finding_id: Specific finding ID from the EMMU scan.
+        weakness_id: Optional CWE/weakness ID for HackerOne.
+        structured_scope_id: Optional scope ID for HackerOne.
+    """
+    try:
+        report = REPORT_STORE.create_report(
+            title=title,
+            platform=platform,
+            program_handle=program_handle,
+            severity_rating=severity_rating,
+            vulnerability_information=vulnerability_information,
+            impact=impact,
+            weakness_id=weakness_id,
+            structured_scope_id=structured_scope_id,
+            source_type=source_type,
+            source_target_id=source_target_id,
+            finding_id=finding_id,
+        )
+        return json.dumps({
+            "status": "success",
+            "message": f"Draft report created: {report['id']}",
+            "report_id": report["id"],
+            "title": report["title"],
+            "platform": report["platform"],
+            "severity": report["severity_rating"],
+            "report_status": report["status"],
+            "next_step": "Use stage_report() to validate and promote to 'staged' status for review.",
+        }, indent=2)
+    except Exception as e:
+        logger.error(f"Error generating report: {e}")
+        return f"Error generating report: {str(e)}"
+
+
+@function_tool
+def stage_report(report_id: str) -> str:
+    """
+    Promote a draft report to STAGED status after field validation.
+
+    A staged report is ready for operator review before platform submission.
+    Required fields: title, program_handle, vulnerability_information.
+
+    Args:
+        report_id: The report ID (e.g. "RPT-XXXXXXXXXXXX").
+    """
+    try:
+        report = REPORT_STORE.stage_report(report_id)
+        if not report:
+            existing = REPORT_STORE.get_report(report_id)
+            if not existing:
+                return f"Report {report_id} not found."
+            if existing["status"] == "submitted":
+                return f"Report {report_id} has already been submitted."
+            missing = []
+            if not existing.get("title"): missing.append("title")
+            if not existing.get("program_handle"): missing.append("program_handle")
+            if not existing.get("vulnerability_information"): missing.append("vulnerability_information")
+            if missing:
+                return f"Report {report_id} cannot be staged. Missing required fields: {', '.join(missing)}"
+            return f"Report {report_id} could not be staged. Current status: {existing['status']}"
+
+        return json.dumps({
+            "status": "success",
+            "message": f"Report {report_id} is now STAGED and ready for operator review.",
+            "report_id": report["id"],
+            "title": report["title"],
+            "platform": report["platform"],
+            "program_handle": report["program_handle"],
+            "severity": report["severity_rating"],
+            "report_status": report["status"],
+            "next_step": "Operator must review and use submit_report_to_platform(report_id, confirm_send=True) to submit.",
+        }, indent=2)
+    except Exception as e:
+        logger.error(f"Error staging report: {e}")
+        return f"Error staging report: {str(e)}"
+
+
+@function_tool
+def list_reports(
+    status: str = "",
+    platform: str = "",
+    source_type: str = "",
+    limit: int = 20,
+) -> str:
+    """
+    List all bug bounty reports with optional filtering.
+
+    Args:
+        status: Filter by status — "draft", "staged", "submitted", "failed", or "" for all.
+        platform: Filter by platform — "hackerone", "intigriti", or "" for all.
+        source_type: Filter by origin — "web", "mobile", "oec", or "" for all.
+        limit: Maximum number of results (default 20).
+    """
+    try:
+        reports = REPORT_STORE.list_reports(
+            status=status.strip() or None,
+            platform=platform.strip() or None,
+            source_type=source_type.strip() or None,
+            limit=max(1, min(int(limit or 20), 100)),
+        )
+        if not reports:
+            return "No reports found matching the specified filters."
+
+        summaries = []
+        for r in reports:
+            summaries.append({
+                "id": r["id"],
+                "title": r["title"],
+                "platform": r["platform"],
+                "program": r["program_handle"],
+                "severity": r["severity_rating"],
+                "status": r["status"],
+                "source": r["source_type"],
+                "created": r["created_at"],
+            })
+        return json.dumps({"count": len(summaries), "reports": summaries}, indent=2)
+    except Exception as e:
+        logger.error(f"Error listing reports: {e}")
+        return f"Error listing reports: {str(e)}"
+
+
+@function_tool
+def get_report_detail(report_id: str) -> str:
+    """
+    Get full details of a specific bug bounty report.
+
+    Args:
+        report_id: The report ID (e.g. "RPT-XXXXXXXXXXXX").
+    """
+    try:
+        report = REPORT_STORE.get_report(report_id)
+        if not report:
+            return f"Report {report_id} not found."
+        return json.dumps(report, indent=2)
+    except Exception as e:
+        logger.error(f"Error getting report: {e}")
+        return f"Error getting report: {str(e)}"
+
+
+@function_tool
+def update_report(
+    report_id: str,
+    title: str = "",
+    vulnerability_information: str = "",
+    impact: str = "",
+    severity_rating: str = "",
+    program_handle: str = "",
+    platform: str = "",
+) -> str:
+    """
+    Update fields on a draft or staged report. Cannot edit submitted reports.
+
+    Only non-empty arguments will be updated.
+
+    Args:
+        report_id: The report ID to update.
+        title: New title (leave empty to keep current).
+        vulnerability_information: New vulnerability description in Markdown.
+        impact: New impact description.
+        severity_rating: New severity — none, low, medium, high, critical.
+        program_handle: New program handle.
+        platform: New platform — hackerone or intigriti.
+    """
+    try:
+        fields = {}
+        if title.strip(): fields["title"] = title.strip()
+        if vulnerability_information.strip(): fields["vulnerability_information"] = vulnerability_information.strip()
+        if impact.strip(): fields["impact"] = impact.strip()
+        if severity_rating.strip(): fields["severity_rating"] = severity_rating.strip()
+        if program_handle.strip(): fields["program_handle"] = program_handle.strip()
+        if platform.strip(): fields["platform"] = platform.strip()
+
+        if not fields:
+            return "No fields to update. Provide at least one non-empty field."
+
+        report = REPORT_STORE.update_report(report_id, **fields)
+        if not report:
+            existing = REPORT_STORE.get_report(report_id)
+            if not existing:
+                return f"Report {report_id} not found."
+            return f"Cannot edit report {report_id} — status is '{existing['status']}'."
+
+        return json.dumps({
+            "status": "success",
+            "message": f"Report {report_id} updated.",
+            "updated_fields": list(fields.keys()),
+            "report_status": report["status"],
+        }, indent=2)
+    except Exception as e:
+        logger.error(f"Error updating report: {e}")
+        return f"Error updating report: {str(e)}"
+
+
+@function_tool
+def delete_report(report_id: str) -> str:
+    """
+    Delete a draft or staged report. Submitted reports cannot be deleted.
+
+    Args:
+        report_id: The report ID to delete.
+    """
+    try:
+        success = REPORT_STORE.delete_report(report_id)
+        if not success:
+            existing = REPORT_STORE.get_report(report_id)
+            if not existing:
+                return f"Report {report_id} not found."
+            return f"Cannot delete report {report_id} — status is '{existing['status']}'."
+        return f"Report {report_id} has been deleted."
+    except Exception as e:
+        logger.error(f"Error deleting report: {e}")
+        return f"Error deleting report: {str(e)}"
+
+
+@function_tool
+def submit_report_to_platform(report_id: str, confirm_send: bool = False) -> str:
+    """
+    Submit a STAGED report to the bug bounty platform.
+
+    ⚠️ HUMAN GATE: This tool REQUIRES explicit operator confirmation.
+    The parameter confirm_send MUST be set to True by the operator.
+    The AI agent MUST NOT set confirm_send=True autonomously.
+
+    For HackerOne: Submits via the API to POST /hackers/reports.
+    For Intigriti: Returns the formatted report content for manual submission
+                   (Intigriti researcher API does not support report creation).
+
+    Args:
+        report_id: The staged report ID to submit.
+        confirm_send: MUST be True to proceed. Safety gate to prevent autonomous submissions.
+    """
+    # --- HUMAN GATE ---
+    if not confirm_send:
+        return json.dumps({
+            "status": "blocked",
+            "message": "⚠️ SUBMISSION BLOCKED: Operator confirmation required.",
+            "detail": "The AI agent cannot submit reports autonomously. "
+                       "The operator must explicitly set confirm_send=True to authorize submission.",
+            "report_id": report_id,
+            "action_required": "Operator must call submit_report_to_platform(report_id, confirm_send=True)",
+        }, indent=2)
+
+    try:
+        report = REPORT_STORE.get_report(report_id)
+        if not report:
+            return f"Report {report_id} not found."
+
+        if report["status"] not in ("staged", "failed"):
+            return f"Report {report_id} must be in 'staged' or 'failed' status to submit. Current: {report['status']}"
+
+        platform = report["platform"]
+
+        # --- INTIGRITI ---
+        if platform == "intigriti":
+            # Intigriti researcher API does not support report creation.
+            # Return formatted content for manual submission.
+            md_content = f"# {report['title']}\n\n"
+            md_content += f"**Program:** {report['program_handle']}\n"
+            md_content += f"**Severity:** {report['severity_rating'].upper()}\n\n"
+            md_content += f"## Vulnerability Description\n\n{report['vulnerability_information']}\n\n"
+            if report.get("impact"):
+                md_content += f"## Impact\n\n{report['impact']}\n"
+
+            REPORT_STORE.mark_submitted(report_id, platform_report_id="manual", platform_url="")
+            return json.dumps({
+                "status": "success",
+                "platform": "intigriti",
+                "message": "Report marked as submitted. Intigriti does not support API submission — use the content below to submit manually.",
+                "report_id": report_id,
+                "markdown_content": md_content,
+                "manual_url": f"https://app.intigriti.com/researcher/programs/{report['program_handle']}/report",
+            }, indent=2)
+
+        # --- HACKERONE ---
+        if platform == "hackerone":
+            try:
+                client = HackerOneClient()
+                result = client.create_report(
+                    team_handle=report["program_handle"],
+                    title=report["title"],
+                    vulnerability_information=report["vulnerability_information"],
+                    impact=report.get("impact", ""),
+                    severity_rating=report["severity_rating"],
+                    weakness_id=report.get("weakness_id"),
+                    structured_scope_id=report.get("structured_scope_id"),
+                )
+
+                # Extract platform report ID from JSONAPI response
+                platform_id = result.get("data", {}).get("id", "")
+                platform_url = f"https://hackerone.com/reports/{platform_id}" if platform_id else ""
+
+                REPORT_STORE.mark_submitted(report_id, platform_report_id=str(platform_id), platform_url=platform_url)
+
+                return json.dumps({
+                    "status": "success",
+                    "platform": "hackerone",
+                    "message": f"Report successfully submitted to HackerOne!",
+                    "report_id": report_id,
+                    "platform_report_id": platform_id,
+                    "platform_url": platform_url,
+                }, indent=2)
+            except requests.HTTPError as http_err:
+                error_msg = str(http_err)
+                try:
+                    error_body = http_err.response.json()
+                    error_msg = json.dumps(error_body, indent=2)
+                except Exception:
+                    pass
+                REPORT_STORE.mark_failed(report_id, error_msg)
+                return json.dumps({
+                    "status": "failed",
+                    "message": f"HackerOne API rejected the report.",
+                    "report_id": report_id,
+                    "error": error_msg,
+                }, indent=2)
+            except ValueError as val_err:
+                # Missing API credentials
+                REPORT_STORE.mark_failed(report_id, str(val_err))
+                return json.dumps({
+                    "status": "failed",
+                    "message": "HackerOne API credentials not configured.",
+                    "report_id": report_id,
+                    "error": str(val_err),
+                    "action_required": "Set HACKERONE_API_KEY and HACKERONE_USERNAME in Config.",
+                }, indent=2)
+
+        return f"Unsupported platform: {platform}"
+    except Exception as e:
+        logger.error(f"Error submitting report: {e}")
+        return f"Error submitting report: {str(e)}"

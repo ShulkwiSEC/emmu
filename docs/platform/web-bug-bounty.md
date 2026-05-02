@@ -85,3 +85,21 @@ The bug bounty subsystem also exposes a suggestions API for bug bounty program s
 ## Best use case
 
 Use this mode when the operator wants a persistent target-centric workflow rather than an ad hoc recon run.
+
+## Vulnerability Reporting
+
+Findings from web targets can be converted into structured bug bounty reports:
+
+1. Click **📝 Report** on any finding card in the target dashboard
+2. Select the target platform (HackerOne / Intigriti) and program handle
+3. A draft report is created and visible on the main dashboard
+4. Stage the report for review, then submit with operator confirmation
+
+For full details, see [Bug Bounty Reporting](bug-bounty-reporting.md).
+
+### Key Features
+- Human-gated submission — AI agents cannot submit autonomously
+- Full lifecycle tracking (Draft → Staged → Submitted)
+- HackerOne API integration for automated submission
+- Intigriti local staging with Markdown export for manual submission
+

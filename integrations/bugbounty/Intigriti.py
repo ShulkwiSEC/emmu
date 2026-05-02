@@ -78,3 +78,21 @@ class IntigritiClient:
         if created_since:
             params["createdSince"] = created_since
         return self._get("v1/programs/activities", params)
+
+    def get_submissions(self, program_id: str = None, limit: int = 50, offset: int = 0) -> dict:
+        """Fetch submissions (company-side endpoint, requires company token).
+
+        Note: The Intigriti researcher API does NOT expose a submission creation
+        endpoint. Report submission for Intigriti targets is handled via local
+        staging with copy/download export. This method is provided for
+        read-only tracking if the user has a company-level API token.
+        """
+        params = {"limit": min(int(limit or 50), 500), "offset": max(0, int(offset or 0))}
+        endpoint = "v2/submissions"
+        if program_id:
+            endpoint = f"v2/programs/{program_id}/submissions"
+        try:
+            return self._get(endpoint, params)
+        except Exception as exc:
+            logger.warning("Intigriti submissions endpoint unavailable (researcher tokens lack access): %s", exc)
+            return {"records": [], "maxCount": 0, "note": "Submissions endpoint requires company-level API access."}

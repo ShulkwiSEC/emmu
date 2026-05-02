@@ -77,6 +77,110 @@
     </div>
 </section>
 
+<section class="bb-reports-section">
+    <div class="bb-reports-header">
+        <div>
+            <div class="priority-panel__eyebrow">Bug Bounty</div>
+            <h3>Vulnerability Reports</h3>
+            <p>Draft, stage, and submit reports to HackerOne &amp; Intigriti.</p>
+        </div>
+        <div class="bb-reports-stats">
+            <div class="bb-stat">
+                <span class="bb-stat__val">{{ report_stats.total }}</span>
+                <span class="bb-stat__label">Total</span>
+            </div>
+            <div class="bb-stat bb-stat--draft">
+                <span class="bb-stat__val">{{ report_stats.by_status.draft }}</span>
+                <span class="bb-stat__label">Drafts</span>
+            </div>
+            <div class="bb-stat bb-stat--staged">
+                <span class="bb-stat__val">{{ report_stats.by_status.staged }}</span>
+                <span class="bb-stat__label">Staged</span>
+            </div>
+            <div class="bb-stat bb-stat--submitted">
+                <span class="bb-stat__val">{{ report_stats.by_status.submitted }}</span>
+                <span class="bb-stat__label">Submitted</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="bb-reports-table-wrap">
+        {% if report_stats.latest_reports %}
+        <table class="bb-reports-table">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Platform</th>
+                    <th>Program</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rpt in report_stats.latest_reports %}
+                <tr data-report-id="{{ rpt.id }}">
+                    <td class="bb-td-title">{{ rpt.title[:60] }}{% if rpt.title|length > 60 %}...{% endif %}</td>
+                    <td>
+                        <span class="bb-platform-badge bb-platform--{{ rpt.platform }}">
+                            {% if rpt.platform == 'hackerone' %}H1{% else %}IGT{% endif %}
+                        </span>
+                    </td>
+                    <td class="bb-td-program">{{ rpt.program_handle }}</td>
+                    <td><span class="sev-tag sev-{{ rpt.severity_rating }}">{{ rpt.severity_rating|upper }}</span></td>
+                    <td><span class="bb-status-badge bb-status--{{ rpt.status }}">{{ rpt.status|upper }}</span></td>
+                    <td class="bb-td-date">{{ rpt.created_at[:10] }}</td>
+                    <td class="bb-td-actions">
+                        <button class="bb-btn bb-btn--view" onclick="bbViewReport('{{ rpt.id }}')" title="View">👁</button>
+                        {% if rpt.status in ['draft', 'staged'] %}
+                        <button class="bb-btn bb-btn--delete" onclick="bbDeleteReport('{{ rpt.id }}')" title="Delete">🗑</button>
+                        {% endif %}
+                        {% if rpt.status == 'staged' %}
+                        <button class="bb-btn bb-btn--send" onclick="bbSubmitReport('{{ rpt.id }}', '{{ rpt.platform }}')" title="Send to Platform">🚀</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="priority-empty">No reports generated yet. Use the AI agent to create vulnerability reports.</div>
+        {% endif %}
+    </div>
+</section>
+
+<!-- Report Detail Modal -->
+<div id="bb-report-modal" class="bb-modal" style="display:none;">
+    <div class="bb-modal-backdrop" onclick="bbCloseModal()"></div>
+    <div class="bb-modal-content">
+        <div class="bb-modal-header">
+            <h3 id="bb-modal-title">Report Detail</h3>
+            <button class="bb-modal-close" onclick="bbCloseModal()">✕</button>
+        </div>
+        <div id="bb-modal-body" class="bb-modal-body">Loading...</div>
+    </div>
+</div>
+
+<!-- Submit Confirmation Modal -->
+<div id="bb-confirm-modal" class="bb-modal" style="display:none;">
+    <div class="bb-modal-backdrop" onclick="bbCloseConfirm()"></div>
+    <div class="bb-modal-content bb-modal-content--sm">
+        <div class="bb-modal-header bb-modal-header--warn">
+            <h3>⚠️ Confirm Submission</h3>
+            <button class="bb-modal-close" onclick="bbCloseConfirm()">✕</button>
+        </div>
+        <div class="bb-modal-body">
+            <p>You are about to submit this report to <strong id="bb-confirm-platform"></strong>.</p>
+            <p>This action cannot be undone. The report will be sent to the bug bounty platform.</p>
+            <div class="bb-confirm-actions">
+                <button class="bb-btn bb-btn--cancel" onclick="bbCloseConfirm()">Cancel</button>
+                <button class="bb-btn bb-btn--confirm" id="bb-confirm-btn">AUTHORIZE SUBMISSION</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <section class="global-status-grid">
     <div class="card status-card">
         <div class="status-val">{{ emmu_stats.targets }}</div>
@@ -639,6 +743,350 @@
             grid-template-columns: 1fr;
         }
     }
+
+    /* --- Bug Bounty Reports --- */
+    .bb-reports-section {
+        margin-bottom: 1.6rem;
+        padding: 1.15rem;
+        border-radius: 1.15rem;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background:
+            radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.10), transparent 40%),
+            linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.012));
+    }
+
+    .bb-reports-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        margin-bottom: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .bb-reports-header h3 {
+        margin: 0;
+        font-size: 1.15rem;
+        color: white;
+    }
+
+    .bb-reports-header p {
+        margin: 0.25rem 0 0;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
+    }
+
+    .bb-reports-stats {
+        display: flex;
+        gap: 0.65rem;
+    }
+
+    .bb-stat {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 0.5rem 0.85rem;
+        border-radius: 0.75rem;
+        border: 1px solid rgba(255,255,255,0.08);
+        background: rgba(255,255,255,0.03);
+        min-width: 56px;
+    }
+
+    .bb-stat__val {
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: white;
+        line-height: 1;
+    }
+
+    .bb-stat__label {
+        font-size: 0.62rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--text-secondary);
+        margin-top: 0.2rem;
+        font-weight: 700;
+    }
+
+    .bb-stat--draft .bb-stat__val { color: #94a3b8; }
+    .bb-stat--staged .bb-stat__val { color: #f59e0b; }
+    .bb-stat--submitted .bb-stat__val { color: #10b981; }
+
+    .bb-reports-table-wrap {
+        overflow-x: auto;
+    }
+
+    .bb-reports-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.78rem;
+    }
+
+    .bb-reports-table thead th {
+        padding: 0.55rem 0.65rem;
+        text-align: left;
+        font-size: 0.66rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--text-secondary);
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .bb-reports-table tbody tr {
+        border-bottom: 1px solid rgba(255,255,255,0.04);
+        transition: background 0.15s;
+    }
+
+    .bb-reports-table tbody tr:hover {
+        background: rgba(255,255,255,0.03);
+    }
+
+    .bb-reports-table td {
+        padding: 0.6rem 0.65rem;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+    .bb-td-title {
+        max-width: 260px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: white;
+        font-weight: 600;
+    }
+
+    .bb-td-program {
+        color: var(--text-secondary);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+    }
+
+    .bb-td-date {
+        color: var(--text-secondary);
+        font-size: 0.72rem;
+    }
+
+    .bb-platform-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.18rem 0.52rem;
+        border-radius: 999px;
+        font-size: 0.62rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+    }
+
+    .bb-platform--hackerone {
+        background: rgba(72, 187, 120, 0.15);
+        color: #48bb78;
+        border: 1px solid rgba(72, 187, 120, 0.25);
+    }
+
+    .bb-platform--intigriti {
+        background: rgba(139, 92, 246, 0.15);
+        color: #a78bfa;
+        border: 1px solid rgba(139, 92, 246, 0.25);
+    }
+
+    .bb-status-badge {
+        display: inline-flex;
+        padding: 0.18rem 0.52rem;
+        border-radius: 999px;
+        font-size: 0.6rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+    }
+
+    .bb-status--draft {
+        background: rgba(148, 163, 184, 0.12);
+        color: #94a3b8;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .bb-status--staged {
+        background: rgba(245, 158, 11, 0.12);
+        color: #f59e0b;
+        border: 1px solid rgba(245, 158, 11, 0.2);
+    }
+
+    .bb-status--submitted {
+        background: rgba(16, 185, 129, 0.12);
+        color: #10b981;
+        border: 1px solid rgba(16, 185, 129, 0.2);
+    }
+
+    .bb-status--failed {
+        background: rgba(239, 68, 68, 0.12);
+        color: #ef4444;
+        border: 1px solid rgba(239, 68, 68, 0.2);
+    }
+
+    .bb-td-actions {
+        display: flex;
+        gap: 0.35rem;
+    }
+
+    .bb-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 0.5rem;
+        border: 1px solid rgba(255,255,255,0.08);
+        background: rgba(255,255,255,0.03);
+        cursor: pointer;
+        font-size: 0.78rem;
+        transition: all 0.15s;
+        padding: 0;
+    }
+
+    .bb-btn:hover {
+        background: rgba(255,255,255,0.08);
+        border-color: rgba(255,255,255,0.15);
+    }
+
+    .bb-btn--send:hover { background: rgba(72, 187, 120, 0.15); border-color: #48bb78; }
+    .bb-btn--delete:hover { background: rgba(239, 68, 68, 0.15); border-color: #ef4444; }
+
+    .bb-btn--cancel,
+    .bb-btn--confirm {
+        width: auto;
+        height: auto;
+        padding: 0.55rem 1.2rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        border-radius: 0.65rem;
+    }
+
+    .bb-btn--cancel {
+        background: rgba(255,255,255,0.05);
+        color: var(--text-secondary);
+    }
+
+    .bb-btn--confirm {
+        background: linear-gradient(135deg, #ef4444, #dc2626);
+        color: white;
+        border-color: rgba(239, 68, 68, 0.4);
+    }
+
+    .bb-btn--confirm:hover {
+        background: linear-gradient(135deg, #dc2626, #b91c1c);
+    }
+
+    .bb-confirm-actions {
+        display: flex;
+        gap: 0.75rem;
+        justify-content: flex-end;
+        margin-top: 1.2rem;
+    }
+
+    /* Modal */
+    .bb-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .bb-modal-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(0,0,0,0.65);
+        backdrop-filter: blur(4px);
+    }
+
+    .bb-modal-content {
+        position: relative;
+        width: 90%;
+        max-width: 640px;
+        max-height: 80vh;
+        border-radius: 1.15rem;
+        border: 1px solid rgba(255,255,255,0.1);
+        background: linear-gradient(180deg, rgba(30,30,40,0.98), rgba(20,20,28,0.98));
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .bb-modal-content--sm { max-width: 440px; }
+
+    .bb-modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+
+    .bb-modal-header h3 {
+        margin: 0;
+        font-size: 1rem;
+        color: white;
+    }
+
+    .bb-modal-header--warn {
+        background: rgba(245, 158, 11, 0.08);
+        border-bottom-color: rgba(245, 158, 11, 0.15);
+    }
+
+    .bb-modal-close {
+        background: none;
+        border: none;
+        color: var(--text-secondary);
+        font-size: 1.1rem;
+        cursor: pointer;
+        padding: 0.25rem;
+    }
+
+    .bb-modal-close:hover { color: white; }
+
+    .bb-modal-body {
+        padding: 1.25rem;
+        overflow-y: auto;
+        font-size: 0.82rem;
+        line-height: 1.6;
+        color: var(--text-secondary);
+    }
+
+    .bb-modal-body .bb-detail-row {
+        display: flex;
+        gap: 0.75rem;
+        padding: 0.45rem 0;
+        border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+
+    .bb-detail-label {
+        min-width: 120px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }
+
+    .bb-detail-value {
+        color: white;
+        flex: 1;
+        word-break: break-word;
+    }
+
+    .bb-detail-md {
+        margin-top: 0.75rem;
+        padding: 0.85rem;
+        border-radius: 0.65rem;
+        background: rgba(0,0,0,0.3);
+        white-space: pre-wrap;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.72rem;
+        color: #e2e8f0;
+        max-height: 200px;
+        overflow-y: auto;
+    }
 </style>
 
 <script>
@@ -663,6 +1111,104 @@
     refreshLogs();
     setInterval(refreshStats, 2000);
     setInterval(refreshLogs, 5000);
+
+    // --- Bug Bounty Report Management ---
+
+    function bbViewReport(reportId) {
+        const modal = document.getElementById('bb-report-modal');
+        const body = document.getElementById('bb-modal-body');
+        const title = document.getElementById('bb-modal-title');
+        body.textContent = 'Loading...';
+        modal.style.display = 'flex';
+
+        fetch('/api/reports/' + reportId)
+            .then(r => r.json())
+            .then(rpt => {
+                title.textContent = rpt.title || 'Report Detail';
+                let html = '';
+                const rows = [
+                    ['ID', rpt.id],
+                    ['Platform', rpt.platform?.toUpperCase()],
+                    ['Program', rpt.program_handle],
+                    ['Severity', rpt.severity_rating?.toUpperCase()],
+                    ['Status', rpt.status?.toUpperCase()],
+                    ['Source', rpt.source_type],
+                    ['Created', rpt.created_at],
+                    ['Submitted', rpt.submitted_at || '—'],
+                    ['Platform ID', rpt.platform_report_id || '—'],
+                ];
+                rows.forEach(([label, value]) => {
+                    html += `<div class="bb-detail-row"><span class="bb-detail-label">${label}</span><span class="bb-detail-value">${value || '—'}</span></div>`;
+                });
+                if (rpt.vulnerability_information) {
+                    html += '<div style="margin-top:0.85rem"><span class="bb-detail-label">Vulnerability Description</span><div class="bb-detail-md">' + escapeHtml(rpt.vulnerability_information) + '</div></div>';
+                }
+                if (rpt.impact) {
+                    html += '<div style="margin-top:0.65rem"><span class="bb-detail-label">Impact</span><div class="bb-detail-md">' + escapeHtml(rpt.impact) + '</div></div>';
+                }
+                body.innerHTML = html;
+            })
+            .catch(err => { body.textContent = 'Error loading report: ' + err; });
+    }
+
+    function bbCloseModal() {
+        document.getElementById('bb-report-modal').style.display = 'none';
+    }
+
+    function bbDeleteReport(reportId) {
+        if (!confirm('Delete report ' + reportId + '?')) return;
+        fetch('/api/reports/' + reportId, { method: 'DELETE' })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'deleted') {
+                    const row = document.querySelector(`tr[data-report-id="${reportId}"]`);
+                    if (row) row.remove();
+                } else {
+                    alert(data.error || 'Failed to delete report');
+                }
+            })
+            .catch(err => alert('Error: ' + err));
+    }
+
+    let _pendingSubmitId = null;
+
+    function bbSubmitReport(reportId, platform) {
+        _pendingSubmitId = reportId;
+        document.getElementById('bb-confirm-platform').textContent = platform === 'hackerone' ? 'HackerOne' : 'Intigriti';
+        const modal = document.getElementById('bb-confirm-modal');
+        modal.style.display = 'flex';
+
+        document.getElementById('bb-confirm-btn').onclick = function() {
+            bbCloseConfirm();
+            fetch('/api/reports/' + reportId + '/submit', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ confirm: true }),
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'submitted') {
+                    alert('✅ Report submitted successfully!');
+                    location.reload();
+                } else {
+                    alert('❌ Submission failed: ' + (data.error || JSON.stringify(data)));
+                }
+            })
+            .catch(err => alert('Error: ' + err));
+        };
+    }
+
+    function bbCloseConfirm() {
+        document.getElementById('bb-confirm-modal').style.display = 'none';
+        _pendingSubmitId = null;
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
 </script>
 
 {% endblock %}
+

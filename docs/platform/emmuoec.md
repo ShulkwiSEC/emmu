@@ -92,9 +92,13 @@ The platform can:
 - add findings
 - update findings
 - delete findings
-- save deeper report sections
-- save exploit scripts
-- execute exploit commands inside a controlled runtime
+## Bug Bounty Reporting
+
+Campaign findings can be promoted to external bug bounty platforms (HackerOne, Intigriti) using the integrated reporting tools.
+
+- `generate_report(...)` with `source_type="oec"` and `finding_id`
+- Reports are stored in the global `workspace/reports/` for unified tracking
+- Human-gate required for final submission
 
 ## Why emmuOEC is different
 

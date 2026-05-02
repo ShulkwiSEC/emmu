@@ -770,6 +770,7 @@
       <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
       {% endfor %}
       <button onclick="switchTab('workspace')"       id="tab-btn-workspace"       class="nav-link"><span class="nav-icon">🗂️</span> Workspace</button>
+      <button onclick="switchTab('reports')"         id="tab-btn-reports"         class="nav-link"><span class="nav-icon">📝</span> Reports   <span class="nav-badge" id="nb-reports" style="background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.2);">0</span></button>
       <button onclick="switchTab('settings')"        id="tab-btn-settings"        class="nav-link"><span class="nav-icon">&#9881;</span> Settings</button>
       <button onclick="switchTab('logs')"            id="tab-btn-logs"            class="nav-link"><span class="nav-icon">📟</span> Logs</button>
     </div>
@@ -1514,6 +1515,32 @@
       </form>
     </div>
 
+<!-- Reports -->
+    <div id="tab-reports" class="tab-pane" style="display:none;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:0.7rem;">
+        <div style="display:flex;align-items:center;gap:0.5rem;">
+          <span style="font-size:1.1rem;">📝</span>
+          <span style="font-size:0.82rem;font-weight:700;color:var(--text-primary);">Bug Bounty Reports</span>
+          <span id="reports-total-badge" style="font-size:0.55rem;font-weight:700;padding:2px 7px;border-radius:20px;background:rgba(139,92,246,0.1);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);font-family:var(--font-mono);">0</span>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="loadReportsTab()" style="border-color:rgba(139,92,246,0.25);color:#a78bfa;">↺ Refresh</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:0.5rem;margin-bottom:0.8rem;" id="reports-stats-grid"></div>
+      <div id="reports-list" style="display:flex;flex-direction:column;gap:0.45rem;"></div>
+    </div>
+
+    <!-- Reports Detail Modal -->
+    <div id="report-detail-modal" class="finding-modal-backdrop" hidden>
+      <div class="finding-modal" role="dialog" style="max-width:680px;">
+        <div class="finding-modal-head">
+          <h3 class="finding-modal-title">Report Detail</h3>
+          <button type="button" class="btn btn-outline btn-sm" onclick="closeReportModal()">Close</button>
+        </div>
+        <div class="finding-modal-body" id="report-modal-body" style="max-height:60vh;overflow-y:auto;"></div>
+        <div class="finding-modal-actions" id="report-modal-actions"></div>
+      </div>
+    </div>
+
 <!-- Logs -->
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="log-shell">
@@ -1576,7 +1603,7 @@
   const PG = 15;
   const findingEditorState = { id: null, busy: false };
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','reports','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   function esc(value) {
@@ -2039,7 +2066,7 @@
       const findingId = Number(it.id || 0);
       const loc=it.location?`<span class="finding-chip">📍 ${esc(it.location)}</span>`:'';
       const cwe=it.cwe?`<span class="finding-chip">CWE-${esc(it.cwe)}</span>`:'';
-      const actions = findingId ? `<div class="finding-actions"><button type="button" class="btn btn-outline btn-sm" onclick="openFindingEditor(${findingId})">Edit</button><button type="button" class="btn btn-danger btn-sm" onclick="deleteFinding(${findingId})">Delete</button></div>` : '';
+      const actions = findingId ? `<div class="finding-actions"><button type="button" class="btn btn-outline btn-sm" onclick="openFindingEditor(${findingId})">Edit</button><button type="button" class="btn btn-danger btn-sm" onclick="deleteFinding(${findingId})">Delete</button><button type="button" class="btn btn-outline btn-sm" style="border-color:rgba(139,92,246,0.25);color:#a78bfa;" onclick="generateBBReport(${findingId})">📝 Report</button></div>` : '';
       return `<div class="finding-card ${cc}">
         <div class="finding-head">
           <div class="finding-name">${esc(it.name || 'Unnamed finding')}</div>
@@ -2635,6 +2662,165 @@
   document.getElementById('finding-modal')?.addEventListener('click', (event) => {
     if (event.target?.id === 'finding-modal') closeFindingEditor();
   });
+
+  // ── Reports Tab ─────────────────────────────────────────
+  let reportsCache = [];
+
+  async function loadReportsTab() {
+    try {
+      const resp = await fetch(`/api/reports?target_id=${TARGET_ID}&limit=100`);
+      const data = await resp.json();
+      reportsCache = data.reports || data || [];
+      renderReportsTab();
+    } catch (e) { console.error('loadReportsTab', e); }
+  }
+
+  function renderReportsTab() {
+    const list = reportsCache;
+    const badge = document.getElementById('nb-reports');
+    const totalBadge = document.getElementById('reports-total-badge');
+    if (badge) badge.textContent = list.length;
+    if (totalBadge) totalBadge.textContent = list.length;
+
+    // Stats
+    const stats = { draft:0, staged:0, submitted:0, failed:0 };
+    list.forEach(r => stats[r.status] = (stats[r.status]||0)+1);
+    const grid = document.getElementById('reports-stats-grid');
+    if (grid) grid.innerHTML = [
+      { label:'Draft', val:stats.draft, color:'#94a3b8' },
+      { label:'Staged', val:stats.staged, color:'#fbbf24' },
+      { label:'Submitted', val:stats.submitted, color:'#34d399' },
+      { label:'Failed', val:stats.failed, color:'#f87171' },
+    ].map(s => `<div style="background:var(--card-bg);border:1px solid var(--border-color);border-radius:8px;padding:0.6rem 0.75rem;text-align:center;">
+      <div style="font-size:0.5rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text-secondary);font-weight:700;margin-bottom:0.15rem;">${s.label}</div>
+      <div style="font-size:1.3rem;font-weight:800;color:${s.color};font-family:var(--font-mono);">${s.val}</div>
+    </div>`).join('');
+
+    // List
+    const el = document.getElementById('reports-list');
+    if (!el) return;
+    if (!list.length) {
+      el.innerHTML = `<div class="empty-state"><div class="empty-icon">📝</div><div class="empty-title">No reports yet</div><div class="empty-sub">Click 📝 Report on any finding to create a draft report</div></div>`;
+      return;
+    }
+    el.innerHTML = list.map(r => {
+      const sev = (r.severity_rating||'medium').toLowerCase();
+      const sevCls = sev==='critical'||sev==='high'?'sev-critical-b sev-high-b':sev==='medium'?'sev-medium-b':'sev-info-b';
+      const statusColors = { draft:'#94a3b8', staged:'#fbbf24', submitted:'#34d399', failed:'#f87171' };
+      const statusColor = statusColors[r.status]||'#94a3b8';
+      const platIcon = (r.platform||'').includes('intigriti') ? '🛡️' : '🔺';
+      return `<div class="finding-card" style="border-left:3px solid ${statusColor};cursor:pointer;" onclick="viewReport('${esc(r.id)}')">
+        <div class="finding-head">
+          <div class="finding-name">${platIcon} ${esc(r.title||'Untitled')}</div>
+          <span class="sev-badge ${sevCls}">${sev.toUpperCase()}</span>
+        </div>
+        <div class="finding-meta" style="margin-top:0.3rem;">
+          <span class="finding-chip" style="background:rgba(139,92,246,0.08);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);">${esc(r.platform||'hackerone')}</span>
+          <span class="finding-chip">${esc(r.program_handle||'—')}</span>
+          <span class="finding-chip" style="color:${statusColor};">${(r.status||'draft').toUpperCase()}</span>
+          <span class="finding-chip" style="color:var(--text-secondary);">${r.created_at ? new Date(r.created_at).toLocaleDateString() : '—'}</span>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  async function viewReport(reportId) {
+    const r = reportsCache.find(x => x.id === reportId);
+    if (!r) return;
+    const modal = document.getElementById('report-detail-modal');
+    const body = document.getElementById('report-modal-body');
+    const acts = document.getElementById('report-modal-actions');
+    body.innerHTML = `
+      <div style="margin-bottom:0.6rem;"><strong style="color:var(--text-primary);font-size:0.85rem;">${esc(r.title||'Untitled')}</strong></div>
+      <div style="display:flex;gap:0.3rem;flex-wrap:wrap;margin-bottom:0.6rem;">
+        <span class="finding-chip" style="background:rgba(139,92,246,0.08);color:#a78bfa;border:1px solid rgba(139,92,246,0.2);">${esc(r.platform)}</span>
+        <span class="finding-chip">${esc(r.program_handle||'—')}</span>
+        <span class="sev-badge ${(r.severity_rating==='critical'||r.severity_rating==='high')?'sev-critical-b sev-high-b':r.severity_rating==='medium'?'sev-medium-b':'sev-info-b'}">${(r.severity_rating||'medium').toUpperCase()}</span>
+      </div>
+      <div style="font-size:0.68rem;color:var(--text-secondary);margin-bottom:0.5rem;"><strong>Status:</strong> ${(r.status||'draft').toUpperCase()} &nbsp;|&nbsp; <strong>Created:</strong> ${r.created_at||'—'}</div>
+      <div style="background:var(--bg-color);border:1px solid var(--border-color);border-radius:6px;padding:0.7rem;font-size:0.68rem;color:var(--text-primary);white-space:pre-wrap;max-height:300px;overflow-y:auto;">${esc(r.vulnerability_information||'(No description)')}</div>
+      ${r.impact ? '<div style="margin-top:0.5rem;font-size:0.65rem;color:var(--text-secondary);"><strong>Impact:</strong> '+esc(r.impact)+'</div>' : ''}
+    `;
+    let btns = `<button class="btn btn-outline btn-sm" onclick="closeReportModal()">Close</button>`;
+    if (r.status === 'draft' || r.status === 'staged') {
+      btns += ` <button class="btn btn-outline btn-sm" style="color:#f87171;border-color:rgba(248,113,113,0.25);" onclick="deleteReportFromTab('${esc(r.id)}')">🗑 Delete</button>`;
+    }
+    if (r.status === 'draft') {
+      btns += ` <button class="btn btn-outline btn-sm" style="color:#fbbf24;border-color:rgba(251,191,36,0.25);" onclick="stageReport('${esc(r.id)}')">⬆ Stage</button>`;
+    }
+    if (r.status === 'staged') {
+      btns += ` <button class="btn btn-primary btn-sm" onclick="submitReportFromTab('${esc(r.id)}')">🚀 Submit</button>`;
+    }
+    acts.innerHTML = btns;
+    modal.hidden = false;
+  }
+
+  function closeReportModal() { document.getElementById('report-detail-modal').hidden = true; }
+
+  async function deleteReportFromTab(id) {
+    if (!confirm('Delete this report?')) return;
+    await fetch(`/api/reports/${id}`, { method: 'DELETE' });
+    closeReportModal();
+    loadReportsTab();
+  }
+
+  async function stageReport(id) {
+    const resp = await fetch(`/api/reports/${id}`, { method: 'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ status: 'staged' }) });
+    if (resp.ok) { closeReportModal(); loadReportsTab(); }
+    else { const d = await resp.json().catch(()=>({})); alert('Stage failed: '+(d.error||'Unknown')); }
+  }
+
+  async function submitReportFromTab(id) {
+    if (!confirm('⚠️ AUTHORIZE SUBMISSION\n\nThis will submit the report to the bug bounty platform.\nAre you absolutely sure?')) return;
+    const resp = await fetch(`/api/reports/${id}/submit`, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ confirm: true }) });
+    const d = await resp.json().catch(()=>({}));
+    if (resp.ok) { alert('✅ Report submitted successfully!'); closeReportModal(); loadReportsTab(); }
+    else alert('❌ Submission failed: '+(d.error||'Unknown'));
+  }
+
+  // Override switchTab to also load reports
+  const _origSwitchTab = switchTab;
+  switchTab = function(name) {
+    _origSwitchTab(name);
+    if (name === 'reports' && !reportsCache.length) loadReportsTab();
+  };
+
+  async function generateBBReport(findingId) {
+    const finding = findingById(findingId);
+    if (!finding) { alert('Finding not found'); return; }
+
+    const platform = prompt('Target platform? (hackerone / intigriti)', 'hackerone');
+    if (!platform) return;
+    const programHandle = prompt('Program handle (e.g. "my-company"):', '');
+    if (!programHandle) return;
+
+    try {
+      const resp = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: finding.name || 'Untitled Finding',
+          platform: platform.trim().toLowerCase(),
+          program_handle: programHandle.trim(),
+          vulnerability_information: finding.description || '',
+          severity_rating: (finding.severity || 'medium').toLowerCase(),
+          impact: '',
+          source_type: 'web',
+          source_target_id: TARGET_ID,
+          finding_id: String(findingId),
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok) {
+        alert('✅ Draft report created: ' + (data.report?.id || data.id || 'success') + '\nView and manage it from the Reports tab.');
+        reportsCache = []; // force reload
+      } else {
+        alert('❌ Failed: ' + (data.error || JSON.stringify(data)));
+      }
+    } catch (err) {
+      alert('Error creating report: ' + err);
+    }
+  }
 
   setInterval(poll, isScanning ? 3000 : 10000);
   window.onload = () => {
