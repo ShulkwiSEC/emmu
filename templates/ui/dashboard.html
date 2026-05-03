@@ -132,9 +132,9 @@
                     <td><span class="bb-status-badge bb-status--{{ rpt.status }}">{{ rpt.status|upper }}</span></td>
                     <td class="bb-td-date">{{ rpt.created_at[:10] }}</td>
                     <td class="bb-td-actions">
-                        <button class="bb-btn bb-btn--view" onclick="bbViewReport('{{ rpt.id }}')" title="View">👁</button>
+                        <button class="bb-btn bb-btn--view" onclick="bbViewReport('{{ rpt.id }}')" title="View">📃</button>
                         {% if rpt.status in ['draft', 'staged'] %}
-                        <button class="bb-btn bb-btn--delete" onclick="bbDeleteReport('{{ rpt.id }}')" title="Delete">🗑</button>
+                        <button class="bb-btn bb-btn--delete" onclick="bbDeleteReport('{{ rpt.id }}')" title="Delete">🗑️</button>
                         {% endif %}
                         {% if rpt.status == 'staged' %}
                         <button class="bb-btn bb-btn--send" onclick="bbSubmitReport('{{ rpt.id }}', '{{ rpt.platform }}')" title="Send to Platform">🚀</button>
