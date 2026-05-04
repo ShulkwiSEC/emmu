@@ -427,6 +427,7 @@ def _parse_api_calls_from_source(text: str, source_url: str, source_kind: str = 
 
 # ── Steps ─────────────────────────────────────────────────────────────────────
 
+
 @register_step("exposure_audit")
 async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
     """Audit endpoints for sensitive data leaks, CORS, and debug info."""
@@ -461,7 +462,6 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                         # 1. CORS Audit
                         acao = r.headers.get("Access-Control-Allow-Origin")
                         if acao == "*":
-                            tm.add_finding(ctx.target_id, "low", "CORS Misconfiguration", f"Wildcard CORS on {url}\nHeader: Access-Control-Allow-Origin: *")
                             tm.add_plugin_data(ctx.target_id, "exposure_audit", {
                                 "type": "CORS", "severity": "low", "url": url, 
                                 "detail": "Wildcard Access-Control-Allow-Origin detected.",
@@ -482,7 +482,6 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                                 m = rx.search(text)
                                 if m:
                                     snippet = text[max(0, m.start()-50):min(len(text), m.end()+150)].strip()
-                                    tm.add_finding(ctx.target_id, "medium", f"Information Leakage ({label})", f"URL: {url}\nSnippet: {snippet}")
                                     tm.add_plugin_data(ctx.target_id, "exposure_audit", {
                                         "type": label, "severity": "medium", "url": url, 
                                         "detail": f"Verbose error message or stack trace detected.",
@@ -492,7 +491,6 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                             
                             # IP Leak Check
                             for ip in set(IP_PATTERN.findall(text)):
-                                tm.add_finding(ctx.target_id, "info", "Internal IP Disclosure", f"Internal IP {ip} found at {url}")
                                 tm.add_plugin_data(ctx.target_id, "exposure_audit", {
                                     "type": "IP Leak", "severity": "info", "url": url, 
                                     "detail": f"Internal IP address {ip} found in body.",
@@ -502,7 +500,6 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                             # Token Leak Check
                             for m in TOKEN_PATTERN.finditer(text):
                                 full_match = m.group(0)
-                                tm.add_finding(ctx.target_id, "high", "Sensitive Token Leak", f"URL: {url}\nMatch: {full_match}")
                                 tm.add_plugin_data(ctx.target_id, "exposure_audit", {
                                     "type": "Token Leak", "severity": "high", "url": url, 
                                     "detail": f"Found credential-like string in response body.",
@@ -512,6 +509,7 @@ async def step_exposure_audit(ctx: ScanContext, batch: List[str], tm) -> None:
                     logger.debug(f"exposure_audit check failed for {url}: {e}")
 
         await asyncio.gather(*[_check(u) for u in valid_urls])
+
 
 @register_step("js_recon")
 async def step_js_recon(ctx: ScanContext, batch: List[str], tm) -> None:
