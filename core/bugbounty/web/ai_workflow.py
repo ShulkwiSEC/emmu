@@ -29,7 +29,6 @@ _PROMPT_TEMPLATE_PATH = os.path.join(
     "templates",
     "system_propmts",
     "WEB_BUG_BOUNTY_INSTRUCTIONS.md",
-    "EMMU_CORE_INELIGIBLE_FINDINGS.md"
 )
 
 

@@ -18,7 +18,8 @@ Target Context:
 - Target ID (if available): {{ target_id | default('N/A') }}
 - Workspace Directory: {{ work_dir }}
 - Operator Notes: {{ operator_notes | default('None') }}
-- READ: OUR EMMU CORE INELIGIBLE FINDINGS at @ai/EMMU_CORE_INELIGIBLE_FINDINGS.md 
+- READ: OUR EMMU CORE INELIGIBLE FINDINGS at @ai/EMMU_CORE_INELIGIBLE_FINDINGS.md
+- you could use huggingface mcp to search for documents in datasets like bug bounty documents example "How to get impact from IDOR", "How to esclate xss vulnerability" 
 
 Instructions:
 
