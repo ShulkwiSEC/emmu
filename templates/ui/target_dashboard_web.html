@@ -896,6 +896,7 @@
       {% for plugin in ui_plugins %}
       <button onclick="switchTab('{{ plugin.id }}')" id="tab-btn-{{ plugin.id }}" class="nav-link"><span class="nav-icon">{{ plugin.icon }}</span> {{ plugin.name }} <span class="nav-badge" id="nb-{{ plugin.id }}" style="background:var(--{{ plugin.color }}-dim); color:var(--{{ plugin.color }});">{{ (plugin_data.get(plugin.id) or [])|length }}</span></button>
       {% endfor %}
+      <button onclick="switchTab('ai_session')"    id="tab-btn-ai_session"      class="nav-link"><span class="nav-icon">🤖</span> AI Session</button>
       <button onclick="switchTab('workspace')"       id="tab-btn-workspace"       class="nav-link"><span class="nav-icon">🗂️</span> Workspace</button>
       <button onclick="switchTab('reports')"         id="tab-btn-reports"         class="nav-link"><span class="nav-icon">📝</span> Reports   <span class="nav-badge" id="nb-reports" style="background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.2);">0</span></button>
       <button onclick="switchTab('settings')"        id="tab-btn-settings"        class="nav-link"><span class="nav-icon">&#9881;</span> Settings</button>
@@ -984,34 +985,38 @@
       <div class="progress-sub" id="prog-steps">{{ target.completed_steps|length }} of {{ total_steps }} steps completed</div>
     </div>
 
-    <div class="ai-chat-card">
-      <div class="ai-chat-head">
-        <div>
-          <div class="ai-chat-title">AI Session</div>
-          <div class="ai-chat-sub">Persistent operator chat for this target. Use it to guide the workflow without relaunching from scratch.</div>
-        </div>
-        <div id="ai-session-status" class="ai-chat-status idle">idle</div>
-      </div>
-      <div class="ai-chat-meta">
-        <span>Provider <strong id="ai-session-provider">none</strong></span>
-        <span>Turns <strong id="ai-session-turns">0</strong></span>
-        <span>Queued <strong id="ai-session-queued">0</strong></span>
-      </div>
-      <div id="ai-session-messages" class="ai-chat-messages">
-        <div class="ai-chat-empty">No session history yet. Start the scan or send an instruction to create a persistent workflow thread.</div>
-      </div>
-      <div class="ai-chat-inputbar">
-        <textarea
-          id="ai-session-input"
-          class="ai-chat-textarea"
-          placeholder="Comment on a finding, ask a follow-up question, or give the agent new direction..."
-          onkeydown="handleAiSessionKeydown(event)"
-        ></textarea>
-        <button id="ai-session-send" class="btn btn-primary" onclick="sendAiSessionMessage()">Send</button>
-      </div>
-    </div>
 
     <!-- ── Panes ──────────────────────────────────────── -->
+
+    <!-- AI Session -->
+    <div id="tab-ai_session" class="tab-pane" style="display:none;">
+      <div class="ai-chat-card">
+        <div class="ai-chat-head">
+          <div>
+            <div class="ai-chat-title">AI Session</div>
+            <div class="ai-chat-sub">Persistent operator chat for this target. Use it to guide the workflow without relaunching from scratch.</div>
+          </div>
+          <div id="ai-session-status" class="ai-chat-status idle">idle</div>
+        </div>
+        <div class="ai-chat-meta">
+          <span>Provider <strong id="ai-session-provider">none</strong></span>
+          <span>Turns <strong id="ai-session-turns">0</strong></span>
+          <span>Queued <strong id="ai-session-queued">0</strong></span>
+        </div>
+        <div id="ai-session-messages" class="ai-chat-messages">
+          <div class="ai-chat-empty">No session history yet. Start the scan or send an instruction to create a persistent workflow thread.</div>
+        </div>
+        <div class="ai-chat-inputbar">
+          <textarea
+            id="ai-session-input"
+            class="ai-chat-textarea"
+            placeholder="Comment on a finding, ask a follow-up question, or give the agent new direction..."
+            onkeydown="handleAiSessionKeydown(event)"
+          ></textarea>
+          <button id="ai-session-send" class="btn btn-primary" onclick="sendAiSessionMessage()">Send</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Pipeline -->
     <div id="tab-pipeline" class="tab-pane">
@@ -1761,7 +1766,7 @@
   const findingEditorState = { id: null, busy: false };
   window.aiSession = {{ (target.ai_session or {}) | tojson }};
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','reports','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','ai_session','workspace','reports','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   function esc(value) {
