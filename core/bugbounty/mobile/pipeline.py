@@ -265,7 +265,7 @@ class MobilePipeline:
                 tm.append_log(target_id, "FINISHED Mobile Scan for " + str(package_name))
                 tm.append_log(target_id, "[mobile-ai] Launching post-static mobile AI workflow.")
                 tm.flush_logs()
-                if not MOBILE_AI_WORKFLOW_MANAGER.start_workflow(target_id):
+                if not MOBILE_AI_WORKFLOW_MANAGER.start_workflow(target_id, reason="initial"):
                     raise RuntimeError("Failed to schedule mobile AI workflow.")
             else:
                 tm.update_target_phase(target_id, "Completed", "Done", progress=100)

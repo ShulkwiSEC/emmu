@@ -123,6 +123,8 @@ class AgentFactory:
         from core.emmu.tools import (
             add_target_finding,
             get_active_targets,
+            get_bug_bounty_programs,
+            get_targets_by_program,
             get_target_details,
             init_mission_workspace,
             notify_discord,
@@ -134,6 +136,7 @@ class AgentFactory:
             start_mobile_scan,
             get_mobile_targets,
             save_mobile_target_finding,
+            set_target_program,
             get_mobile_patterns,
             add_mobile_pattern,
             get_mobile_lab_status,
@@ -240,9 +243,12 @@ class AgentFactory:
 
                 # Target management
                 get_active_targets,
+                get_bug_bounty_programs,
+                get_targets_by_program,
                 start_target_scan,
                 get_target_details,
                 add_target_finding,
+                set_target_program,
                 start_mobile_scan,
                 get_mobile_targets,
                 save_mobile_target_finding,

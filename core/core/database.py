@@ -24,6 +24,8 @@ class Target(Base):
     id             = Column(String(36), primary_key=True)
     domain         = Column(String(255), nullable=False)
     source         = Column(String(100), default="other")
+    program_name   = Column(String(255), nullable=True)
+    program_handle = Column(String(255), nullable=True)
     target_type    = Column(String(20), default="web")  # 'web' or 'mobile'
     package_name   = Column(String(255), nullable=True)
     status         = Column(String(50), default="Idle")
@@ -568,6 +570,8 @@ def init_db():
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN target_type VARCHAR(20) DEFAULT 'web'")
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN package_name VARCHAR(255)")
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN source VARCHAR(100) DEFAULT 'other'")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN program_name VARCHAR(255)")
+        _safe_alter(con, "ALTER TABLE targets ADD COLUMN program_handle VARCHAR(255)")
         _safe_alter(con, "ALTER TABLE targets ADD COLUMN config JSON DEFAULT '{}'")
 
         # ── SecurityData migrations ───────────────────────────────────────

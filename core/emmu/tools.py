@@ -10,7 +10,9 @@ from typing import List, Dict, Any, Optional
 
 from cai.sdk.agents import function_tool
 from core.bugbounty.mobile.patterns import CATEGORIES
-from core.bugbounty.targets import TARGET_MANAGER
+from core.bugbounty.targets import (TARGET_MANAGER, normalize_target_program_handle,
+                                    normalize_target_program_name,
+                                    normalize_target_source)
 from core.bugbounty.report_store import REPORT_STORE
 from core.core.notifications import NOTIFICATION_MANAGER
 from core.core.workspace import WORKSPACE_MANAGER
@@ -78,6 +80,18 @@ def _coerce_loop_max(value: Optional[int], default: int = 10) -> int:
     except Exception:
         return default
     return max(0, coerced)
+
+
+def _format_target_program(target: Dict[str, Any]) -> str:
+    source = normalize_target_source(target.get("source"))
+    program_name = normalize_target_program_name(target.get("program_name"))
+    program_handle = normalize_target_program_handle(target.get("program_handle"))
+    parts = [f"Source: {source}"]
+    if program_name:
+        parts.append(f"Program: {program_name}")
+    if program_handle:
+        parts.append(f"Handle: @{program_handle}")
+    return " | " + " | ".join(parts)
 
 
 def _count_mobile_findings(target: Optional[Dict[str, Any]]) -> int:
@@ -533,7 +547,10 @@ def get_active_targets() -> str:
         step = t.get("current_step", "")
         progress = t.get("scan_progress", 0)
         phase_info = f" | Phase: {phase}/{step} ({progress}%)" if phase else ""
-        summary += f"- ID: {t['id']} | Domain: {t['domain']} | Status: {t['status']}{phase_info} | Findings: {len(t['findings'])}\n"
+        summary += (
+            f"- ID: {t['id']} | Domain: {t['domain']} | Status: {t['status']}"
+            f"{phase_info}{_format_target_program(t)} | Findings: {len(t['findings'])}\n"
+        )
     return summary
 
 @function_tool
@@ -560,13 +577,21 @@ def get_mobile_targets() -> str:
 
 
 @function_tool
-def start_target_scan(domain: str) -> str:
+def start_target_scan(
+    domain: str,
+    program_name: Optional[str] = None,
+    program_handle: Optional[str] = None,
+    source: Optional[str] = None,
+) -> str:
     """
     Add a new Web Bug Bounty target and immediately start a full automated scan.
     The scan runs a 3-phase pipeline: Passive Recon → Active Discovery → Deep Analysis.
 
     Args:
         domain: The target domain (e.g., example.com).
+        program_name: Optional bug bounty program name to persist on the target.
+        program_handle: Optional program handle/slug to persist on the target.
+        source: Optional platform source such as hackerone, intigriti, or other.
     """
     # Normalize domain: strip protocol, whitespace, and trailing slashes
     domain = domain.lower().strip()
@@ -577,22 +602,133 @@ def start_target_scan(domain: str) -> str:
     if not domain:
         return "Error: Invalid domain provided."
 
+    update_fields: Dict[str, Any] = {}
+    if source is not None:
+        update_fields["source"] = source
+    if program_name is not None:
+        update_fields["program_name"] = program_name
+    if program_handle is not None:
+        update_fields["program_handle"] = program_handle
+
     # Prevent duplicates
     existing = TARGET_MANAGER.get_target_by_domain(domain, target_type="web")
     if existing:
         if existing["status"] == "Scanning":
-            return f"Target {domain} is already being scanned (ID: {existing['id']})."
+            if update_fields:
+                TARGET_MANAGER.update_target_settings(existing["id"], **update_fields)
+                existing = TARGET_MANAGER.get_target(existing["id"]) or existing
+            return f"Target {domain} is already being scanned (ID: {existing['id']}).{_format_target_program(existing)}"
         # If it exists but isn't scanning, we might want to restart it
         target_id = existing["id"]
         TARGET_MANAGER.reset_target(target_id)
+        if update_fields:
+            TARGET_MANAGER.update_target_settings(target_id, **update_fields)
         TARGET_MANAGER.update_target_status(target_id, "Scanning")
     else:
-        target = TARGET_MANAGER.add_target(domain, target_type="web")
+        target = TARGET_MANAGER.add_target(
+            domain,
+            target_type="web",
+            source=source or "other",
+            program_name=program_name,
+            program_handle=program_handle,
+        )
         target_id = target["id"]
 
     _get_web_pipeline().start_scan(target_id, domain)
     logger.info(f"🎯 Agent started scan for {domain}")
-    return f"Successfully added/reset target {domain} (ID: {target_id}) and started full automated scan."
+    final_target = TARGET_MANAGER.get_target(target_id) or {
+        "source": source or "other",
+        "program_name": program_name or "",
+        "program_handle": program_handle or "",
+    }
+    return (
+        f"Successfully added/reset target {domain} (ID: {target_id}) and started full automated scan."
+        f"{_format_target_program(final_target)}"
+    )
+
+
+@function_tool
+def get_bug_bounty_programs(target_type: str = "web") -> str:
+    """
+    List stored bug bounty program groups and their associated targets.
+
+    Args:
+        target_type: Usually 'web'. Included for parity with future mobile program grouping.
+    """
+    programs = TARGET_MANAGER.list_target_programs(target_type=target_type)
+    if not programs:
+        return f"No stored programs found for target_type={target_type}."
+
+    lines = [f"Stored Bug Bounty Programs ({target_type}):"]
+    for program in programs:
+        title = program.get("program_name") or f"@{program.get('program_handle')}"
+        handle = f" | Handle: @{program['program_handle']}" if program.get("program_handle") else ""
+        lines.append(
+            f"- {title} | Source: {program.get('source') or 'other'}{handle} | Targets: {program.get('target_count', 0)} | Findings: {program.get('findings', 0)}"
+        )
+    return "\n".join(lines)
+
+
+@function_tool
+def get_targets_by_program(program_name: str, target_type: str = "web") -> str:
+    """
+    Retrieve targets assigned to a specific bug bounty program name or handle.
+
+    Args:
+        program_name: The stored program name or handle (with or without leading @).
+        target_type: Usually 'web'.
+    """
+    clean_name = str(program_name or "").strip()
+    if not clean_name:
+        return "Error: program_name is required."
+
+    targets = TARGET_MANAGER.get_targets_by_program(clean_name, target_type=target_type)
+    if not targets:
+        return f"No targets found for program '{clean_name}' ({target_type})."
+
+    lines = [f"Targets for program '{clean_name}' ({target_type}):"]
+    for target in targets:
+        lines.append(
+            f"- ID: {target['id']} | Domain: {target['domain']} | Status: {target['status']}{_format_target_program(target)} | Findings: {len(target.get('findings') or [])}"
+        )
+    return "\n".join(lines)
+
+
+@function_tool
+def set_target_program(
+    target_id: str,
+    program_name: str = "",
+    program_handle: str = "",
+    source: str = "",
+) -> str:
+    """
+    Assign or update the bug bounty program metadata for an existing target.
+
+    Args:
+        target_id: Target UUID.
+        program_name: Human-readable bug bounty program name. Pass an empty string to clear the stored name.
+        program_handle: Optional program handle/slug.
+        source: Optional platform source such as hackerone, intigriti, or other.
+    """
+    if not str(target_id or "").strip():
+        return "Error: target_id is required."
+
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return f"Error: Target with ID {target_id} not found."
+
+    updated = TARGET_MANAGER.update_target_settings(
+        target_id,
+        source=source if str(source or "").strip() else None,
+        program_name=program_name if program_name is not None else None,
+        program_handle=program_handle if program_handle is not None else None,
+    )
+    if not updated:
+        return f"Error: Failed to update target {target_id}."
+    return (
+        f"Updated target {updated['domain']} (ID: {updated['id']})"
+        f"{_format_target_program(updated)}."
+    )
 
 @function_tool
 def start_mobile_scan(package_name: str, apk_path: str = None) -> str:
@@ -639,6 +775,9 @@ def get_target_details(target_id: str) -> str:
         "target_type": target.get("target_type"),
         "package_name": target.get("package_name"),
         "domain": target["domain"],
+        "source": target.get("source") or "other",
+        "program_name": target.get("program_name") or "",
+        "program_handle": target.get("program_handle") or "",
         "status": target["status"],
         "current_phase": target.get("current_phase", ""),
         "current_step": target.get("current_step", ""),

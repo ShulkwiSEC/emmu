@@ -421,7 +421,7 @@ class ReconPipeline:
             tm.append_log(target_id, f"✅ Scan complete for {domain}")
             tm.append_log(target_id, "[ai] Launching post-scan workflow.")
             tm.flush_logs()
-            if not AI_WORKFLOW_MANAGER.start_workflow(target_id):
+            if not AI_WORKFLOW_MANAGER.start_workflow(target_id, reason="initial"):
                 raise RuntimeError("Failed to schedule post-scan workflow.")
         except Exception as exc:
             tm.append_log(target_id, f"[ai] Failed to launch post-scan workflow: {exc}")

@@ -206,6 +206,100 @@
   }
   .progress-sub { font-size: 0.6rem; color: var(--text-secondary); margin-top: 0.5rem; font-family: 'Space Mono', monospace; }
 
+  .ai-chat-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    backdrop-filter: blur(16px);
+  }
+  .ai-chat-head {
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  .ai-chat-title { font-size: 0.82rem; font-weight: 800; color: white; }
+  .ai-chat-sub { font-size: 0.6rem; color: var(--text-secondary); font-family: 'Space Mono', monospace; margin-top: 0.15rem; }
+  .ai-chat-status {
+    font-size: 0.56rem;
+    font-family: 'Space Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0.28rem 0.6rem;
+    color: var(--text-secondary);
+  }
+  .ai-chat-status.running { color: var(--warning-color); border-color: rgba(245,158,11,0.25); background: rgba(245,158,11,0.07); }
+  .ai-chat-status.error { color: var(--danger-color); border-color: rgba(239,68,68,0.25); background: rgba(239,68,68,0.07); }
+  .ai-chat-status.idle { color: var(--success-color); border-color: rgba(16,185,129,0.25); background: rgba(16,185,129,0.07); }
+  .ai-chat-meta {
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    font-size: 0.58rem;
+    color: var(--text-secondary);
+    font-family: 'Space Mono', monospace;
+  }
+  .ai-chat-meta strong { color: white; font-weight: 700; }
+  .ai-chat-messages {
+    max-height: 300px;
+    overflow-y: auto;
+    padding: 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+  .ai-chat-msg { display: flex; flex-direction: column; gap: 0.18rem; }
+  .ai-chat-msg.user { align-items: flex-end; }
+  .ai-chat-who { font-size: 0.52rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-family: 'Space Mono', monospace; color: var(--text-secondary); }
+  .ai-chat-msg.user .ai-chat-who { color: #93c5fd; }
+  .ai-chat-msg.assistant .ai-chat-who { color: #c4b5fd; }
+  .ai-chat-bubble {
+    max-width: min(100%, 920px);
+    padding: 0.7rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.03);
+    color: #e5e7eb;
+    font-size: 0.72rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ai-chat-msg.user .ai-chat-bubble {
+    background: rgba(59,130,246,0.08);
+    border-color: rgba(59,130,246,0.18);
+  }
+  .ai-chat-inputbar {
+    display: flex;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem 1rem;
+    border-top: 1px solid var(--border);
+    align-items: flex-end;
+  }
+  .ai-chat-textarea {
+    flex: 1;
+    min-height: 48px;
+    max-height: 120px;
+    resize: vertical;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.7rem 0.85rem;
+    color: white;
+    font-size: 0.74rem;
+    font-family: 'Syne', sans-serif;
+    outline: none;
+  }
+  .ai-chat-textarea:focus { border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.04); }
+  .ai-chat-empty { color: var(--text-secondary); font-size: 0.68rem; text-align: center; padding: 1rem 0.5rem; }
+
   /* ── Tab pane ────────────────────────────────────────── */
   .tab-pane { animation: fadeUp 0.18s ease; }
   @keyframes fadeUp { from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:translateY(0); } }
@@ -888,6 +982,33 @@
         <div class="progress-fill" id="prog-fill" style="width:{{ target.scan_progress or 0 }}%;"></div>
       </div>
       <div class="progress-sub" id="prog-steps">{{ target.completed_steps|length }} of {{ total_steps }} steps completed</div>
+    </div>
+
+    <div class="ai-chat-card">
+      <div class="ai-chat-head">
+        <div>
+          <div class="ai-chat-title">AI Session</div>
+          <div class="ai-chat-sub">Persistent operator chat for this target. Use it to guide the workflow without relaunching from scratch.</div>
+        </div>
+        <div id="ai-session-status" class="ai-chat-status idle">idle</div>
+      </div>
+      <div class="ai-chat-meta">
+        <span>Provider <strong id="ai-session-provider">none</strong></span>
+        <span>Turns <strong id="ai-session-turns">0</strong></span>
+        <span>Queued <strong id="ai-session-queued">0</strong></span>
+      </div>
+      <div id="ai-session-messages" class="ai-chat-messages">
+        <div class="ai-chat-empty">No session history yet. Start the scan or send an instruction to create a persistent workflow thread.</div>
+      </div>
+      <div class="ai-chat-inputbar">
+        <textarea
+          id="ai-session-input"
+          class="ai-chat-textarea"
+          placeholder="Comment on a finding, ask a follow-up question, or give the agent new direction..."
+          onkeydown="handleAiSessionKeydown(event)"
+        ></textarea>
+        <button id="ai-session-send" class="btn btn-primary" onclick="sendAiSessionMessage()">Send</button>
+      </div>
     </div>
 
     <!-- ── Panes ──────────────────────────────────────── -->
@@ -1635,8 +1756,10 @@
   let isScanning = {{ 'true' if target.status in ('Scanning', 'AI Processing') else 'false' }};
   let currentTab = 'pipeline';
   let paneState  = {};
+  let aiSessionBusy = false;
   const PG = 15;
   const findingEditorState = { id: null, busy: false };
+  window.aiSession = {{ (target.ai_session or {}) | tojson }};
 
   const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','workspace','reports','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
@@ -1648,6 +1771,84 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function formatAiSessionTime(ts) {
+    const n = Number(ts || 0);
+    if (!n) return '';
+    try { return new Date(n * 1000).toLocaleString(); }
+    catch (_) { return ''; }
+  }
+
+  function renderAiSessionCard() {
+    const session = window.aiSession || {};
+    const statusEl = document.getElementById('ai-session-status');
+    const providerEl = document.getElementById('ai-session-provider');
+    const turnsEl = document.getElementById('ai-session-turns');
+    const queuedEl = document.getElementById('ai-session-queued');
+    const box = document.getElementById('ai-session-messages');
+    if (!statusEl || !providerEl || !turnsEl || !queuedEl || !box) return;
+
+    const status = String(session.status || 'idle').toLowerCase();
+    statusEl.textContent = status;
+    statusEl.className = `ai-chat-status ${status === 'running' ? 'running' : status === 'error' ? 'error' : 'idle'}`;
+    providerEl.textContent = session.last_provider || 'none';
+    turnsEl.textContent = String((session.messages || []).length || 0);
+    queuedEl.textContent = String(session.queued_messages || 0);
+
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    if (!messages.length) {
+      box.innerHTML = '<div class="ai-chat-empty">No session history yet. Start the scan or send an instruction to create a persistent workflow thread.</div>';
+      return;
+    }
+
+    box.innerHTML = messages.slice(-24).map(msg => {
+      const role = String(msg.role || 'assistant').toLowerCase();
+      const who = role === 'user' ? 'Operator' : role === 'system' ? 'System' : 'Agent';
+      const provider = msg.provider ? ` via ${esc(msg.provider)}` : '';
+      const stamp = formatAiSessionTime(msg.timestamp);
+      const stampHtml = stamp ? ` <span style="opacity:.55;">${esc(stamp)}</span>` : '';
+      return `
+        <div class="ai-chat-msg ${role}">
+          <div class="ai-chat-who">${who}${role === 'assistant' ? provider : ''}${stampHtml}</div>
+          <div class="ai-chat-bubble">${esc(msg.text || '')}</div>
+        </div>
+      `;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function sendAiSessionMessage() {
+    if (aiSessionBusy) return;
+    const input = document.getElementById('ai-session-input');
+    const btn = document.getElementById('ai-session-send');
+    const text = input?.value?.trim() || '';
+    if (!text) return;
+    aiSessionBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/ai-session/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'Failed to send message');
+      if (input) input.value = '';
+      await poll();
+    } catch (err) {
+      window.alert(err.message || 'Failed to send message');
+    } finally {
+      aiSessionBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
+    }
+  }
+
+  function handleAiSessionKeydown(event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendAiSessionMessage();
+    }
   }
 
   function findingById(findingId) {
@@ -1880,6 +2081,7 @@
       window.all_api_mapper   = Object.values(window.all_api_routes || {});
       window.all_infra_cves   = (t.plugin_data && t.plugin_data['infra_cves']) || [];
       window.infra_cve_map    = Object.fromEntries((window.all_infra_cves || []).map(it => [String(it.domain || '').toLowerCase(), it]));
+      window.aiSession       = t.ai_session || {};
       {% for plugin in ui_plugins %}
       {% if plugin.id == 'api_mapper' %}
       window.all_{{ plugin.id }} = window.all_api_mapper || [];
@@ -1920,6 +2122,8 @@
         if (mini) mini.textContent=t.logs.split('\n').slice(-14).join('\n');
         if (document.getElementById('autoScroll')?.checked) lp.scrollTop=lp.scrollHeight;
       }
+
+      renderAiSessionCard();
 
       if (DATA_TABS.includes(currentTab)) renderPane(currentTab);
       isScanning = t.status==='Scanning';
@@ -2901,6 +3105,7 @@
   setInterval(poll, isScanning ? 3000 : 10000);
   window.onload = () => {
     syncSettingsBackendMode(true);
+    renderAiSessionCard();
     poll();
   };
 </script>

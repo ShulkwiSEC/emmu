@@ -255,6 +255,7 @@ class CodexBridge(BaseBridge):
         specialist_key: Optional[str] = None,
         session_id: str = "default",
         cwd: Optional[str] = None,
+        on_log_chunk: Optional[callable] = None,
     ) -> Tuple[bool, str]:
         async with _get_semaphore():
             backend = self.backend_config.get("label") or (

@@ -10,6 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from jinja2 import Environment, StrictUndefined
 
+from core.bugbounty.ai_session import (
+    append_workspace_chat_entry,
+    build_target_ai_prompt,
+    normalize_target_ai_session,
+    persist_session_snapshot,
+)
 from core.bugbounty.mobile.lab_runtime import MOBILE_LAB_MANAGER
 from core.bugbounty.target_config import normalize_target_config
 from core.bugbounty.targets import TARGET_MANAGER
@@ -32,6 +38,7 @@ class MobileAIWorkflowManager:
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
+        self._pending: Dict[str, List[Dict[str, str]]] = {}
         self._lock = threading.Lock()
 
         def _run_loop() -> None:
@@ -46,14 +53,57 @@ class MobileAIWorkflowManager:
             future = self._active.get(target_id)
             return bool(future and not future.done())
 
-    def start_workflow(self, target_id: str) -> bool:
+    def start_workflow(self, target_id: str, operator_message: str = "", reason: str = "continue") -> bool:
+        clean_message = str(operator_message or "").strip()
         with self._lock:
             existing = self._active.get(target_id)
             if existing and not existing.done():
+                if clean_message:
+                    queue = self._pending.setdefault(target_id, [])
+                    queue.append({"text": clean_message, "reason": str(reason or "chat")})
+                    try:
+                        TARGET_MANAGER.update_ai_session(
+                            target_id,
+                            {
+                                "status": "running",
+                                "queued_messages": len(queue),
+                            },
+                        )
+                    except Exception:
+                        pass
                 return True
-            future = asyncio.run_coroutine_threadsafe(self._run(target_id), self._loop)
+            future = asyncio.run_coroutine_threadsafe(
+                self._run(target_id, operator_message=clean_message, reason=reason),
+                self._loop,
+            )
             self._active[target_id] = future
             return True
+
+    def submit_operator_message(self, target_id: str, text: str) -> Dict[str, Any]:
+        clean_text = str(text or "").strip()
+        if not clean_text:
+            raise ValueError("Message text is required.")
+
+        target = TARGET_MANAGER.get_target(target_id)
+        if not target:
+            raise ValueError(f"Target {target_id} not found.")
+        workspace_root = target.get("workspace_root") or TARGET_MANAGER.get_workspace_root(target_id)
+        self.ensure_workspace_layout(workspace_root)
+
+        TARGET_MANAGER.append_ai_session_message(target_id, "user", clean_text, kind="chat")
+        TARGET_MANAGER.append_log(target_id, f"[mobile-ai-chat] Operator: {clean_text}")
+        TARGET_MANAGER.flush_logs()
+        append_workspace_chat_entry(workspace_root, role="user", text=clean_text)
+
+        started_now = not self.is_active(target_id)
+        self.start_workflow(target_id, operator_message=clean_text, reason="chat")
+        refreshed = TARGET_MANAGER.get_target(target_id) or target
+        persist_session_snapshot(workspace_root, refreshed.get("ai_session") or {})
+        return {
+            "queued": not started_now,
+            "active": self.is_active(target_id),
+            "session": refreshed.get("ai_session") or {},
+        }
 
     def stop_workflow(self, target_id: str) -> bool:
         with self._lock:
@@ -231,6 +281,7 @@ class MobileAIWorkflowManager:
         prompt: str,
         *,
         target_id: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -240,6 +291,7 @@ class MobileAIWorkflowManager:
             prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=session_id,
             cwd=cwd,
             on_log_chunk=self._create_log_callback(target_id),
         )
@@ -249,6 +301,7 @@ class MobileAIWorkflowManager:
         prompt: str,
         *,
         target_id: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -259,12 +312,14 @@ class MobileAIWorkflowManager:
                 prompt,
                 allowed_agent_ids=[],
                 allowed_bridge_ids=[allowed_bridge_ids[0]],
+                session_id=session_id,
                 cwd=cwd,
                 on_log_chunk=self._create_log_callback(target_id),
             )
         return await self._run_standard(
             prompt,
             target_id=target_id,
+            session_id=session_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=[],
             cwd=cwd,
@@ -276,6 +331,7 @@ class MobileAIWorkflowManager:
         *,
         target_id: str,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -292,10 +348,11 @@ class MobileAIWorkflowManager:
                     sub_prompt,
                     allowed_agent_ids=allowed_agent_ids,
                     allowed_bridge_ids=allowed_bridge_ids,
+                    session_id=f"{session_id}:{key}",
                     cwd=cwd,
                     on_log_chunk=self._create_log_callback(target_id),
                 )
-                for sub_prompt in prompts.values()
+                for key, sub_prompt in prompts.items()
             ],
             return_exceptions=True,
         )
@@ -319,6 +376,7 @@ class MobileAIWorkflowManager:
             synthesis_prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=f"{session_id}:synthesis",
             cwd=cwd,
             on_log_chunk=self._create_log_callback(target_id),
         )
@@ -331,6 +389,7 @@ class MobileAIWorkflowManager:
         *,
         target_id: str,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -346,6 +405,7 @@ class MobileAIWorkflowManager:
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             prefer_internal_agents=True,
+            session_id=f"{session_id}:plan",
             cwd=cwd,
             on_log_chunk=self._create_log_callback(target_id),
         )
@@ -362,6 +422,7 @@ class MobileAIWorkflowManager:
             execution_prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=f"{session_id}:exec",
             cwd=cwd,
             on_log_chunk=self._create_log_callback(target_id),
         )
@@ -383,6 +444,7 @@ class MobileAIWorkflowManager:
         *,
         target_id: str,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -392,6 +454,7 @@ class MobileAIWorkflowManager:
             return await self._run_single_bridge(
                 prompt,
                 target_id=target_id,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -401,6 +464,7 @@ class MobileAIWorkflowManager:
                 prompt,
                 target_id=target_id,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -410,6 +474,7 @@ class MobileAIWorkflowManager:
                 prompt,
                 target_id=target_id,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -417,12 +482,13 @@ class MobileAIWorkflowManager:
         return await self._run_standard(
             prompt,
             target_id=target_id,
+            session_id=session_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
         )
 
-    async def _run(self, target_id: str) -> None:
+    async def _run(self, target_id: str, operator_message: str = "", reason: str = "continue") -> None:
         try:
             target = TARGET_MANAGER.get_target(target_id)
             if not target or target.get("target_type") != "mobile":
@@ -447,14 +513,46 @@ class MobileAIWorkflowManager:
                 str(target.get("package_name") or ""),
                 apk_path,
             )
-            prompt = self._render_prompt(target, workspace_root, config, runtime, app_context)
+            base_prompt = self._render_prompt(target, workspace_root, config, runtime, app_context)
             allowed_agents, allowed_bridges = self._effective_allowlists(config)
+            session_data = normalize_target_ai_session(
+                target.get("ai_session") or {},
+                target_id=target_id,
+                target_type="mobile",
+            )
+            session_id = str(session_data.get("session_id") or f"target:mobile:{target_id}").strip()
+            queued_count = len(self._pending.get(target_id, []))
+
+            session_data = TARGET_MANAGER.update_ai_session(
+                target_id,
+                {
+                    "session_id": session_id,
+                    "status": "running",
+                    "workflow_mode": config.get("workflow_mode", "standard"),
+                    "last_started_at": time.time(),
+                    "last_error": "",
+                    "queued_messages": queued_count,
+                },
+            ) or session_data
+            persist_session_snapshot(workspace_root, session_data)
+
+            prompt = build_target_ai_prompt(
+                base_prompt=base_prompt,
+                target=target,
+                session_data=session_data,
+                workspace_root=workspace_root,
+                operator_message=operator_message,
+                reason=reason,
+            )
 
             meta = {
                 "target_id": target_id,
                 "target_name": target_name,
                 "workspace_root": workspace_root,
                 "workflow_mode": config.get("workflow_mode", "standard"),
+                "session_id": session_id,
+                "reason": reason,
+                "operator_message": operator_message,
                 "allowed_agent_ids": allowed_agents,
                 "allowed_bridge_ids": allowed_bridges,
                 "lab_runtime": runtime,
@@ -499,24 +597,53 @@ class MobileAIWorkflowManager:
                 prompt,
                 target_id=target_id,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agents,
                 allowed_bridge_ids=allowed_bridges,
                 cwd=workspace_root,
             )
 
             transcript = (
-                f"# Mobile AI Workflow\n\n"
+                f"# Mobile AI Workflow Turn\n\n"
                 f"- Target: {target_name}\n"
                 f"- Target ID: {target_id}\n"
                 f"- Provider: {provider or 'unknown'}\n"
                 f"- Workflow: {config.get('workflow_mode', 'standard')}\n"
+                f"- Reason: {reason}\n"
                 f"- Success: {'yes' if ok else 'no'}\n\n"
+                f"## Operator Message\n\n{operator_message or 'Initial autonomous run.'}\n\n"
                 f"## Prompt\n\n{prompt}\n\n"
                 f"## Reply\n\n{reply}\n"
             )
-            self._write_text(os.path.join(dirs["ai"], "transcript.md"), transcript)
+            self._append_text(os.path.join(dirs["ai"], "transcript.md"), transcript + "\n\n---\n\n")
             self._write_text(os.path.join(dirs["ai"], "final_reply.md"), reply or "")
             self._write_text(os.path.join(dirs["reports"], "ai_summary.md"), reply or "")
+            TARGET_MANAGER.append_ai_session_message(
+                target_id,
+                "assistant",
+                reply or "",
+                provider=provider or "",
+                kind=reason or "chat",
+            )
+            append_workspace_chat_entry(
+                workspace_root,
+                role="assistant",
+                text=reply or "",
+                provider=provider or "",
+            )
+            updated_session = TARGET_MANAGER.update_ai_session(
+                target_id,
+                {
+                    "status": "idle" if ok else "error",
+                    "last_provider": provider or "",
+                    "last_reply": reply or "",
+                    "last_error": "" if ok else str(reply or "").strip(),
+                    "last_completed_at": time.time(),
+                    "run_count": int(session_data.get("run_count") or 0) + 1,
+                    "queued_messages": len(self._pending.get(target_id, [])),
+                },
+            ) or {}
+            persist_session_snapshot(workspace_root, updated_session or session_data)
 
             TARGET_MANAGER.update_mobile_ai_runtime(
                 target_id,
@@ -557,6 +684,14 @@ class MobileAIWorkflowManager:
             TARGET_MANAGER.flush_logs()
         except asyncio.CancelledError:
             TARGET_MANAGER.append_log(target_id, "[mobile-ai] Workflow cancelled.")
+            TARGET_MANAGER.update_ai_session(
+                target_id,
+                {
+                    "status": "idle",
+                    "last_completed_at": time.time(),
+                    "queued_messages": len(self._pending.get(target_id, [])),
+                },
+            )
             TARGET_MANAGER.update_mobile_ai_runtime(
                 target_id,
                 {
@@ -575,6 +710,15 @@ class MobileAIWorkflowManager:
                 self._append_text(
                     os.path.join(dirs["ai"], "error.log"),
                     f"{time.strftime('%Y-%m-%d %H:%M:%S')} {exc}\n",
+                )
+                TARGET_MANAGER.update_ai_session(
+                    target_id,
+                    {
+                        "status": "error",
+                        "last_error": str(exc),
+                        "last_completed_at": time.time(),
+                        "queued_messages": len(self._pending.get(target_id, [])),
+                    },
                 )
                 TARGET_MANAGER.append_log(target_id, f"[mobile-ai] Fatal workflow error: {exc}")
                 TARGET_MANAGER.update_target_phase(target_id, "Error", "Mobile AI workflow error", progress=100)
@@ -605,8 +749,36 @@ class MobileAIWorkflowManager:
             except Exception:
                 pass
         finally:
+            next_item: Optional[Dict[str, str]] = None
             with self._lock:
                 self._active.pop(target_id, None)
+                queue = self._pending.get(target_id) or []
+                if queue:
+                    next_item = queue.pop(0)
+                    if queue:
+                        self._pending[target_id] = queue
+                    else:
+                        self._pending.pop(target_id, None)
+                    future = asyncio.run_coroutine_threadsafe(
+                        self._run(
+                            target_id,
+                            operator_message=str(next_item.get("text") or "").strip(),
+                            reason=str(next_item.get("reason") or "chat"),
+                        ),
+                        self._loop,
+                    )
+                    self._active[target_id] = future
+            if next_item:
+                try:
+                    TARGET_MANAGER.update_ai_session(
+                        target_id,
+                        {
+                            "status": "running",
+                            "queued_messages": len(self._pending.get(target_id, [])),
+                        },
+                    )
+                except Exception:
+                    pass
 
 
 MOBILE_AI_WORKFLOW_MANAGER = MobileAIWorkflowManager()

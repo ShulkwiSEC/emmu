@@ -22,7 +22,9 @@ from flask import (Flask, flash, jsonify, redirect, render_template, request,
                    send_from_directory, session, url_for)
 
 from core.bugbounty.target_config import normalize_target_config
-from core.bugbounty.targets import TARGET_MANAGER, normalize_target_source
+from core.bugbounty.targets import (TARGET_MANAGER, normalize_target_program_handle,
+                                    normalize_target_program_name,
+                                    normalize_target_source)
 from core.bugbounty.report_store import REPORT_STORE
 from core.bugbounty.workspace_terminal import TERMINAL_MANAGER
 from core.core.config import Config
@@ -180,6 +182,12 @@ def get_mcp_count():
 
 def _get_target_pipeline(target):
     return MOBILE_PIPELINE if target and target.get("target_type") == "mobile" else PIPELINE
+
+
+def _get_target_ai_manager(target):
+    if target and target.get("target_type") == "mobile":
+        return MOBILE_AI_WORKFLOW_MANAGER
+    return AI_WORKFLOW_MANAGER
 
 
 def _get_uploaded_apk_path(target_id):
@@ -784,6 +792,7 @@ def targets_view():
         "ui/targets.html",
         active_page="targets",
         targets=targets,
+        existing_programs=TARGET_MANAGER.list_target_programs(target_type="web"),
         phases=PIPELINE.PHASES,
         target_type="web",
         ui_plugins=PLUGIN_REGISTRY.get_ui_plugins(),
@@ -1293,12 +1302,25 @@ def target_add():
         allowed_agent_ids = [item for item in request.form.getlist("allowed_agent_ids") if item.strip()]
         allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
         has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
+        global_source = normalize_target_source(request.form.get("source"))
+        global_program_name = normalize_target_program_name(request.form.get("program_name"))
+        global_program_handle = normalize_target_program_handle(request.form.get("program_handle"))
         try:
-            domain_sources = json.loads(request.form.get("domain_sources") or "{}")
-            if not isinstance(domain_sources, dict):
-                domain_sources = {}
+            domain_metadata = json.loads(request.form.get("domain_metadata") or "{}")
+            if not isinstance(domain_metadata, dict):
+                domain_metadata = {}
         except Exception:
-            domain_sources = {}
+            domain_metadata = {}
+        if not domain_metadata:
+            try:
+                legacy_sources = json.loads(request.form.get("domain_sources") or "{}")
+                if isinstance(legacy_sources, dict):
+                    domain_metadata = {
+                        domain: {"source": normalize_target_source(source)}
+                        for domain, source in legacy_sources.items()
+                    }
+            except Exception:
+                domain_metadata = {}
         target_config = {
             "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
             "allowed_agent_ids": allowed_agent_ids if has_explicit_backend_selection else [],
@@ -1322,6 +1344,9 @@ def target_add():
                 if TARGET_MANAGER.get_target_by_domain(domain, target_type="web"):
                     skipped += 1
                     continue
+                domain_meta = domain_metadata.get(domain)
+                if not isinstance(domain_meta, dict):
+                    domain_meta = {}
 
                 target = TARGET_MANAGER.add_target(
                     domain,
@@ -1329,7 +1354,9 @@ def target_add():
                     enabled_steps=enabled_steps,
                     target_type="web",
                     config=target_config,
-                    source=normalize_target_source(domain_sources.get(domain)),
+                    source=normalize_target_source(domain_meta.get("source") or global_source),
+                    program_name=normalize_target_program_name(domain_meta.get("program_name") or global_program_name),
+                    program_handle=normalize_target_program_handle(domain_meta.get("program_handle") or global_program_handle),
                 )
                 PIPELINE.start_scan(target["id"], domain)
                 added += 1
@@ -1422,11 +1449,16 @@ def target_relaunch(target_id):
         target_id,
         delete_apk=full_relaunch,
         preserve_source=(is_mobile and not full_relaunch),
-        preserve_entries=([] if is_mobile or full_relaunch else ["ai", "reports", "notes", "terminal"]),
+        preserve_entries=([] if full_relaunch else ["ai", "reports", "notes", "terminal"]),
     )
 
     # 2. Reset target data in DB
-    TARGET_MANAGER.reset_target(target_id)
+    TARGET_MANAGER.reset_target(
+        target_id,
+        clear_findings=full_relaunch,
+        clear_subdomains=full_relaunch,
+        clear_security_data=full_relaunch,
+    )
     
     if is_mobile:
         _start_target_scan(target)
@@ -1753,6 +1785,34 @@ def target_refresh(target_id):
     return jsonify(target)
 
 
+@app.route("/api/targets/<target_id>/ai-session/chat", methods=["POST"])
+def api_target_ai_session_chat(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    target = TARGET_MANAGER.get_target(target_id)
+    if not target:
+        return jsonify({"error": "Target not found"}), 404
+    if target.get("target_type") == "mobile":
+        config = normalize_target_config(target.get("config") or {})
+        if not config.get("mobile_ai_enabled"):
+            return jsonify({"error": "Mobile AI workflow is disabled for this target"}), 400
+
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Message text is required"}), 400
+
+    manager = _get_target_ai_manager(target)
+    try:
+        result = manager.submit_operator_message(target_id, text)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        logging.exception("Target AI chat failed for %s", target_id)
+        return jsonify({"error": str(exc)}), 500
+    return jsonify({"ok": True, **result})
+
+
 def _require_mobile_target(target_id: str):
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
@@ -1988,6 +2048,9 @@ def api_target_settings_update(target_id):
             target_id,
             domain=domain,
             package_name=package_name if is_mobile else None,
+            source=None if is_mobile else payload.get("source"),
+            program_name=payload.get("program_name") if not is_mobile else None,
+            program_handle=payload.get("program_handle") if not is_mobile else None,
             schedule=payload.get("schedule"),
             enabled_steps=enabled_steps,
             config_patch=config_patch,

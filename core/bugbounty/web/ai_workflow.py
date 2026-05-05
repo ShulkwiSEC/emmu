@@ -10,6 +10,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from jinja2 import Environment, StrictUndefined
 
+from core.bugbounty.ai_session import (
+    append_workspace_chat_entry,
+    build_target_ai_prompt,
+    normalize_target_ai_session,
+    persist_session_snapshot,
+)
 from core.bugbounty.targets import TARGET_MANAGER, normalize_web_target_config
 from core.core.bridges.manager import BRIDGE_MANAGER
 from core.core.config import Config
@@ -30,6 +36,7 @@ class WebAIWorkflowManager:
     def __init__(self):
         self._loop = asyncio.new_event_loop()
         self._active: Dict[str, asyncio.Future] = {}
+        self._pending: Dict[str, List[Dict[str, str]]] = {}
         self._lock = threading.Lock()
 
         def _run_loop():
@@ -44,14 +51,57 @@ class WebAIWorkflowManager:
             future = self._active.get(target_id)
             return bool(future and not future.done())
 
-    def start_workflow(self, target_id: str) -> bool:
+    def start_workflow(self, target_id: str, operator_message: str = "", reason: str = "continue") -> bool:
+        clean_message = str(operator_message or "").strip()
         with self._lock:
             existing = self._active.get(target_id)
             if existing and not existing.done():
+                if clean_message:
+                    queue = self._pending.setdefault(target_id, [])
+                    queue.append({"text": clean_message, "reason": str(reason or "chat")})
+                    try:
+                        TARGET_MANAGER.update_ai_session(
+                            target_id,
+                            {
+                                "status": "running",
+                                "queued_messages": len(queue),
+                            },
+                        )
+                    except Exception:
+                        pass
                 return True
-            future = asyncio.run_coroutine_threadsafe(self._run(target_id), self._loop)
+            future = asyncio.run_coroutine_threadsafe(
+                self._run(target_id, operator_message=clean_message, reason=reason),
+                self._loop,
+            )
             self._active[target_id] = future
             return True
+
+    def submit_operator_message(self, target_id: str, text: str) -> Dict[str, Any]:
+        clean_text = str(text or "").strip()
+        if not clean_text:
+            raise ValueError("Message text is required.")
+
+        target = TARGET_MANAGER.get_target(target_id)
+        if not target:
+            raise ValueError(f"Target {target_id} not found.")
+        workspace_root = target.get("workspace_root") or TARGET_MANAGER.get_workspace_root(target_id)
+        self.ensure_workspace_layout(workspace_root)
+
+        TARGET_MANAGER.append_ai_session_message(target_id, "user", clean_text, kind="chat")
+        TARGET_MANAGER.append_log(target_id, f"[ai-chat] Operator: {clean_text}")
+        TARGET_MANAGER.flush_logs()
+        append_workspace_chat_entry(workspace_root, role="user", text=clean_text)
+
+        started_now = not self.is_active(target_id)
+        self.start_workflow(target_id, operator_message=clean_text, reason="chat")
+        refreshed = TARGET_MANAGER.get_target(target_id) or target
+        persist_session_snapshot(workspace_root, refreshed.get("ai_session") or {})
+        return {
+            "queued": not started_now,
+            "active": self.is_active(target_id),
+            "session": refreshed.get("ai_session") or {},
+        }
 
     def stop_workflow(self, target_id: str) -> bool:
         with self._lock:
@@ -116,6 +166,7 @@ class WebAIWorkflowManager:
         self,
         prompt: str,
         *,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -125,6 +176,7 @@ class WebAIWorkflowManager:
             prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=session_id,
             cwd=cwd,
         )
 
@@ -132,6 +184,7 @@ class WebAIWorkflowManager:
         self,
         prompt: str,
         *,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -142,10 +195,12 @@ class WebAIWorkflowManager:
                 prompt,
                 allowed_agent_ids=[],
                 allowed_bridge_ids=[allowed_bridge_ids[0]],
+                session_id=session_id,
                 cwd=cwd,
             )
         return await self._run_standard(
             prompt,
+            session_id=session_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=[],
             cwd=cwd,
@@ -156,6 +211,7 @@ class WebAIWorkflowManager:
         prompt: str,
         *,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -172,9 +228,10 @@ class WebAIWorkflowManager:
                     sub_prompt,
                     allowed_agent_ids=allowed_agent_ids,
                     allowed_bridge_ids=allowed_bridge_ids,
+                    session_id=f"{session_id}:{key}",
                     cwd=cwd,
                 )
-                for sub_prompt in prompts.values()
+                for key, sub_prompt in prompts.items()
             ],
             return_exceptions=True,
         )
@@ -198,6 +255,7 @@ class WebAIWorkflowManager:
             synthesis_prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=f"{session_id}:synthesis",
             cwd=cwd,
         )
         provider_label = provider or ", ".join([p for p in providers if p]) or "collaborative_swarm"
@@ -208,6 +266,7 @@ class WebAIWorkflowManager:
         prompt: str,
         *,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -223,6 +282,7 @@ class WebAIWorkflowManager:
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             prefer_internal_agents=True,
+            session_id=f"{session_id}:plan",
             cwd=cwd,
         )
         if not ok_plan:
@@ -238,6 +298,7 @@ class WebAIWorkflowManager:
             execution_prompt,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
+            session_id=f"{session_id}:exec",
             cwd=cwd,
         )
         if not ok_exec:
@@ -257,6 +318,7 @@ class WebAIWorkflowManager:
         prompt: str,
         *,
         target_name: str,
+        session_id: str,
         allowed_agent_ids: List[str],
         allowed_bridge_ids: List[str],
         cwd: str,
@@ -265,6 +327,7 @@ class WebAIWorkflowManager:
         if mode == "single_bridge":
             return await self._run_single_bridge(
                 prompt,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -273,6 +336,7 @@ class WebAIWorkflowManager:
             return await self._run_collaborative_swarm(
                 prompt,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
@@ -281,18 +345,20 @@ class WebAIWorkflowManager:
             return await self._run_emmuaterasu(
                 prompt,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agent_ids,
                 allowed_bridge_ids=allowed_bridge_ids,
                 cwd=cwd,
             )
         return await self._run_standard(
             prompt,
+            session_id=session_id,
             allowed_agent_ids=allowed_agent_ids,
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
         )
 
-    async def _run(self, target_id: str):
+    async def _run(self, target_id: str, operator_message: str = "", reason: str = "continue"):
         try:
             target = TARGET_MANAGER.get_target(target_id)
             if not target or target.get("target_type") != "web":
@@ -302,17 +368,49 @@ class WebAIWorkflowManager:
             dirs = self.ensure_workspace_layout(workspace_root)
             config = normalize_web_target_config(target.get("config") or {})
             target_name = target.get("domain") or target.get("id") or target_id
-            prompt = self._render_prompt(target, workspace_root, config)
+            base_prompt = self._render_prompt(target, workspace_root, config)
             allowed_agents, allowed_bridges = self._effective_allowlists(config)
+            session_data = normalize_target_ai_session(
+                target.get("ai_session") or {},
+                target_id=target_id,
+                target_type="web",
+            )
+            session_id = str(session_data.get("session_id") or f"target:web:{target_id}").strip()
+            queued_count = len(self._pending.get(target_id, []))
 
             if config.get("operator_notes", "").strip():
                 self._write_text(os.path.join(dirs["notes"], "operator_notes.md"), config["operator_notes"].strip() + "\n")
+
+            session_data = TARGET_MANAGER.update_ai_session(
+                target_id,
+                {
+                    "session_id": session_id,
+                    "status": "running",
+                    "workflow_mode": config.get("workflow_mode", "standard"),
+                    "last_started_at": time.time(),
+                    "last_error": "",
+                    "queued_messages": queued_count,
+                },
+            ) or session_data
+            persist_session_snapshot(workspace_root, session_data)
+
+            prompt = build_target_ai_prompt(
+                base_prompt=base_prompt,
+                target=target,
+                session_data=session_data,
+                workspace_root=workspace_root,
+                operator_message=operator_message,
+                reason=reason,
+            )
 
             meta = {
                 "target_id": target_id,
                 "target_name": target_name,
                 "workspace_root": workspace_root,
                 "workflow_mode": config.get("workflow_mode", "standard"),
+                "session_id": session_id,
+                "reason": reason,
+                "operator_message": operator_message,
                 "allowed_agent_ids": allowed_agents,
                 "allowed_bridge_ids": allowed_bridges,
                 "started_at": time.time(),
@@ -335,24 +433,53 @@ class WebAIWorkflowManager:
                 config.get("workflow_mode", "standard"),
                 prompt,
                 target_name=target_name,
+                session_id=session_id,
                 allowed_agent_ids=allowed_agents,
                 allowed_bridge_ids=allowed_bridges,
                 cwd=workspace_root,
             )
 
             transcript = (
-                f"# Web AI Workflow\n\n"
+                f"# Web AI Workflow Turn\n\n"
                 f"- Target: {target_name}\n"
                 f"- Target ID: {target_id}\n"
                 f"- Provider: {provider or 'unknown'}\n"
                 f"- Workflow: {config.get('workflow_mode', 'standard')}\n"
+                f"- Reason: {reason}\n"
                 f"- Success: {'yes' if ok else 'no'}\n\n"
+                f"## Operator Message\n\n{operator_message or 'Initial autonomous run.'}\n\n"
                 f"## Prompt\n\n{prompt}\n\n"
                 f"## Reply\n\n{reply}\n"
             )
-            self._write_text(os.path.join(dirs["ai"], "transcript.md"), transcript)
+            self._append_text(os.path.join(dirs["ai"], "transcript.md"), transcript + "\n\n---\n\n")
             self._write_text(os.path.join(dirs["ai"], "final_reply.md"), reply or "")
             self._write_text(os.path.join(dirs["reports"], "ai_summary.md"), reply or "")
+            TARGET_MANAGER.append_ai_session_message(
+                target_id,
+                "assistant",
+                reply or "",
+                provider=provider or "",
+                kind=reason or "chat",
+            )
+            append_workspace_chat_entry(
+                workspace_root,
+                role="assistant",
+                text=reply or "",
+                provider=provider or "",
+            )
+            updated_session = TARGET_MANAGER.update_ai_session(
+                target_id,
+                {
+                    "status": "idle" if ok else "error",
+                    "last_provider": provider or "",
+                    "last_reply": reply or "",
+                    "last_error": "" if ok else str(reply or "").strip(),
+                    "last_completed_at": time.time(),
+                    "run_count": int(session_data.get("run_count") or 0) + 1,
+                    "queued_messages": len(self._pending.get(target_id, [])),
+                },
+            ) or {}
+            persist_session_snapshot(workspace_root, updated_session or session_data)
 
             if not ok:
                 self._append_text(os.path.join(dirs["ai"], "error.log"), f"{time.strftime('%Y-%m-%d %H:%M:%S')} {reply}\n")
@@ -380,6 +507,15 @@ class WebAIWorkflowManager:
                     os.path.join(dirs["ai"], "error.log"),
                     f"{time.strftime('%Y-%m-%d %H:%M:%S')} {exc}\n",
                 )
+                TARGET_MANAGER.update_ai_session(
+                    target_id,
+                    {
+                        "status": "error",
+                        "last_error": str(exc),
+                        "last_completed_at": time.time(),
+                        "queued_messages": len(self._pending.get(target_id, [])),
+                    },
+                )
                 TARGET_MANAGER.append_log(target_id, f"[ai] Fatal workflow error: {exc}")
                 TARGET_MANAGER.update_target_phase(target_id, "Error", "AI workflow error", progress=100)
                 TARGET_MANAGER.update_target_status(target_id, "Error")
@@ -387,8 +523,36 @@ class WebAIWorkflowManager:
             except Exception:
                 pass
         finally:
+            next_item: Optional[Dict[str, str]] = None
             with self._lock:
                 self._active.pop(target_id, None)
+                queue = self._pending.get(target_id) or []
+                if queue:
+                    next_item = queue.pop(0)
+                    if queue:
+                        self._pending[target_id] = queue
+                    else:
+                        self._pending.pop(target_id, None)
+                    future = asyncio.run_coroutine_threadsafe(
+                        self._run(
+                            target_id,
+                            operator_message=str(next_item.get("text") or "").strip(),
+                            reason=str(next_item.get("reason") or "chat"),
+                        ),
+                        self._loop,
+                    )
+                    self._active[target_id] = future
+            if next_item:
+                try:
+                    TARGET_MANAGER.update_ai_session(
+                        target_id,
+                        {
+                            "status": "running",
+                            "queued_messages": len(self._pending.get(target_id, [])),
+                        },
+                    )
+                except Exception:
+                    pass
 
 
 AI_WORKFLOW_MANAGER = WebAIWorkflowManager()

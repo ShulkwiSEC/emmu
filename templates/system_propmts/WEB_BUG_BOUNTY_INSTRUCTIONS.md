@@ -4,6 +4,8 @@ so Important:
 - There may already be findings for this target, or there may be nothing yet.
 - If findings already exist, retrieve and review them first.
 - If there are no findings yet, start from scratch.
+- This workflow may be resumed multiple times. Preserve prior findings, notes, chat guidance, and authenticated-session details unless the operator explicitly requests a full reset.
+- If prior notes or chat history exist in the workspace, treat them as persistent session memory and continue from that state.
 - You may use emmu_core MCP to get recon data, findings, and to update/save confirmed results.
 - Work autonomously.
 - Do not depend on user interaction.

@@ -123,7 +123,7 @@
     </label>
     <div class="wt2-search-wrap">
       <span class="wt2-search-icon">⌕</span>
-      <input type="text" id="target-search" placeholder="Search domains…" oninput="filterTargets()" class="wt2-search">
+      <input type="text" id="target-search" placeholder="Search domains or programs…" oninput="filterTargets()" class="wt2-search">
     </div>
     <div class="wt2-pills" id="filter-group">
       <button class="wt2-pill wt2-pill--on" onclick="setStatusFilter('all', this)">ALL</button>
@@ -147,6 +147,9 @@
       data-status="{{ t.status }}"
       data-domain="{{ t.domain|lower }}"
       data-source="{{ t.source or 'other' }}"
+      data-program-name="{{ t.program_name or '' }}"
+      data-program-handle="{{ t.program_handle or '' }}"
+      data-search="{{ ((t.domain or '') ~ ' ' ~ (t.program_name or '') ~ ' ' ~ (t.program_handle or '') ~ ' ' ~ (t.source or ''))|lower }}"
       data-findings="{{ t.findings|length }}"
       data-paused="{{ 'true' if t.paused else 'false' }}">
 
@@ -165,6 +168,9 @@
           <div class="wt2-card__domain">{{ t.domain }}</div>
           <div class="wt2-card__labels">
             <span class="wt2-plat wt2-plat--{{ t.source or 'other' }}">{{ (t.source or 'other')|replace('_',' ')|title }}</span>
+            {% if t.program_name or t.program_handle %}
+            <span class="wt2-program-label">{{ t.program_name or ('@' ~ t.program_handle) }}</span>
+            {% endif %}
           <span class="wt2-tag status-badge
             {% if t.status == 'Completed' %}wt2-tag--ok
             {% elif t.status == 'Error' %}wt2-tag--err
@@ -273,7 +279,7 @@
 
     <form method="POST" action="{{ url_for('target_add') }}" id="addForm">
       <input type="hidden" name="target_type" value="web">
-      <input type="hidden" name="domain_sources" id="domainSourcesInput" value="{}">
+      <input type="hidden" name="domain_metadata" id="domainMetadataInput" value="{}">
 
       <!-- ── Tab: Scanner ── -->
       <div id="mpane-scanner" class="wt2-mpane">
@@ -282,6 +288,24 @@
           placeholder="example.com&#10;sub.example.com"
           class="wt2-textarea" oninput="updateCount()"></textarea>
         <div id="domain-count" class="wt2-hint">0 domains</div>
+
+        <div class="wt2-ai-cols" style="margin-top:.85rem">
+          <div>
+            <label class="wt2-label">PROGRAM NAME</label>
+            <input type="text" name="program_name" id="programNameInput" list="existingProgramNames" class="wt2-textarea" style="height:auto;padding:.5rem .7rem;resize:none" placeholder="Sage Bug Bounty">
+          </div>
+          <div>
+            <label class="wt2-label">PROGRAM HANDLE</label>
+            <input type="text" name="program_handle" id="programHandleInput" class="wt2-textarea" style="height:auto;padding:.5rem .7rem;resize:none" placeholder="@sage">
+          </div>
+        </div>
+        <label class="wt2-label" style="margin-top:.75rem">PLATFORM SOURCE</label>
+        <select name="source" id="programSourceInput" class="wt2-sel wt2-sel--full">
+          <option value="other" selected>Manual / Other</option>
+          <option value="hackerone">HackerOne</option>
+          <option value="intigriti">Intigriti</option>
+        </select>
+        <div class="wt2-hint">These values apply to all typed domains unless a program suggestion provides a per-domain override.</div>
 
         <label class="wt2-label">RECON SCHEDULE</label>
         <select name="schedule" class="wt2-sel wt2-sel--full">
@@ -367,6 +391,14 @@
     </form>
   </div>
 </div>
+
+<datalist id="existingProgramNames">
+  {% for program in existing_programs %}
+  {% if program.program_name %}
+  <option value="{{ program.program_name }}"></option>
+  {% endif %}
+  {% endfor %}
+</datalist>
 
 
 <style>
@@ -716,6 +748,12 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   gap: .45rem;
   min-width: 0;
 }
+.wt2-source-group__stack {
+  display: flex;
+  flex-direction: column;
+  gap: .12rem;
+  min-width: 0;
+}
 .wt2-source-group__title {
   font-family: var(--wt2-font-ui);
   font-size: .72rem;
@@ -723,6 +761,13 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   letter-spacing: .08em;
   text-transform: uppercase;
   color: var(--wt2-text);
+}
+.wt2-source-group__sub {
+  font-family: var(--wt2-font-mono);
+  font-size: .6rem;
+  color: rgba(200,236,226,.58);
+  letter-spacing: .04em;
+  text-transform: uppercase;
 }
 .wt2-source-group__count {
   font-family: var(--wt2-font-mono);
@@ -1058,6 +1103,19 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-phase .wt2-check:has(input:checked) { background: rgba(0,200,255,.08); border-color: rgba(0,200,255,.28); color: var(--wt2-text); }
 .wt2-phase .wt2-check .wt2-cb { margin-top: .08rem; }
 .wt2-phase .wt2-check span { min-width: 0; white-space: normal; overflow-wrap: break-word; word-break: normal; }
+.wt2-program-label {
+  display: inline-flex;
+  align-items: center;
+  padding: .18rem .48rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.03);
+  color: rgba(238,255,247,.82);
+  font-family: var(--wt2-font-mono);
+  font-size: .58rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
 .wt2-phase .wt2-checks,
 .wt2-phase > .wt2-check {
   /* Legacy fallback when markup has direct labels. */
@@ -1098,7 +1156,7 @@ function updateCount(){
   const raw=document.getElementById('domainsInput').value;
   const count=raw.replace(/,/g,'\n').split('\n').filter(d=>d.trim().length>1).length;
   document.getElementById('domain-count').textContent=count+(count===1?' domain recognized':' domains recognized');
-  syncTypedDomainSources();
+  syncTypedDomainMetadata();
 }
 
 function normalizeTargetSource(source){
@@ -1109,48 +1167,83 @@ function normalizeTargetSource(source){
   if(['manual','unknown','other'].includes(value))return 'other';
   return value.replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'other';
 }
-function getDomainSourceMap(){
+function normalizeProgramName(name){
+  return String(name||'').trim().replace(/\s+/g,' ').slice(0,255);
+}
+function normalizeProgramHandle(handle){
+  return String(handle||'').trim().replace(/^@+/,'').toLowerCase().replace(/\s+/g,'-').slice(0,255);
+}
+function normalizeDomainMetadata(meta){
+  const raw=meta&&typeof meta==='object'&&!Array.isArray(meta)?meta:{};
+  return {
+    source: normalizeTargetSource(raw.source),
+    program_name: normalizeProgramName(raw.program_name),
+    program_handle: normalizeProgramHandle(raw.program_handle),
+  };
+}
+function getDomainMetadataMap(){
   try{
-    const parsed=JSON.parse(document.getElementById('domainSourcesInput')?.value||'{}');
+    const parsed=JSON.parse(document.getElementById('domainMetadataInput')?.value||'{}');
     return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
   }catch(_){
     return {};
   }
 }
-function setDomainSourceMap(map){
-  document.getElementById('domainSourcesInput').value=JSON.stringify(map);
+function setDomainMetadataMap(map){
+  document.getElementById('domainMetadataInput').value=JSON.stringify(map);
 }
-function syncTypedDomainSources(){
+function prefillProgramFields(meta){
+  const normalized=normalizeDomainMetadata(meta);
+  const sourceEl=document.getElementById('programSourceInput');
+  const nameEl=document.getElementById('programNameInput');
+  const handleEl=document.getElementById('programHandleInput');
+  if(sourceEl && sourceEl.value==='other' && normalized.source!=='other')sourceEl.value=normalized.source;
+  if(nameEl && !nameEl.value && normalized.program_name)nameEl.value=normalized.program_name;
+  if(handleEl && !handleEl.value && normalized.program_handle)handleEl.value='@'+normalized.program_handle;
+}
+function syncTypedDomainMetadata(){
   const ta=document.getElementById('domainsInput');
   const currentDomains=ta.value.replace(/,/g,'\n').split('\n').map(d=>d.trim()).filter(Boolean);
   const next={};
-  const existing=getDomainSourceMap();
+  const existing=getDomainMetadataMap();
   currentDomains.forEach(domain=>{
-    next[domain]=normalizeTargetSource(existing[domain]||'other');
+    next[domain]=normalizeDomainMetadata(existing[domain]);
   });
-  setDomainSourceMap(next);
+  setDomainMetadataMap(next);
 }
-function setSuggestedDomainSource(domain,source){
-  const map=getDomainSourceMap();
-  map[domain]=normalizeTargetSource(source);
-  setDomainSourceMap(map);
+function setSuggestedDomainMetadata(domain,meta){
+  const map=getDomainMetadataMap();
+  map[domain]=normalizeDomainMetadata(meta);
+  setDomainMetadataMap(map);
 }
 
 // ── SUGGESTIONS
-function addSuggestionDomain(domain,source='other'){
+function addSuggestionDomain(domain,meta={}){
   const ta=document.getElementById('domainsInput');
   const ex=ta.value.split('\n').map(d=>d.trim()).filter(Boolean);
   if(!ex.includes(domain)){ta.value=[...ex,domain].join('\n');}
-  setSuggestedDomainSource(domain,source);
+  setSuggestedDomainMetadata(domain,meta);
+  prefillProgramFields(meta);
   updateCount();
   openModal();
 }
+function decodeSuggestionMeta(encoded){
+  try{
+    return normalizeDomainMetadata(JSON.parse(decodeURIComponent(encoded||'')));
+  }catch(_){
+    return normalizeDomainMetadata({});
+  }
+}
+function addSuggestionDomainFromMeta(btn){
+  addSuggestionDomain(decodeURIComponent(btn.dataset.domain||''), decodeSuggestionMeta(btn.dataset.meta||''));
+}
 function addAllDomainsFromJson(btn){
   const domains=JSON.parse(btn.dataset.domains||'[]');
-  const source=normalizeTargetSource(btn.dataset.platform);
+  const meta=decodeSuggestionMeta(btn.dataset.meta||'');
   const ta=document.getElementById('domainsInput');
   const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
-  domains.forEach(d=>{ex.add(d);setSuggestedDomainSource(d,source);});
+  domains.forEach(d=>{ex.add(d);setSuggestedDomainMetadata(d,meta);});
+  prefillProgramFields(meta);
   ta.value=[...ex].join('\n');updateCount();openModal();
 }
 function updateSugBulkBar(){
@@ -1167,11 +1260,12 @@ function addSelectedSuggestions(){
   const ta=document.getElementById('domainsInput');
   const ex=new Set(ta.value.split('\n').map(d=>d.trim()).filter(Boolean));
   document.querySelectorAll('.sug-cb:checked').forEach(cb=>{
-    const source=normalizeTargetSource(cb.dataset.platform);
+    const meta=decodeSuggestionMeta(cb.dataset.meta||'');
     JSON.parse(cb.dataset.domains||'[]').forEach(d=>{
       ex.add(d);
-      setSuggestedDomainSource(d,source);
+      setSuggestedDomainMetadata(d,meta);
     });
+    prefillProgramFields(meta);
   });
   ta.value=[...ex].join('\n');updateCount();
   document.querySelectorAll('.sug-cb:checked').forEach(cb=>cb.checked=false);updateSugBulkBar();openModal();
@@ -1198,11 +1292,12 @@ function renderSuggestionCard(prog){
   const domainsJson=JSON.stringify(prog.domains||[]);
   const progId=(prog.handle+'_'+prog.platform).replace(/[^a-z0-9]/gi, '_');
   const platform=normalizeTargetSource(prog.platform);
-  const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" onclick="addSuggestionDomain('${d}','${platform}')">${d}</button>`).join('');
+  const suggestionMeta=encodeURIComponent(JSON.stringify({source:platform, program_name:prog.name||'', program_handle:prog.handle||''}));
+  const pills=(prog.domains||[]).slice(0,5).map(d=>`<button class="wt2-dpill" type="button" onclick="addSuggestionDomainFromMeta(this)" data-domain="${encodeURIComponent(d)}" data-meta="${suggestionMeta}">${d}</button>`).join('');
   const more=(prog.domains?.length>5)?`<span class="wt2-dmore">+${prog.domains.length-5}</span>`:'';
   return `<div class="wt2-sug-card">
     <div class="wt2-sug-head">
-      <input type="checkbox" class="sug-cb wt2-cb" id="sug-${progId}" data-domains='${domainsJson}' data-platform="${platform}" onchange="updateSugBulkBar()">
+      <input type="checkbox" class="sug-cb wt2-cb" id="sug-${progId}" data-domains='${domainsJson}' data-meta="${suggestionMeta}" onchange="updateSugBulkBar()">
       <div class="wt2-sug-info">
         <div class="wt2-sug-name">${prog.name}</div>
         <div class="wt2-sug-handle"><span class="wt2-plat wt2-plat--${platform}">${platform}</span> @${prog.handle} ${managed}</div>
@@ -1210,7 +1305,7 @@ function renderSuggestionCard(prog){
       <a href="${prog.url}" target="_blank" rel="noopener" class="wt2-btn wt2-btn--ghost wt2-btn--xs">VIEW</a>
     </div>
     ${pills||more?`<div class="wt2-domain-pills">${pills}${more}</div>`:''}
-    <button class="wt2-btn wt2-btn--ghost wt2-btn--addall" onclick="addAllDomainsFromJson(this)" data-domains='${domainsJson}' data-platform="${platform}">+ ADD ALL</button>
+    <button class="wt2-btn wt2-btn--ghost wt2-btn--addall" type="button" onclick="addAllDomainsFromJson(this)" data-domains='${domainsJson}' data-meta="${suggestionMeta}">+ ADD ALL</button>
   </div>`;
 }
 
@@ -1229,15 +1324,43 @@ function getSourceGroupOrder(source){
   if(normalized==='other')return 98;
   return 50;
 }
-function buildSourceGroup(source,cards){
+function getProgramGroupMeta(card){
+  const source=normalizeTargetSource(card.dataset.source);
+  const programName=normalizeProgramName(card.dataset.programName);
+  const programHandle=normalizeProgramHandle(card.dataset.programHandle);
+  if(programName||programHandle){
+    const title=programName||`@${programHandle}`;
+    const sub=[programHandle?`@${programHandle}`:'', sourceLabel(source)].filter(Boolean).join(' • ');
+    return {
+      key:`program:${title.toLowerCase()}`,
+      title,
+      subtitle:sub,
+      source,
+      sortOrder:10,
+      sortLabel:title.toLowerCase(),
+    };
+  }
+  return {
+    key:`source:${source}`,
+    title:sourceLabel(source),
+    subtitle:'Unassigned program',
+    source,
+    sortOrder:100+getSourceGroupOrder(source),
+    sortLabel:sourceLabel(source).toLowerCase(),
+  };
+}
+function buildProgramGroup(meta,cards){
   const section=document.createElement('details');
   section.className='wt2-source-group';
-  section.dataset.sourceGroup=source;
+  section.dataset.sourceGroup=meta.key;
   section.open=true;
   section.innerHTML=`<summary class="wt2-source-group__summary">
     <div class="wt2-source-group__meta">
-      <span class="wt2-plat wt2-plat--${source}">${sourceLabel(source)}</span>
-      <span class="wt2-source-group__title">${sourceLabel(source)}</span>
+      <span class="wt2-plat wt2-plat--${meta.source}">${sourceLabel(meta.source)}</span>
+      <span class="wt2-source-group__stack">
+        <span class="wt2-source-group__title">${meta.title}</span>
+        <span class="wt2-source-group__sub">${meta.subtitle}</span>
+      </span>
     </div>
     <div class="wt2-source-group__meta">
       <span class="wt2-source-group__count"></span>
@@ -1251,7 +1374,7 @@ function buildSourceGroup(source,cards){
   cards.forEach(card=>grid.appendChild(card));
   return section;
 }
-function updateSourceGroupCounts(){
+function updateProgramGroupCounts(){
   document.querySelectorAll('.wt2-source-group').forEach(section=>{
     const cards=Array.from(section.querySelectorAll('.wt2-card'));
     const visible=cards.filter(card=>card.style.display!=='none').length;
@@ -1260,27 +1383,27 @@ function updateSourceGroupCounts(){
     if(countEl)countEl.textContent=`${visible}/${cards.length} targets`;
   });
 }
-function rebuildSourceGroups(){
+function rebuildProgramGroups(){
   const host=document.getElementById('targets-grid');
   if(!host)return;
   const cards=Array.from(host.querySelectorAll('.wt2-card'));
   if(!cards.length)return;
   const groups=new Map();
   cards.forEach(card=>{
-    const source=normalizeTargetSource(card.dataset.source);
-    card.dataset.source=source;
-    if(!groups.has(source))groups.set(source,[]);
-    groups.get(source).push(card);
+    const meta=getProgramGroupMeta(card);
+    card.dataset.source=meta.source;
+    if(!groups.has(meta.key))groups.set(meta.key,{meta,cards:[]});
+    groups.get(meta.key).cards.push(card);
   });
   host.className='wt2-source-groups';
   host.innerHTML='';
-  Array.from(groups.entries())
+  Array.from(groups.values())
     .sort((a,b)=>{
-      const orderDiff=getSourceGroupOrder(a[0])-getSourceGroupOrder(b[0]);
-      return orderDiff!==0?orderDiff:sourceLabel(a[0]).localeCompare(sourceLabel(b[0]));
+      const orderDiff=a.meta.sortOrder-b.meta.sortOrder;
+      return orderDiff!==0?orderDiff:a.meta.sortLabel.localeCompare(b.meta.sortLabel);
     })
-    .forEach(([source,groupCards])=>host.appendChild(buildSourceGroup(source,groupCards)));
-  updateSourceGroupCounts();
+    .forEach(group=>host.appendChild(buildProgramGroup(group.meta,group.cards)));
+  updateProgramGroupCounts();
 }
 
 // ── FILTER
@@ -1293,14 +1416,14 @@ function setStatusFilter(status,btn){
 function filterTargets(){
   const q=document.getElementById('target-search').value.toLowerCase();
   document.querySelectorAll('.wt2-card').forEach(card=>{
-    const matchQ=card.dataset.domain.includes(q);
+    const matchQ=(card.dataset.search||card.dataset.domain||'').includes(q);
     const findings=parseInt(card.dataset.findings||'0');
     const matchS=currentStatusFilter==='all'?true:currentStatusFilter==='vulnerable'?findings>0:card.dataset.status===currentStatusFilter||card.dataset.status.toLowerCase()===currentStatusFilter.toLowerCase();
     const vis=matchQ&&matchS;
     card.style.display=vis?'':'none';
     if(!vis){const cb=card.querySelector('.target-checkbox');if(cb?.checked){cb.checked=false;onTargetSelect(cb);}}
   });
-  updateSourceGroupCounts();
+  updateProgramGroupCounts();
 }
 
 // ── SELECTION
@@ -1347,7 +1470,7 @@ async function pollTargets(){
   const cards=document.querySelectorAll('.wt2-card');
   if(!cards.length)return;
   let totalSubs=0,totalEndp=0,totalFind=0,totalParams=0,scanningCount=0;
-  let sourceChanged=false;
+  let groupingChanged=false;
   const pluginTotals = {};
 
   for(const card of cards){
@@ -1358,14 +1481,34 @@ async function pollTargets(){
       const qs=sel=>card.querySelector(sel);
       const badge=qs('.status-badge');
       const sourceBadge=qs('.wt2-plat');
+      let programBadge=qs('.wt2-program-label');
       const statusCls=t.status==='Completed'?'wt2-tag--ok':t.status==='Error'?'wt2-tag--err':t.status==='AI Processing'?'wt2-tag--ai':'wt2-tag--live';
       if(badge){badge.textContent=t.paused?'PAUSED':(t.status||'').toUpperCase();badge.className='wt2-tag status-badge '+statusCls;}
       if(sourceBadge){
         const source=normalizeTargetSource(t.source);
         sourceBadge.textContent=sourceLabel(source);
         sourceBadge.className='wt2-plat wt2-plat--'+source;
-        if(card.dataset.source!==source)sourceChanged=true;
+        if(card.dataset.source!==source)groupingChanged=true;
         card.dataset.source=source;
+      }
+      const nextProgramName=normalizeProgramName(t.program_name);
+      const nextProgramHandle=normalizeProgramHandle(t.program_handle);
+      if(card.dataset.programName!==nextProgramName || card.dataset.programHandle!==nextProgramHandle)groupingChanged=true;
+      card.dataset.programName=nextProgramName;
+      card.dataset.programHandle=nextProgramHandle;
+      card.dataset.search=[t.domain||'',nextProgramName,nextProgramHandle,t.source||''].join(' ').toLowerCase();
+      const nextProgramLabel=nextProgramName||(nextProgramHandle?`@${nextProgramHandle}`:'');
+      if(!programBadge && nextProgramLabel){
+        const labels=qs('.wt2-card__labels');
+        if(labels){
+          programBadge=document.createElement('span');
+          programBadge.className='wt2-program-label';
+          labels.insertBefore(programBadge, badge);
+        }
+      }
+      if(programBadge){
+        programBadge.textContent=nextProgramLabel;
+        programBadge.style.display=nextProgramLabel?'':'none';
       }
       const prog=qs('.wt2-prog');
       const isActive=(t.status==='Scanning'||t.status==='AI Processing')&&!t.paused;
@@ -1393,10 +1536,10 @@ async function pollTargets(){
   const map={'stat-total-scanning':scanningCount,'stat-total-subs':totalSubs,'stat-total-endpoints':totalEndp,'stat-total-params':totalParams,'stat-total-findings':totalFind};
   for(const[id,val]of Object.entries(map)){const el=sid(id);if(el)el.textContent=val;}
   for(const[p_id,val]of Object.entries(pluginTotals)){const el=sid('stat-total-' + p_id);if(el)el.textContent=val;}
-  if(sourceChanged)rebuildSourceGroups();
+  if(groupingChanged)rebuildProgramGroups();
   filterTargets();
 }
-rebuildSourceGroups();
+rebuildProgramGroups();
 filterTargets();
 pollTargets();setInterval(pollTargets,5000);
 
@@ -1405,7 +1548,7 @@ const addForm=document.getElementById('addForm'),loadLastBtn=document.getElement
 const pipelineSteps=document.querySelectorAll('#pipelineStepsContainer input[type="checkbox"]');
 loadLastBtn?.addEventListener('click',()=>{const last=localStorage.getItem('lastPipelineSteps');if(!last)return;const saved=JSON.parse(last);pipelineSteps.forEach(cb=>cb.checked=saved.includes(cb.value));});
 addForm?.addEventListener('submit',()=>{
-  syncTypedDomainSources();
+  syncTypedDomainMetadata();
   const sel=Array.from(pipelineSteps).filter(cb=>cb.checked).map(cb=>cb.value);
   localStorage.setItem('lastPipelineSteps',JSON.stringify(sel));
 });
@@ -1435,7 +1578,7 @@ function applySort(){
     return currentSort.dir==='desc'?vb-va:va-vb;
   });
   cards.forEach(c=>grid.appendChild(c));
-  rebuildSourceGroups();
+  rebuildProgramGroups();
   filterTargets();
 }
 </script>

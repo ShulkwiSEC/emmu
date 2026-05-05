@@ -513,6 +513,101 @@ body::before {
   border-radius: 999px;
   padding: 0.15rem 0.45rem;
 }
+.gt-session-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.gt-session-chat-meta {
+  padding: 0.7rem 0.95rem;
+  border-bottom: 1px solid var(--gt-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  font-size: 0.56rem;
+  color: var(--gt-text-dim);
+  font-family: var(--gt-mono);
+}
+.gt-session-chat-meta strong { color: var(--gt-text); }
+.gt-session-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--gt-border-mid);
+  color: var(--gt-text-mid);
+  font-family: var(--gt-mono);
+  font-size: 0.58rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.gt-session-status.running { color: var(--gt-amber); border-color: rgba(251,191,36,0.22); background: rgba(251,191,36,0.06); }
+.gt-session-status.error { color: var(--gt-red); border-color: rgba(248,113,113,0.22); background: rgba(248,113,113,0.06); }
+.gt-session-status.idle { color: var(--gt-green); border-color: rgba(52,211,153,0.22); background: rgba(52,211,153,0.06); }
+.gt-session-chat-log {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 0.8rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.gt-session-msg { display: flex; flex-direction: column; gap: 0.18rem; }
+.gt-session-msg.user { align-items: flex-end; }
+.gt-session-msg-who {
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--gt-text-dim);
+  font-family: var(--gt-mono);
+}
+.gt-session-msg.user .gt-session-msg-who { color: var(--gt-cyan-dim); }
+.gt-session-msg.assistant .gt-session-msg-who { color: var(--gt-purple); }
+.gt-session-bubble {
+  max-width: min(100%, 920px);
+  padding: 0.68rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--gt-border);
+  background: rgba(2,6,23,0.36);
+  color: var(--gt-text);
+  font-size: 0.68rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gt-session-msg.user .gt-session-bubble {
+  background: rgba(56,189,248,0.08);
+  border-color: rgba(56,189,248,0.2);
+}
+.gt-session-chat-inputbar {
+  padding: 0.85rem 0.95rem 0.95rem;
+  border-top: 1px solid var(--gt-border);
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-end;
+}
+.gt-session-chat-textarea {
+  flex: 1;
+  min-height: 52px;
+  max-height: 130px;
+  resize: vertical;
+  background: var(--gt-surface2);
+  border: 1px solid var(--gt-border-mid);
+  border-radius: 10px;
+  padding: 0.72rem 0.82rem;
+  color: var(--gt-text);
+  font-size: 0.72rem;
+  font-family: var(--gt-sans);
+  outline: none;
+}
+.gt-session-chat-textarea:focus { border-color: var(--gt-cyan); box-shadow: 0 0 0 2px rgba(56,189,248,0.08); }
+.gt-session-empty {
+  text-align: center;
+  color: var(--gt-text-dim);
+  font-size: 0.66rem;
+  padding: 1rem 0.5rem;
+}
 
 /* ══ IDE ════════════════════════════════════════════════════ */
 .ide-wrap {
@@ -1208,8 +1303,11 @@ body::before {
       </div>
       <div class="gt-header-actions">
         <button class="btn btn-primary btn-sm" onclick="resumeScan()">▶ Scan</button>
+        <form method="POST" action="{{ url_for('target_relaunch', target_id=target.id) }}" style="margin:0;">
+          <button class="btn btn-ghost btn-sm">↺ Relaunch</button>
+        </form>
         <form method="POST" action="{{ url_for('target_relaunch', target_id=target.id, full='true') }}" style="margin:0;">
-          <button class="btn btn-ghost btn-sm">↺ Reset</button>
+          <button class="btn btn-danger btn-sm">⟲ Hard Reset</button>
         </form>
       </div>
     </div>
@@ -1433,6 +1531,32 @@ body::before {
           </div>
           <div class="gt-ai-timeline" id="ai-timeline"></div>
         </div>
+        <div class="gt-card gt-ai-card gt-session-chat">
+          <div class="gt-ai-head">
+            <div>
+              <div class="gt-ai-title">Persistent Session Chat</div>
+              <div class="gt-ai-sub">Guide the target workflow without relaunching or losing prior state.</div>
+            </div>
+            <div id="target-ai-session-status" class="gt-session-status idle">idle</div>
+          </div>
+          <div class="gt-session-chat-meta">
+            <span>Provider <strong id="target-ai-session-provider">none</strong></span>
+            <span>Turns <strong id="target-ai-session-turns">0</strong></span>
+            <span>Queued <strong id="target-ai-session-queued">0</strong></span>
+          </div>
+          <div id="target-ai-session-log" class="gt-session-chat-log">
+            <div class="gt-session-empty">No saved conversation yet. Send a message here to continue the current target session.</div>
+          </div>
+          <div class="gt-session-chat-inputbar">
+            <textarea
+              id="target-ai-session-input"
+              class="gt-session-chat-textarea"
+              placeholder="Comment on findings, ask follow-up questions, or redirect the agent..."
+              onkeydown="handleTargetAiSessionKeydown(event)"
+            ></textarea>
+            <button id="target-ai-session-send" class="btn btn-primary btn-sm" onclick="sendTargetAiSessionMessage()">Send</button>
+          </div>
+        </div>
         <div class="gt-card gt-ai-card" style="grid-column: 1 / -1;">
           <div class="gt-ai-head">
             <div>
@@ -1522,11 +1646,13 @@ body::before {
   window.mobileAiRuntime = {{ (target.mobile_ai_runtime or {}) | tojson }};
   window.mobileAiEvents = {{ (target.mobile_ai_events or []) | tojson }};
   window.mobileAiInformations = {{ (target.mobile_ai_informations or []) | tojson }};
+  window.targetAiSession = {{ (target.ai_session or {}) | tojson }};
   let mobileAiPreviewTick = 0;
 
   let currentTab = 'pipeline', editor = null, lineDec = null, monacoReady = null;
   let filesLoaded = false, paneState = {}, aiHistory = [], aiOpen = false, drawerOpen = false;
   let sourceHashNavigationInFlight = false;
+  let targetAiSessionBusy = false;
 
   // ── Tab ──────────────────────────────────────────────────
   function switchTab(name) {
@@ -1544,6 +1670,84 @@ body::before {
     if (name === 'reports' && !reportsCache.length) loadReportsTab();
     document.querySelectorAll('.gt-stat').forEach(c => c.classList.toggle('is-active', c.dataset.pane === name));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function formatTargetAiSessionTime(ts) {
+    const n = Number(ts || 0);
+    if (!n) return '';
+    try { return new Date(n * 1000).toLocaleString(); }
+    catch (_) { return ''; }
+  }
+
+  function renderTargetAiSessionCard() {
+    const session = window.targetAiSession || {};
+    const statusEl = document.getElementById('target-ai-session-status');
+    const providerEl = document.getElementById('target-ai-session-provider');
+    const turnsEl = document.getElementById('target-ai-session-turns');
+    const queuedEl = document.getElementById('target-ai-session-queued');
+    const logEl = document.getElementById('target-ai-session-log');
+    if (!statusEl || !providerEl || !turnsEl || !queuedEl || !logEl) return;
+
+    const status = String(session.status || 'idle').toLowerCase();
+    statusEl.textContent = status;
+    statusEl.className = `gt-session-status ${status === 'running' ? 'running' : status === 'error' ? 'error' : 'idle'}`;
+    providerEl.textContent = session.last_provider || 'none';
+    turnsEl.textContent = String((session.messages || []).length || 0);
+    queuedEl.textContent = String(session.queued_messages || 0);
+
+    const messages = Array.isArray(session.messages) ? session.messages : [];
+    if (!messages.length) {
+      logEl.innerHTML = '<div class="gt-session-empty">No saved conversation yet. Send a message here to continue the current target session.</div>';
+      return;
+    }
+
+    logEl.innerHTML = messages.slice(-24).map(msg => {
+      const role = String(msg.role || 'assistant').toLowerCase();
+      const who = role === 'user' ? 'Operator' : role === 'system' ? 'System' : 'Agent';
+      const provider = msg.provider ? ` via ${esc(msg.provider)}` : '';
+      const stamp = formatTargetAiSessionTime(msg.timestamp);
+      const stampHtml = stamp ? ` <span style="opacity:.55;">${esc(stamp)}</span>` : '';
+      return `
+        <div class="gt-session-msg ${role}">
+          <div class="gt-session-msg-who">${who}${role === 'assistant' ? provider : ''}${stampHtml}</div>
+          <div class="gt-session-bubble">${esc(msg.text || '')}</div>
+        </div>
+      `;
+    }).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  async function sendTargetAiSessionMessage() {
+    if (targetAiSessionBusy) return;
+    const input = document.getElementById('target-ai-session-input');
+    const btn = document.getElementById('target-ai-session-send');
+    const text = input?.value?.trim() || '';
+    if (!text) return;
+    targetAiSessionBusy = true;
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/ai-session/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || 'Failed to send message');
+      if (input) input.value = '';
+      await poll();
+    } catch (err) {
+      toast(err.message || 'Failed to send message', 'error');
+    } finally {
+      targetAiSessionBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
+    }
+  }
+
+  function handleTargetAiSessionKeydown(event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      sendTargetAiSessionMessage();
+    }
   }
 
   // ── Monaco ───────────────────────────────────────────────
@@ -2396,6 +2600,7 @@ body::before {
       window.mobileAiRuntime = t.mobile_ai_runtime || {};
       window.mobileAiEvents = t.mobile_ai_events || [];
       window.mobileAiInformations = t.mobile_ai_informations || [];
+      window.targetAiSession = t.ai_session || {};
       const totalFindings = Number(t.mobile_vulnerability_count || getAllMobileFindings().length || 0);
       if (t.logs) {
         const lp = document.getElementById('log-pre'); lp.textContent=t.logs; lp.scrollTop=lp.scrollHeight;
@@ -2415,6 +2620,7 @@ body::before {
         const nb=document.getElementById(`nav-count-${c}`); if(nb) nb.textContent=count;
       });
       renderMobileAiPane();
+      renderTargetAiSessionCard();
       if (currentTab === 'findings' || currentTab === 'ai_information' || currentTab.startsWith('mobile_')) renderPane(currentTab);
       if (aiOpen) updateAiCtx();
     } catch {}
@@ -2616,6 +2822,7 @@ body::before {
   window.onload = () => {
     poll();
     renderMobileAiPane();
+    renderTargetAiSessionCard();
     // On mobile, IDE explorer starts closed
     if (window.innerWidth <= 900) {
       document.getElementById('ide-explorer').classList.remove('drawer-open');

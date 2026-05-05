@@ -54,6 +54,7 @@ class Config:
         "- init_mission_workspace: Prepare structured environments.\n"
         "- notify_user / notify_discord: Send alerts via external channels and Discord.\n"
         "- start_target_scan / get_target_details: Web bug bounty pipelines.\n"
+        "- get_bug_bounty_programs / get_targets_by_program / set_target_program: Manage program-to-target grouping for bug bounty targets.\n"
         "- start_mobile_scan / get_mobile_targets / save_mobile_target_finding: Mobile pentesting pipelines and finding persistence.\n"
         "- add_target_finding: Record vulnerabilities immediately.\n"
         "- get_hackerone_programs / get_intigriti_programs: Fetch program data.\n"

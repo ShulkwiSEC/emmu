@@ -7,6 +7,7 @@ import copy
 from typing import Dict, List, Optional,Any
 from sqlalchemy.orm.attributes import flag_modified
 
+from core.bugbounty.ai_session import default_target_ai_session, normalize_target_ai_session
 from core.core.database import (Finding, SecurityData, SessionLocal, Subdomain,
                                 Target, init_db)
 from core.bugbounty.target_config import DEFAULT_TARGET_CONFIG, normalize_target_config
@@ -40,6 +41,16 @@ def normalize_target_source(raw: Optional[str]) -> str:
     normalized = TARGET_SOURCE_ALIASES.get(value, value)
     normalized = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")
     return normalized or "other"
+
+
+def normalize_target_program_name(raw: Optional[str]) -> str:
+    return " ".join(str(raw or "").strip().split())[:255]
+
+
+def normalize_target_program_handle(raw: Optional[str]) -> str:
+    value = str(raw or "").strip().lstrip("@").lower()
+    value = re.sub(r"\s+", "-", value)
+    return value[:255]
 
 
 def normalize_web_target_config(raw: Optional[Dict]) -> Dict:
@@ -77,6 +88,10 @@ def _default_mobile_ai_runtime() -> Dict[str, Any]:
         "bridge_logs": "",
         "bridge_logs_raw": "",
     }
+
+
+def _default_target_ai_session_for(target_id: str = "", target_type: str = "web") -> Dict[str, Any]:
+    return default_target_ai_session(target_id=target_id, target_type=target_type)
 
 class TargetManager:
     def __init__(self):
@@ -220,6 +235,8 @@ class TargetManager:
             "id": t.id,
             "domain": t.domain,
             "source": normalize_target_source(getattr(t, "source", None)),
+            "program_name": normalize_target_program_name(getattr(t, "program_name", None)),
+            "program_handle": normalize_target_program_handle(getattr(t, "program_handle", None)),
             "target_type": t.target_type,
             "package_name": t.package_name,
             "status": t.status,
@@ -265,6 +282,7 @@ class TargetManager:
             "mobile_ai_runtime": _default_mobile_ai_runtime(),
             "mobile_ai_events": [],
             "mobile_ai_informations": [],
+            "ai_session": _default_target_ai_session_for(t.id, t.target_type),
         }
 
         # Load findings
@@ -357,6 +375,14 @@ class TargetManager:
             res["mobile_ai_informations"] = [
                 item for item in copy.deepcopy(info_items) if isinstance(item, dict)
             ]
+            ai_session = clean_pd.get("ai_session") or {}
+            if not isinstance(ai_session, dict):
+                ai_session = {}
+            res["ai_session"] = normalize_target_ai_session(
+                ai_session,
+                target_id=t.id,
+                target_type=t.target_type,
+            )
 
         return res
 
@@ -370,6 +396,58 @@ class TargetManager:
             return [self._target_to_dict(t) for t in targets]
         finally:
             session.close()
+
+    def list_target_programs(self, target_type: str = "web") -> List[Dict]:
+        groups: Dict[str, Dict[str, Any]] = {}
+        for target in self.get_all_targets(target_type=target_type):
+            program_name = normalize_target_program_name(target.get("program_name"))
+            program_handle = normalize_target_program_handle(target.get("program_handle"))
+            source = normalize_target_source(target.get("source"))
+            key_label = program_name or (f"@{program_handle}" if program_handle else "")
+            key = key_label.lower()
+            if not key:
+                continue
+            bucket = groups.setdefault(
+                key,
+                {
+                    "program_name": program_name,
+                    "program_handle": program_handle,
+                    "source": source,
+                    "target_ids": [],
+                    "target_count": 0,
+                    "findings": 0,
+                    "domains": [],
+                },
+            )
+            if program_name and not bucket["program_name"]:
+                bucket["program_name"] = program_name
+            if program_handle and not bucket["program_handle"]:
+                bucket["program_handle"] = program_handle
+            bucket["source"] = bucket.get("source") or source
+            bucket["target_ids"].append(target["id"])
+            bucket["domains"].append(target["domain"])
+            bucket["target_count"] += 1
+            bucket["findings"] += len(target.get("findings") or [])
+        return sorted(
+            groups.values(),
+            key=lambda item: (
+                (item.get("program_name") or f"@{item.get('program_handle') or ''}").lower(),
+                item.get("source") or "other",
+            ),
+        )
+
+    def get_targets_by_program(self, program_name: str, target_type: str = "web") -> List[Dict]:
+        clean_name = normalize_target_program_name(program_name).lower()
+        clean_handle = normalize_target_program_handle(program_name).lower()
+        if not clean_name and not clean_handle:
+            return []
+        matches: List[Dict] = []
+        for target in self.get_all_targets(target_type=target_type):
+            target_name = normalize_target_program_name(target.get("program_name")).lower()
+            target_handle = normalize_target_program_handle(target.get("program_handle")).lower()
+            if (clean_name and target_name == clean_name) or (clean_handle and target_handle == clean_handle):
+                matches.append(target)
+        return matches
 
     def get_target(self, target_id: str) -> Optional[Dict]:
         session = SessionLocal()
@@ -452,6 +530,8 @@ class TargetManager:
         package_name: Optional[str] = None,
         config: Optional[Dict] = None,
         source: Optional[str] = None,
+        program_name: Optional[str] = None,
+        program_handle: Optional[str] = None,
     ) -> Dict:
         session = SessionLocal()
         try:
@@ -460,6 +540,8 @@ class TargetManager:
                 id=t_id,
                 domain=domain,
                 source=normalize_target_source(source),
+                program_name=normalize_target_program_name(program_name) or None,
+                program_handle=normalize_target_program_handle(program_handle) or None,
                 target_type=target_type,
                 package_name=package_name,
                 schedule=schedule,
@@ -481,6 +563,7 @@ class TargetManager:
                     "assets": 1,
                     "techs": 1,
                     "source_code": 1,
+                    "ai_session": 1,
                 },
             )
             session.add(new_target)
@@ -508,16 +591,24 @@ class TargetManager:
         finally:
             session.close()
 
-    def reset_target(self, target_id: str):
+    def reset_target(
+        self,
+        target_id: str,
+        *,
+        clear_findings: bool = True,
+        clear_subdomains: bool = True,
+        clear_security_data: bool = True,
+    ):
         session = SessionLocal()
         try:
             t = session.query(Target).filter(Target.id == target_id).first()
             if t:
-                # Clear findings/subdomains
-                session.query(Finding).filter(Finding.target_id == target_id).delete()
-                session.query(Subdomain).filter(
-                    Subdomain.target_id == target_id
-                ).delete()
+                if clear_findings:
+                    session.query(Finding).filter(Finding.target_id == target_id).delete()
+                if clear_subdomains:
+                    session.query(Subdomain).filter(
+                        Subdomain.target_id == target_id
+                    ).delete()
 
                 # Reset metadata
                 t.logs = ""
@@ -545,6 +636,7 @@ class TargetManager:
                     "mobile_ai_runtime": 1,
                     "mobile_ai_events": 1,
                     "mobile_ai_informations": 1,
+                    "ai_session": 1,
                 }
 
                 # Reset security data
@@ -553,7 +645,7 @@ class TargetManager:
                     .filter(SecurityData.target_id == target_id)
                     .first()
                 )
-                if sd:
+                if sd and clear_security_data:
                     sd.ips = []
                     sd.parameters = []
                     sd.technologies = []
@@ -1409,12 +1501,134 @@ class TargetManager:
         finally:
             session.close()
 
+    def update_ai_session(self, target_id: str, session_patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.id == target_id).first()
+            if not target:
+                return None
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return None
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+
+            current = normalize_target_ai_session(
+                pd.get("ai_session") or {},
+                target_id=target_id,
+                target_type=target.target_type,
+            )
+            merged = normalize_target_ai_session(
+                {**current, **dict(session_patch or {})},
+                target_id=target_id,
+                target_type=target.target_type,
+            )
+            pd["ai_session"] = merged
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            target.version += 1
+            cv = dict(target.v or {})
+            cv["ai_session"] = cv.get("ai_session", 0) + 1
+            target.v = cv
+            session.commit()
+            return merged
+        finally:
+            session.close()
+
+    def append_ai_session_message(
+        self,
+        target_id: str,
+        role: str,
+        text: str,
+        *,
+        provider: str = "",
+        kind: str = "chat",
+        max_messages: int = 200,
+    ) -> Optional[Dict[str, Any]]:
+        clean_text = str(text or "").strip()
+        if not clean_text:
+            return None
+
+        session = SessionLocal()
+        try:
+            target = session.query(Target).filter(Target.id == target_id).first()
+            if not target:
+                return None
+            sd = session.query(SecurityData).filter(SecurityData.target_id == target_id).first()
+            if not sd:
+                return None
+
+            pd = sd.plugin_data
+            if isinstance(pd, str):
+                import json
+                try:
+                    pd = json.loads(pd)
+                except Exception:
+                    pd = {}
+            else:
+                pd = dict(pd or {})
+
+            current = normalize_target_ai_session(
+                pd.get("ai_session") or {},
+                target_id=target_id,
+                target_type=target.target_type,
+                max_messages=max_messages,
+            )
+            record = {
+                "id": f"msg-{int(time.time() * 1000)}",
+                "role": str(role or "assistant").strip().lower() or "assistant",
+                "text": clean_text,
+                "provider": str(provider or "").strip(),
+                "kind": str(kind or "chat").strip().lower() or "chat",
+                "timestamp": time.time(),
+            }
+            messages = list(current.get("messages") or [])
+            messages.append(record)
+            if max_messages > 0:
+                messages = messages[-max_messages:]
+            current["messages"] = messages
+            if record["role"] == "assistant":
+                current["last_reply"] = clean_text
+                current["last_provider"] = record["provider"]
+            elif record["role"] == "user":
+                current["last_operator_message"] = clean_text
+
+            pd["ai_session"] = normalize_target_ai_session(
+                current,
+                target_id=target_id,
+                target_type=target.target_type,
+                max_messages=max_messages,
+            )
+            sd.plugin_data = pd
+            flag_modified(sd, "plugin_data")
+
+            target.version += 1
+            cv = dict(target.v or {})
+            cv["ai_session"] = cv.get("ai_session", 0) + 1
+            target.v = cv
+            session.commit()
+            return pd["ai_session"]
+        finally:
+            session.close()
+
     def update_target_settings(
         self,
         target_id: str,
         *,
         domain: Optional[str] = None,
         package_name: Optional[str] = None,
+        source: Optional[str] = None,
+        program_name: Optional[str] = None,
+        program_handle: Optional[str] = None,
         schedule: Optional[str] = None,
         enabled_steps: Optional[List[str]] = None,
         config_patch: Optional[Dict[str, Any]] = None,
@@ -1460,6 +1674,15 @@ class TargetManager:
                 target.package_name = clean_package
                 if target.target_type == "mobile":
                     target.domain = clean_package
+
+            if source is not None:
+                target.source = normalize_target_source(source)
+
+            if program_name is not None:
+                target.program_name = normalize_target_program_name(program_name) or None
+
+            if program_handle is not None:
+                target.program_handle = normalize_target_program_handle(program_handle) or None
 
             if schedule == "none":
                 schedule = None
