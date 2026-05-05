@@ -29,6 +29,7 @@ _PROMPT_TEMPLATE_PATH = os.path.join(
     "templates",
     "system_propmts",
     "WEB_BUG_BOUNTY_INSTRUCTIONS.md",
+    "EMMU_CORE_INELIGIBLE_FINDINGS.md"
 )
 
 
@@ -368,6 +369,7 @@ class WebAIWorkflowManager:
             dirs = self.ensure_workspace_layout(workspace_root)
             config = normalize_web_target_config(target.get("config") or {})
             target_name = target.get("domain") or target.get("id") or target_id
+            EMMU_CORE_INELIGIBLE_FINDINGS = open(os.path.join(Config.BASE_DIR, "templates", "system_propmts", "EMMU_CORE_INELIGIBLE_FINDINGS.md"), "r", encoding="utf-8").read()
             base_prompt = self._render_prompt(target, workspace_root, config)
             allowed_agents, allowed_bridges = self._effective_allowlists(config)
             session_data = normalize_target_ai_session(
@@ -403,6 +405,7 @@ class WebAIWorkflowManager:
                 reason=reason,
             )
 
+
             meta = {
                 "target_id": target_id,
                 "target_name": target_name,
@@ -417,6 +420,7 @@ class WebAIWorkflowManager:
             }
             self._write_text(os.path.join(dirs["ai"], "run_meta.json"), json.dumps(meta, indent=2))
             self._write_text(os.path.join(dirs["ai"], "prompt.md"), prompt)
+            self._write_text(os.path.join(dirs["ai"], "EMMU_CORE_INELIGIBLE_FINDINGS.md"), EMMU_CORE_INELIGIBLE_FINDINGS)
 
             TARGET_MANAGER.update_target_status(target_id, "AI Processing")
             TARGET_MANAGER.update_target_phase(target_id, "AI Processing", "Rendering workflow prompt", progress=100)

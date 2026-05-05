@@ -18,6 +18,7 @@ Target Context:
 - Target ID (if available): {{ target_id | default('N/A') }}
 - Workspace Directory: {{ work_dir }}
 - Operator Notes: {{ operator_notes | default('None') }}
+- READ: OUR EMMU CORE INELIGIBLE FINDINGS at @ai/EMMU_CORE_INELIGIBLE_FINDINGS.md 
 
 Instructions:
 
@@ -41,6 +42,7 @@ Steps:
 - Use emmu_core MCP to collect all available recon data, including domains, subdomains, endpoints, technologies, and anything else relevant.
 - Prioritize mapping the authenticated attack surface: dashboards, API endpoints, user settings, account actions, payment flows, admin panels.
 - note (finding mean all the recon data (endpoints, subdomains, technologies, etc) + vulnabillities findings in the target)
+- You could use chrome dev tool to
 
 ## PHASE 2 — Recon & Enumeration (Authenticated-First Approach)
 - Use the authenticated session from Phase 0 for ALL enumeration and testing.
@@ -53,6 +55,8 @@ Steps:
   - Accept user-controlled input server-side (potential SSRF, Injection)
 - If a misconfiguration or disclosure helps expose more attack surface, use it carefully.
 - Pre-auth surface (login, register, password reset) should be tested LAST and only if time allows.
+- use 'chrome-devtools' mcp to start anlysis the subdomains and website's we have captured (authenticat first and before evrething else)
+
 
 ## PHASE 3 — Existing Finding Escalation
 - If there is an existing finding, try to escalate it into higher-impact vulnerabilities where valid.
