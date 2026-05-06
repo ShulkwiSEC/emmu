@@ -433,8 +433,8 @@ async function refreshMobileDeviceOptions(){
     console.error(err);
   }
 }
-function openModal(){document.getElementById('addModal').style.display='flex';setAddMode('package');switchTargetPane('analysis');refreshMobileDeviceOptions();setTimeout(()=>document.getElementById('packageInput').focus(),50);}
-function closeModal(){document.getElementById('addModal').style.display='none';}
+function openModal(){document.getElementById('addModal').style.display='flex';document.body.style.overflow='hidden';setAddMode('package');switchTargetPane('analysis');refreshMobileDeviceOptions();setTimeout(()=>document.getElementById('packageInput').focus(),50);}
+function closeModal(){document.getElementById('addModal').style.display='none';document.body.style.overflow='';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 
 let currentStatusFilter='all';
@@ -1167,27 +1167,19 @@ details[open] .ma-panel__chevron { transform: rotate(90deg); }
 .ma-empty__sub { font-family: var(--ma-font-body); font-size: .82rem; color: var(--ma-muted); max-width: 360px; line-height: 1.5; }
 
 /* ── MODAL */
-.ma-modal {
-  position: fixed; inset: 0; z-index: 1000;
-  display: flex; align-items: flex-end; justify-content: center;
-}
-@media (min-width: 600px) {
-  .ma-modal { align-items: center; }
-}
-.ma-modal__bg { position: absolute; inset: 0; background: rgba(4,8,6,.92); backdrop-filter: blur(8px); }
+.ma-modal { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.ma-modal__bg { position: absolute; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(10px); }
 .ma-modal__box {
   position: relative; z-index: 1;
-  width: min(580px,100%);
-  max-height: 92vh;
+  width: 100%;
+  max-width: 580px;
+  max-height: 90vh;
   overflow-y: auto;
   background: var(--ma-bg1);
   border: 1px solid var(--ma-border);
-  border-radius: var(--ma-radius) var(--ma-radius) 0 0;
+  border-radius: var(--ma-radius);
   padding: 1.5rem 1.25rem;
-  box-shadow: 0 -20px 60px rgba(0,0,0,.6);
-}
-@media (min-width: 600px) {
-  .ma-modal__box { border-radius: var(--ma-radius); border-top: 1px solid var(--ma-border); }
+  box-shadow: 0 10px 40px rgba(0,0,0,.8);
 }
 .ma-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; }
 .ma-modal__title { font-family: var(--ma-font-ui); font-weight: 900; font-size: 1rem; letter-spacing: .12em; color: var(--ma-green); }

@@ -245,6 +245,7 @@
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('pause')">PAUSE</button>
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('resume')">RESUME</button>
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('stop')">STOP</button>
+      <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="bulkAction('relaunch')">RELAUNCH</button>
       <button class="wt2-btn wt2-btn--danger wt2-btn--sm" onclick="bulkAction('delete')">DELETE</button>
       <button class="wt2-btn wt2-btn--ghost wt2-btn--sm" onclick="cancelSelection()">✕</button>
     </div>
@@ -340,10 +341,7 @@
 
         <label class="wt2-label">WORKFLOW MODE</label>
         <select name="workflow_mode" id="workflow_mode" class="wt2-sel wt2-sel--full">
-          <option value="standard" selected>Standard</option>
-          <option value="collaborative_swarm">Collaborative Swarm</option>
-          <option value="single_bridge">Single Bridge</option>
-          <option value="emmuaterasu">Emmuaterasu</option>
+          <option value="standard" selected>Standard Autonomous (Single Workflow)</option>
         </select>
 
         <label class="wt2-label" style="margin-top:.85rem">DISCORD MAIN REPORTS CHANNEL</label>
@@ -812,6 +810,7 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   width: 3px;
   background: var(--wt2-border);
 }
+
 .wt2-card--scanning .wt2-card__stripe { background: var(--wt2-amber); box-shadow: 0 0 8px var(--wt2-amber); animation: wt2-blink 1.6s infinite; }
 .wt2-card--ai .wt2-card__stripe { background: #7c3aed; box-shadow: 0 0 10px rgba(124,58,237,.5); animation: wt2-ai-pulse 2s ease-in-out infinite; }
 @keyframes wt2-ai-pulse { 0%,100%{opacity:1;box-shadow:0 0 10px rgba(124,58,237,.4)} 50%{opacity:.7;box-shadow:0 0 20px rgba(124,58,237,.8)} }
@@ -941,8 +940,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   left: 50%;
   transform: translateX(-50%);
   display: none;
-  z-index: 1000;
-  width: min(460px,94vw);
+  z-index: 99999;
+  width: min(5, 94vw);
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
@@ -955,6 +954,26 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
   transition: opacity .3s ease;
 }
 .wt2-floatbar--show { display: flex; animation: wt2-slide-up .3s cubic-bezier(.175,.885,.32,1.275); }
+
+.wt2-btn--loading {
+  pointer-events: none !important;
+  opacity: 0.7;
+}
+.wt2-btn--loading::after {
+  content: '';
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid transparent;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: wt2-spin 0.6s linear infinite;
+  margin-left: 0.5rem;
+  vertical-align: text-bottom;
+}
+@keyframes wt2-spin {
+  to { transform: rotate(360deg); }
+}
 @keyframes wt2-slide-up { from { transform: translateX(-50%) translateY(100%); opacity: 0; } to { transform: translateX(-50%) translateY(0); opacity: 1; } }
 .wt2-floatbar__left { display: flex; align-items: center; gap: .5rem; }
 .wt2-floatbar__count { font-family: var(--wt2-font-mono); font-size: .8rem; background: var(--wt2-cyan); color: #080c0a; padding: .15rem .5rem; border-radius: 2px; font-weight: 700; }
@@ -999,22 +1018,30 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 @keyframes wt2-spin { to { transform: rotate(360deg); } }
 
 /* ── MODAL */
-.wt2-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-end; justify-content: center; }
-@media (min-width: 600px) { .wt2-modal { align-items: center; } }
-.wt2-modal__bg { position: absolute; inset: 0; background: rgba(4,8,6,.92); backdrop-filter: blur(8px); }
+.wt2-modal { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.wt2-modal__bg { position: absolute; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(10px); }
 .wt2-modal__box {
   position: relative; z-index: 1;
-  width: min(560px,100%);
-  max-height: 92vh;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
   overflow-y: auto;
-  background: var(--wt2-bg1);
-  border: 1px solid var(--wt2-border);
-  border-radius: var(--wt2-radius) var(--wt2-radius) 0 0;
-  padding: 1.5rem 1.25rem;
-  box-shadow: 0 -20px 60px rgba(0,0,0,.65);
+  background: linear-gradient(145deg, rgba(12, 18, 24, 0.95), rgba(5, 8, 10, 0.98));
+  border: 1px solid rgba(0, 200, 255, 0.25);
+  border-radius: calc(var(--wt2-radius) * 1.5);
+  padding: 1.75rem 1.5rem;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.9), 0 0 30px rgba(0, 200, 255, 0.05) inset;
+  backdrop-filter: blur(16px);
 }
-.wt2-modal__box--wide { width: min(920px,100%); }
-@media (min-width: 600px) { .wt2-modal__box { border-radius: var(--wt2-radius); } }
+.wt2-modal__box::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--wt2-cyan), transparent);
+  opacity: 0.8;
+}
+.wt2-modal__box--wide { max-width: 920px; }
 
 /* Modal tabs */
 .wt2-mtabs { display: flex; gap: 2px; margin-bottom: 1.1rem; background: var(--wt2-bg2); border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); padding: 3px; }
@@ -1030,8 +1057,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 .wt2-agent-list { display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--wt2-border) transparent; padding: .3rem; background: var(--wt2-bg2); border: 1px solid var(--wt2-border); border-radius: var(--wt2-radius); margin-top:.35rem; }
 .wt2-check--chip { padding: .28rem .4rem; border-radius: 4px; transition: background .12s; }
 .wt2-check--chip:hover { background: rgba(0,200,255,.06); }
-.wt2-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.1rem; }
-.wt2-modal__title { font-family: var(--wt2-font-ui); font-weight: 900; font-size: 1rem; letter-spacing: .12em; color: var(--wt2-cyan); }
+.wt2-modal__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.wt2-modal__title { font-family: var(--wt2-font-ui); font-weight: 900; font-size: 1.1rem; letter-spacing: .15em; color: var(--wt2-cyan); text-shadow: 0 0 10px rgba(0,200,255,0.3); }
 .wt2-modal__close { background: none; border: none; color: var(--wt2-muted); font-size: 1rem; cursor: pointer; padding: .3rem .45rem; border-radius: 2px; font-family: var(--wt2-font-mono); transition: color .15s; }
 .wt2-modal__close:hover { color: var(--wt2-red); }
 
@@ -1143,8 +1170,8 @@ details[open] .wt2-panel__chevron { transform: rotate(90deg); }
 
 <script>
 // ── MODAL
-function openModal(){document.getElementById('addModal').style.display='flex';setTimeout(()=>document.getElementById('domainsInput').focus(),50);}
-function closeModal(){document.getElementById('addModal').style.display='none';}
+function openModal(){const modal=document.getElementById('addModal');document.body.appendChild(modal);modal.style.display='flex';document.body.style.overflow='hidden';setTimeout(()=>document.getElementById('domainsInput').focus(),50);}
+function closeModal(){document.getElementById('addModal').style.display='none';document.body.style.overflow='';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal();});
 function switchModalTab(tab){
   ['scanner','ai'].forEach(t=>{
@@ -1353,7 +1380,15 @@ function buildProgramGroup(meta,cards){
   const section=document.createElement('details');
   section.className='wt2-source-group';
   section.dataset.sourceGroup=meta.key;
-  section.open=true;
+  
+  const stateKey = 'wt2-group-open-' + meta.key;
+  const savedState = localStorage.getItem(stateKey);
+  section.open = savedState !== null ? savedState === 'true' : true;
+  
+  section.addEventListener('toggle', () => {
+    localStorage.setItem(stateKey, section.open);
+  });
+
   section.innerHTML=`<summary class="wt2-source-group__summary">
     <div class="wt2-source-group__meta">
       <span class="wt2-plat wt2-plat--${meta.source}">${sourceLabel(meta.source)}</span>
@@ -1448,9 +1483,23 @@ async function bulkAction(type){
   const ids=Array.from(document.querySelectorAll('.target-checkbox:checked')).map(cb=>cb.value);
   if(!ids.length)return;
   if(type==='delete'&&!confirm(`Delete ${ids.length} targets?`))return;
-  await Promise.all(ids.map(id=>fetch(`/api/targets/${id}/${type}`,{method:'POST'})));
+  if(type==='relaunch'&&!confirm(`Relaunch ${ids.length} targets?`))return;
+  
+  const actionsDiv = document.querySelector('.wt2-floatbar__actions');
+  const buttons = actionsDiv.querySelectorAll('.wt2-btn');
+  buttons.forEach(b => b.classList.add('wt2-btn--loading'));
+  
+  const getUrl = (id) => type === 'relaunch' ? `/targets/relaunch/${id}` : `/api/targets/${id}/${type}`;
+  await Promise.all(ids.map(id=>fetch(getUrl(id),{method:'POST'})));
   location.reload();
 }
+
+document.addEventListener("DOMContentLoaded", () => {
+  const bulkBar = document.getElementById("bulk-bar");
+  if (bulkBar) {
+    document.body.appendChild(bulkBar);
+  }
+});
 
 // ── PAUSE
 async function togglePause(targetId,isPaused,btn){

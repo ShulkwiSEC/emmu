@@ -505,7 +505,8 @@
   .finding-modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(2, 6, 23, 0.72);
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1881,6 +1882,7 @@
     if (modal) modal.hidden = true;
     findingEditorState.id = null;
     setFindingEditorError('');
+    document.body.style.overflow = '';
   }
 
   function openFindingEditor(findingId = null) {
@@ -1900,6 +1902,7 @@
     setFindingEditorError('');
     setFindingEditorBusy(false);
     modal.hidden = false;
+    document.body.style.overflow = 'hidden';
     window.setTimeout(() => name.focus(), 0);
   }
 

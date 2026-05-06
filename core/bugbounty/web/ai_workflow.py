@@ -31,6 +31,12 @@ _PROMPT_TEMPLATE_PATH = os.path.join(
     "WEB_BUG_BOUNTY_INSTRUCTIONS.md",
 )
 
+AGENTS_CONTEXT_FILES = {
+    "claude": "CLAUDE.md",
+    "gemini": "GEMINI.md",
+    "chatgpt": "AGENTS.md",       # OpenAI Codex uses AGENTS.md, not CHATGPT.md
+    "external": "EXTERNAL_AGENT.md"
+}
 
 class WebAIWorkflowManager:
     def __init__(self):
@@ -180,138 +186,6 @@ class WebAIWorkflowManager:
             cwd=cwd,
         )
 
-    async def _run_single_bridge(
-        self,
-        prompt: str,
-        *,
-        session_id: str,
-        allowed_agent_ids: List[str],
-        allowed_bridge_ids: List[str],
-        cwd: str,
-    ) -> Tuple[bool, str, Optional[str]]:
-        if allowed_bridge_ids:
-            return await run_prompt_with_fallback(
-                prompt,
-                prompt,
-                allowed_agent_ids=[],
-                allowed_bridge_ids=[allowed_bridge_ids[0]],
-                session_id=session_id,
-                cwd=cwd,
-            )
-        return await self._run_standard(
-            prompt,
-            session_id=session_id,
-            allowed_agent_ids=allowed_agent_ids,
-            allowed_bridge_ids=[],
-            cwd=cwd,
-        )
-
-    async def _run_collaborative_swarm(
-        self,
-        prompt: str,
-        *,
-        target_name: str,
-        session_id: str,
-        allowed_agent_ids: List[str],
-        allowed_bridge_ids: List[str],
-        cwd: str,
-    ) -> Tuple[bool, str, Optional[str]]:
-        prompts = {
-            "surface": f"{prompt}\n\nFocus Thread: enumerate and prioritize the most promising reachable attack surface for {target_name}.",
-            "escalation": f"{prompt}\n\nFocus Thread: review existing findings, likely escalation paths, and high-impact exploit chains for {target_name}.",
-            "reporting": f"{prompt}\n\nFocus Thread: define the best workspace structure, report folders, and evidence files to create for {target_name}.",
-        }
-        results = await asyncio.gather(
-            *[
-                run_prompt_with_fallback(
-                    sub_prompt,
-                    sub_prompt,
-                    allowed_agent_ids=allowed_agent_ids,
-                    allowed_bridge_ids=allowed_bridge_ids,
-                    session_id=f"{session_id}:{key}",
-                    cwd=cwd,
-                )
-                for key, sub_prompt in prompts.items()
-            ],
-            return_exceptions=True,
-        )
-        chunks: List[str] = []
-        providers: List[str] = []
-        for key, result in zip(prompts.keys(), results):
-            if isinstance(result, Exception):
-                chunks.append(f"[{key}] Error: {result}")
-                continue
-            ok, reply, provider = result
-            providers.append(provider or "")
-            chunks.append(f"[{key}]\n{reply if ok else f'Error: {reply}'}")
-        synthesis_prompt = (
-            f"{prompt}\n\n"
-            "You are synthesizing the outputs of a collaborative swarm run.\n"
-            "Merge the thread outputs below into one concrete operator-facing action plan and execution report.\n\n"
-            + "\n\n".join(chunks)
-        )
-        ok, reply, provider = await run_prompt_with_fallback(
-            synthesis_prompt,
-            synthesis_prompt,
-            allowed_agent_ids=allowed_agent_ids,
-            allowed_bridge_ids=allowed_bridge_ids,
-            session_id=f"{session_id}:synthesis",
-            cwd=cwd,
-        )
-        provider_label = provider or ", ".join([p for p in providers if p]) or "collaborative_swarm"
-        return ok, reply, provider_label
-
-    async def _run_emmuaterasu(
-        self,
-        prompt: str,
-        *,
-        target_name: str,
-        session_id: str,
-        allowed_agent_ids: List[str],
-        allowed_bridge_ids: List[str],
-        cwd: str,
-    ) -> Tuple[bool, str, Optional[str]]:
-        planning_prompt = (
-            f"{prompt}\n\n"
-            f"Mode: EMMUATERASU for {target_name}.\n"
-            "First produce a concise battle plan covering recon continuation, escalation attempts, reporting structure, and notifications."
-        )
-        ok_plan, plan_reply, plan_provider = await run_prompt_with_fallback(
-            planning_prompt,
-            planning_prompt,
-            allowed_agent_ids=allowed_agent_ids,
-            allowed_bridge_ids=allowed_bridge_ids,
-            prefer_internal_agents=True,
-            session_id=f"{session_id}:plan",
-            cwd=cwd,
-        )
-        if not ok_plan:
-            return ok_plan, plan_reply, plan_provider
-
-        execution_prompt = (
-            f"{prompt}\n\n"
-            "Execution Mode: follow this plan while operating entirely inside the provided work_dir.\n\n"
-            f"{plan_reply}"
-        )
-        ok_exec, exec_reply, exec_provider = await run_prompt_with_fallback(
-            execution_prompt,
-            execution_prompt,
-            allowed_agent_ids=allowed_agent_ids,
-            allowed_bridge_ids=allowed_bridge_ids,
-            session_id=f"{session_id}:exec",
-            cwd=cwd,
-        )
-        if not ok_exec:
-            return ok_exec, exec_reply, exec_provider
-
-        final_reply = (
-            "EMMUATERASU PLAN\n"
-            f"{plan_reply}\n\n"
-            "EMMUATERASU EXECUTION\n"
-            f"{exec_reply}"
-        )
-        return True, final_reply, exec_provider or plan_provider or "emmuaterasu"
-
     async def _execute_mode(
         self,
         mode: str,
@@ -323,33 +197,7 @@ class WebAIWorkflowManager:
         allowed_bridge_ids: List[str],
         cwd: str,
     ) -> Tuple[bool, str, Optional[str]]:
-        mode = str(mode or "standard").strip().lower()
-        if mode == "single_bridge":
-            return await self._run_single_bridge(
-                prompt,
-                session_id=session_id,
-                allowed_agent_ids=allowed_agent_ids,
-                allowed_bridge_ids=allowed_bridge_ids,
-                cwd=cwd,
-            )
-        if mode == "collaborative_swarm":
-            return await self._run_collaborative_swarm(
-                prompt,
-                target_name=target_name,
-                session_id=session_id,
-                allowed_agent_ids=allowed_agent_ids,
-                allowed_bridge_ids=allowed_bridge_ids,
-                cwd=cwd,
-            )
-        if mode == "emmuaterasu":
-            return await self._run_emmuaterasu(
-                prompt,
-                target_name=target_name,
-                session_id=session_id,
-                allowed_agent_ids=allowed_agent_ids,
-                allowed_bridge_ids=allowed_bridge_ids,
-                cwd=cwd,
-            )
+        # All extra workflows removed. Always run standard.
         return await self._run_standard(
             prompt,
             session_id=session_id,
@@ -357,6 +205,49 @@ class WebAIWorkflowManager:
             allowed_bridge_ids=allowed_bridge_ids,
             cwd=cwd,
         )
+
+    def _write_agent_contexts(
+        self,
+        target_name: str,
+        workspace_root: str,
+        session_id: str,
+        base_prompt: str,
+    ):
+        """
+        Build and write concise, tailored context files for each CLI agent.
+        """
+        common_header = (
+            f"# Emmu Target Context\n\n"
+            f"- Target: {target_name}\n"
+            f"- Session ID: {session_id}\n"
+            f"- Workspace Root: {workspace_root}\n\n"
+            f"The full system prompt is in `ai/prompt.md` and ineligible findings are in `ai/EMMU_CORE_INELIGIBLE_FINDINGS.md`.\n"
+            f"Before taking action, review `ai/prompt.md` and any existing state in `Research/`.\n\n"
+        )
+
+        claude_context = common_header + (
+            f"## Claude Code Specific Best Practices\n"
+            f"1. **Tool Usage**: Use your internal memory and shell execution tools to map the workspace. Rely on `emmu_core` MCP for API mentoring.\n"
+            f"2. **Mentorship**: If you hit a complex scenario or require bug bounty insights, use the MCP tools to query API-based agents as your mentors.\n"
+            f"3. **Evidence**: When exploiting, use your browser/terminal tools directly, and capture raw requests/responses to the `evidence/` folder.\n"
+        )
+        self._write_text(os.path.join(workspace_root, "CLAUDE.md"), claude_context)
+
+        gemini_context = common_header + (
+            f"## Gemini CLI Specific Best Practices\n"
+            f"1. **Context Window Efficiency**: Do not repeatedly output massive command traces. Summarize tool executions internally and only save definitive findings to disk.\n"
+            f"2. **Mentorship**: Leverage the `emmu_core` API agents if you need strategic guidance on a vulnerability.\n"
+            f"3. **Speed**: Move efficiently through the phases. Focus on confirming high-severity findings directly.\n"
+        )
+        self._write_text(os.path.join(workspace_root, "GEMINI.md"), gemini_context)
+
+        codex_context = common_header + (
+            f"## Agent / Codex Specific Best Practices\n"
+            f"1. **Methodology**: Follow the phases strictly. Never fabricate credentials. Authenticate first if needed.\n"
+            f"2. **Tools**: Utilize any local bug bounty CLI tools through shell execution. Consult API agents if you are unsure of payload syntax.\n"
+        )
+        self._write_text(os.path.join(workspace_root, "AGENTS.md"), codex_context)
+        self._write_text(os.path.join(workspace_root, "EXTERNAL_AGENT.md"), common_header)
 
     async def _run(self, target_id: str, operator_message: str = "", reason: str = "continue"):
         try:
@@ -368,7 +259,9 @@ class WebAIWorkflowManager:
             dirs = self.ensure_workspace_layout(workspace_root)
             config = normalize_web_target_config(target.get("config") or {})
             target_name = target.get("domain") or target.get("id") or target_id
-            EMMU_CORE_INELIGIBLE_FINDINGS = open(os.path.join(Config.BASE_DIR, "templates", "system_propmts", "EMMU_CORE_INELIGIBLE_FINDINGS.md"), "r", encoding="utf-8").read()
+            ineligible_path = os.path.join(Config.BASE_DIR, "templates", "system_propmts", "EMMU_CORE_INELIGIBLE_FINDINGS.md")
+            with open(ineligible_path, "r", encoding="utf-8") as fh:
+                EMMU_CORE_INELIGIBLE_FINDINGS = fh.read()
             base_prompt = self._render_prompt(target, workspace_root, config)
             allowed_agents, allowed_bridges = self._effective_allowlists(config)
             session_data = normalize_target_ai_session(
@@ -420,6 +313,12 @@ class WebAIWorkflowManager:
             self._write_text(os.path.join(dirs["ai"], "run_meta.json"), json.dumps(meta, indent=2))
             self._write_text(os.path.join(dirs["ai"], "prompt.md"), prompt)
             self._write_text(os.path.join(dirs["ai"], "EMMU_CORE_INELIGIBLE_FINDINGS.md"), EMMU_CORE_INELIGIBLE_FINDINGS)
+            self._write_agent_contexts(
+                target_name=target_name,
+                workspace_root=workspace_root,
+                session_id=session_id,
+                base_prompt=base_prompt,
+            )
 
             TARGET_MANAGER.update_target_status(target_id, "AI Processing")
             TARGET_MANAGER.update_target_phase(target_id, "AI Processing", "Rendering workflow prompt", progress=100)
