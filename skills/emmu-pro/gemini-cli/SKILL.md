@@ -39,12 +39,11 @@ Before starting any task, you must perform these health checks based on your tar
 ## 2. Context Window Management (The Scratchpad)
 
 When executing long-running pentesting sessions, your context window will fill up, causing you to forget previous discoveries.
-**Rule**: You MUST maintain a `scratchpad.md` file in the active target's workspace folder.
-- Every 5 tool executions, or before pivoting to a new attack vector, write a 3-bullet summary of:
-  1. Your current hypothesis.
-  2. What you have tried.
-  3. What failed.
-- Read this file if you ever lose track of your progress.
+**Rule**: You MUST use the dedicated MCP tools to manage your scratchpad. Do NOT rely on text notes alone.
+
+- **On startup**: Call `emmu_read_scratchpad(target_id=<id>)` to recover state from your last session.
+- **Every 5 tool executions** or before pivoting to a new attack vector: Call `emmu_update_scratchpad(target_id=<id>, entry="<your 3-bullet summary>")`.
+- Each entry MUST answer: (1) Current hypothesis, (2) What you tried, (3) What failed.
 
 ---
 
@@ -61,8 +60,8 @@ Do not blindly guess if a tool fails. Follow these exact recovery paths:
 
 If you become profoundly confused, lose track of the mission, or accidentally corrupt the workspace, you MUST follow this protocol:
 1. **The "Stop and Breathe" Rule**: If you detect that you have attempted the exact same objective 3 times without success, or if you feel you are stuck in a loop, STOP executing tools immediately. Do not attempt a 4th time.
-2. **Ground Truth Rebuild**: Do not guess your state. Rebuild your Ground Truth by reading sequentially: 1) `scratchpad.md`, 2) The `get_target_details()` output, and 3) Any relevant target notes. If `scratchpad.md` is corrupted, rewrite it summarizing ONLY what you can definitively prove.
-3. **Safe Fails & Quarantine**: If you accidentally corrupt a file or script, DO NOT attempt massive search-and-replace fixes. Move the broken file to `<filename>.broken`, start a fresh file, and leave a note in `scratchpad.md`.
+2. **Ground Truth Rebuild**: Do not guess your state. Call `emmu_read_scratchpad(target_id=<id>)` to rebuild your Ground Truth. Then call `get_target_details(target_id=<id>)`. If the scratchpad is empty, call `emmu_update_scratchpad(mode="overwrite")` to rewrite it from scratch with only what you can definitively prove.
+3. **Safe Fails & Quarantine**: If you accidentally corrupt a file or script, DO NOT attempt massive search-and-replace fixes. Move the broken file to `<filename>.broken`, start a fresh file, then call `emmu_update_scratchpad(...)` to log the quarantine event.
 4. **Operator Escalation**: If you cannot recover your state or are fundamentally blocked, use your notification tool or output to send: `[🚨 OPERATOR INTERVENTION REQUIRED: <Brief explanation>]`. Safely idle and await human guidance.
 
 ---

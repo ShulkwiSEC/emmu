@@ -48,6 +48,7 @@ from core.emmu.chat import CHAT_MANAGER
 from core.ctf.manager import CTF_MANAGER
 from core.core.database import CTFEvent, CTFChallenge, SessionLocal
 
+
 # Define paths relative to project root
 BASE_DIR = os.path.dirname(os.path.dirname(__file__))
 TEMPLATE_DIR = os.path.join(BASE_DIR, "templates")
@@ -108,6 +109,25 @@ def _list_target_workspace_entries(target_id: str, rel_path: str = "") -> list[D
         )
     entries.sort(key=lambda row: (row["type"] != "folder", row["name"].lower()))
     return entries
+
+
+def _target_scratchpad_path(target_id: str) -> str:
+    """Return canonical scratchpad path for a Bug Bounty target (web or mobile)."""
+    target_dir = os.path.join(BASE_DIR, "workspace", "targets", str(target_id or "").strip())
+    os.makedirs(target_dir, exist_ok=True)
+    return os.path.join(target_dir, "scratchpad.md")
+
+
+def _oec_scratchpad_path(campaign_id: str) -> str:
+    """Return canonical scratchpad path for an OEC campaign."""
+    campaign = ANALYSIS_MANAGER.get_campaign(campaign_id)
+    if campaign and campaign.get("workspace"):
+        target_dir = os.path.join(campaign["workspace"], "ai")
+    else:
+        target_dir = os.path.join(BASE_DIR, "workspace", "targets", str(campaign_id or "").strip())
+    os.makedirs(target_dir, exist_ok=True)
+    return os.path.join(target_dir, "scratchpad.md")
+
 
 
 def _preferred_python_cmd() -> str:
@@ -371,6 +391,9 @@ def _serve_docs_site(asset_path: str = ""):
             return send_from_directory(docs_root, normalized)
 
     return "Documentation page not found.", 404
+
+
+
 
 
 # --- Public Route ---
@@ -669,6 +692,111 @@ def api_submit_report(report_id):
             return jsonify({"error": str(exc), "report": REPORT_STORE.get_report(report_id)}), 502
 
     return jsonify({"error": f"Unsupported platform: {platform}"}), 400
+
+
+# --- Scratchpad API (Agent Memory) ---
+
+
+@app.route("/api/targets/<target_id>/scratchpad", methods=["GET"])
+def api_target_scratchpad_get(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    path = _target_scratchpad_path(target_id)
+    if not os.path.exists(path):
+        return jsonify({"ok": True, "content": "", "last_modified": None, "path": path})
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        last_modified = os.path.getmtime(path)
+        return jsonify({"ok": True, "content": content, "last_modified": last_modified, "path": path})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD GET] {target_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/scratchpad", methods=["POST"])
+def api_target_scratchpad_save(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    content = data.get("content", "")
+    path = _target_scratchpad_path(target_id)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        logging.info(f"[SCRATCHPAD SAVED VIA UI] target={target_id}, len={len(content)}")
+        return jsonify({"ok": True, "message": "Scratchpad saved."})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD SAVE] {target_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/targets/<target_id>/scratchpad", methods=["DELETE"])
+def api_target_scratchpad_clear(target_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    path = _target_scratchpad_path(target_id)
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+            logging.info(f"[SCRATCHPAD CLEARED VIA UI] target={target_id}")
+        return jsonify({"ok": True, "message": "Scratchpad cleared."})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD CLEAR] {target_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/oec/<campaign_id>/scratchpad", methods=["GET"])
+@app.route("/api/emmuOEC/<campaign_id>/scratchpad", methods=["GET"])
+def api_oec_scratchpad_get(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    path = _oec_scratchpad_path(campaign_id)
+    if not os.path.exists(path):
+        return jsonify({"ok": True, "content": "", "last_modified": None, "path": path})
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            content = f.read()
+        last_modified = os.path.getmtime(path)
+        return jsonify({"ok": True, "content": content, "last_modified": last_modified, "path": path})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD OEC GET] {campaign_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/oec/<campaign_id>/scratchpad", methods=["POST"])
+@app.route("/api/emmuOEC/<campaign_id>/scratchpad", methods=["POST"])
+def api_oec_scratchpad_save(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    content = data.get("content", "")
+    path = _oec_scratchpad_path(campaign_id)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        logging.info(f"[SCRATCHPAD OEC SAVED VIA UI] campaign={campaign_id}, len={len(content)}")
+        return jsonify({"ok": True, "message": "Scratchpad saved."})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD OEC SAVE] {campaign_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/oec/<campaign_id>/scratchpad", methods=["DELETE"])
+@app.route("/api/emmuOEC/<campaign_id>/scratchpad", methods=["DELETE"])
+def api_oec_scratchpad_clear(campaign_id):
+    if not session.get("authed"):
+        return jsonify({"error": "Unauthorized"}), 401
+    path = _oec_scratchpad_path(campaign_id)
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+            logging.info(f"[SCRATCHPAD OEC CLEARED VIA UI] campaign={campaign_id}")
+        return jsonify({"ok": True, "message": "Scratchpad cleared."})
+    except Exception as e:
+        logging.error(f"[SCRATCHPAD OEC CLEAR] {campaign_id}: {e}", exc_info=True)
+        return jsonify({"error": str(e)}), 500
+
 
 
 # --- MCP Configuration ---

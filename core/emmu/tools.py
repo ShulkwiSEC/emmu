@@ -402,6 +402,105 @@ def search_skills_knowledge(query: str) -> str:
 
 
 @function_tool
+def emmu_read_scratchpad(target_id: str) -> str:
+    """
+    Read the agent's persistent scratchpad for a specific target.
+
+    The scratchpad is a lightweight Markdown file located at
+    workspace/targets/<target_id>/scratchpad.md. It is the agent's
+    primary long-term memory mechanism for persisting session state,
+    hypotheses, completed steps, and failure notes across context window
+    boundaries.
+
+    WHEN TO USE:
+    - At startup, to recover state from a previous session.
+    - Whenever you feel confused or unsure what you have already tried.
+    - As the FIRST step of any Disaster Recovery Protocol.
+    - Before pivoting to a new attack vector.
+
+    Args:
+        target_id: The EMMU target ID (e.g., a domain slug or mobile package name).
+
+    Returns:
+        The full text content of the scratchpad, or a message indicating it is empty.
+    """
+    try:
+        target_dir = os.path.join(
+            Config.MAIN_WORKSPACE, "targets", str(target_id or "").strip()
+        )
+        scratchpad_path = os.path.join(target_dir, "scratchpad.md")
+        if not os.path.exists(scratchpad_path):
+            return (
+                f"[SCRATCHPAD EMPTY] No scratchpad found for target '{target_id}'. "
+                "This appears to be a fresh session. Start by running your Pre-flight Checklist."
+            )
+        with open(scratchpad_path, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            return f"[SCRATCHPAD EMPTY] Scratchpad for '{target_id}' exists but is empty."
+        logger.info(f"[SCRATCHPAD READ] target_id={target_id}, length={len(content)}")
+        return f"# Scratchpad for: {target_id}\n\n{content}"
+    except Exception as e:
+        logger.error(f"[SCRATCHPAD READ ERROR] {e}", exc_info=True)
+        return f"[SCRATCHPAD ERROR] Could not read scratchpad: {e}"
+
+
+@function_tool
+def emmu_update_scratchpad(target_id: str, entry: str, mode: str = "append") -> str:
+    """
+    Write or update the agent's persistent scratchpad for a specific target.
+
+    The scratchpad is a lightweight Markdown file located at
+    workspace/targets/<target_id>/scratchpad.md. Writing to this file
+    is MANDATORY every 5 tool executions or before pivoting to a new
+    attack vector. This is the agent's primary defense against context
+    window amnesia during long-running sessions.
+
+    WHEN TO USE:
+    - Every 5 tool executions: summarize current hypothesis, actions taken, and failures.
+    - Before pivoting to a new attack vector.
+    - After any Disaster Recovery event: record what caused the confusion.
+    - After a Workspace Quarantine event: record the file that was moved to .broken.
+
+    Args:
+        target_id: The EMMU target ID (e.g., a domain slug or mobile package name).
+        entry: The Markdown-formatted text to write. Include a timestamp prefix if possible.
+               Each entry should answer: (1) Hypothesis, (2) Actions taken, (3) Failures.
+        mode: "append" to add to existing scratchpad (default), or "overwrite" to replace entirely.
+
+    Returns:
+        Confirmation that the scratchpad was updated.
+    """
+    try:
+        target_dir = os.path.join(
+            Config.MAIN_WORKSPACE, "targets", str(target_id or "").strip()
+        )
+        os.makedirs(target_dir, exist_ok=True)
+        scratchpad_path = os.path.join(target_dir, "scratchpad.md")
+        clean_entry = str(entry or "").strip()
+        if not clean_entry:
+            return "[SCRATCHPAD ERROR] Cannot write an empty entry."
+
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        formatted_entry = f"\n---\n### [{timestamp}]\n{clean_entry}\n"
+
+        if mode == "overwrite":
+            with open(scratchpad_path, "w", encoding="utf-8") as f:
+                f.write(f"# EMMU Scratchpad: {target_id}\n{formatted_entry}")
+        else:
+            with open(scratchpad_path, "a", encoding="utf-8") as f:
+                if not os.path.getsize(scratchpad_path) if os.path.exists(scratchpad_path) else True:
+                    f.write(f"# EMMU Scratchpad: {target_id}\n")
+                f.write(formatted_entry)
+
+        logger.info(f"[SCRATCHPAD UPDATED] target_id={target_id}, mode={mode}, length={len(clean_entry)}")
+        return f"[SCRATCHPAD OK] Scratchpad for '{target_id}' updated successfully ({mode} mode)."
+    except Exception as e:
+        logger.error(f"[SCRATCHPAD WRITE ERROR] {e}", exc_info=True)
+        return f"[SCRATCHPAD ERROR] Could not update scratchpad: {e}"
+
+
+@function_tool
 async def notify_user(message: str, severity: str = "info") -> str:
     """
     Send a proactive notification or ping to the user via registered channels (e.g., Telegram).

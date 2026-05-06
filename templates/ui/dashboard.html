@@ -3,1212 +3,1130 @@
 
 {% block content %}
 
-<section class="dashboard-hero">
-    <div class="dashboard-hero__copy">
-        <div class="dashboard-hero__eyebrow">Operations Surface</div>
-        <h2>Priority-ordered analyst view across emmu and emmuOEC.</h2>
-        <p>High-signal issues and affected files are surfaced first, with lighter panes and denser scanning comfort on desktop and mobile.</p>
-    </div>
-    <div class="dashboard-hero__chips">
-        <span class="dashboard-chip">Top lists capped at 3</span>
-        <span class="dashboard-chip">Live log capped at 10 lines</span>
-    </div>
+<!-- ═══════════════════════════════════════════
+     HERO BANNER
+═══════════════════════════════════════════ -->
+<header class="d-hero">
+  <div class="d-hero__left">
+    <span class="d-eyebrow">Operations Surface</span>
+    <h1 class="d-hero__title">Priority Analyst View</h1>
+    <p class="d-hero__sub">High-signal issues across <strong>emmu</strong> and <strong>emmuOEC</strong> — severity-ranked, always current.</p>
+  </div>
+  <div class="d-hero__pills">
+    <span class="d-pill"><svg viewBox="0 0 8 8" fill="currentColor"><circle cx="4" cy="4" r="3"/></svg>Lists capped at 3</span>
+    <span class="d-pill"><svg viewBox="0 0 8 8" fill="currentColor"><circle cx="4" cy="4" r="3"/></svg>Live log · 10 lines</span>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════
+     GLOBAL STATS ROW
+═══════════════════════════════════════════ -->
+<section class="d-stats-row">
+  <div class="d-stat">
+    <span class="d-stat__num">{{ emmu_stats.targets }}</span>
+    <span class="d-stat__lbl">Targets</span>
+  </div>
+  <div class="d-stat d-stat--blue">
+    <span class="d-stat__num">{{ emmu_stats.active_scans }}</span>
+    <span class="d-stat__lbl">Active Scans</span>
+  </div>
+  <div class="d-stat d-stat--green">
+    <span class="d-stat__num">{{ ctf_stats.solved_challenges }}</span>
+    <span class="d-stat__lbl">CTF Solved</span>
+  </div>
+  <div class="d-stat d-stat--blue">
+    <span class="d-stat__num">{{ ctf_stats.active_solvers }}</span>
+    <span class="d-stat__lbl">AI Solvers</span>
+  </div>
+  <div class="d-stat d-stat--red">
+    <span class="d-stat__num">{{ emmu_stats.findings }}</span>
+    <span class="d-stat__lbl">Findings</span>
+  </div>
 </section>
 
-<section class="oec-priority-grid">
-    <div class="priority-panel priority-panel--files">
-        <div class="priority-panel__header">
-            <div>
-                <div class="priority-panel__eyebrow">emmuOEC Focus</div>
-                <h3>Top Affected Files</h3>
-                <p>Top 3 files ranked by severity first, then recurrence.</p>
-            </div>
-            <span class="badge danger">3 MAX</span>
-        </div>
-        <div class="priority-list">
-            {% if top_oec_files %}
-                {% for item in top_oec_files %}
-                <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="priority-item">
-                    <div class="priority-rank">{{ "%02d"|format(loop.index) }}</div>
-                    <div class="priority-copy">
-                        <div class="priority-title">{{ item.file_ref }}</div>
-                        <div class="priority-sub">{{ item.campaign_name }}</div>
-                    </div>
-                    <div class="priority-meta">
-                        <span class="sev-tag sev-{{ item.severity }}">{{ item.severity|upper }}</span>
-                        <span class="priority-count">{{ item.count }}x</span>
-                    </div>
-                </a>
-                {% endfor %}
-            {% else %}
-                <div class="priority-empty">No emmuOEC file-linked findings yet.</div>
+<!-- ═══════════════════════════════════════════
+     OEC PRIORITY PANELS
+═══════════════════════════════════════════ -->
+<section class="d-grid-2">
+
+  <!-- Top Affected Files -->
+  <div class="d-panel">
+    <div class="d-panel__hd">
+      <div>
+        <span class="d-eyebrow">emmuOEC Focus</span>
+        <h2 class="d-panel__title">Top Affected Files</h2>
+        <p class="d-panel__desc">Ranked by severity then recurrence.</p>
+      </div>
+      <span class="d-badge d-badge--red">3 MAX</span>
+    </div>
+    <ul class="d-priority-list">
+      {% if top_oec_files %}
+        {% for item in top_oec_files %}
+        <li>
+          <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="d-pitem">
+            <span class="d-pitem__rank">{{ "%02d"|format(loop.index) }}</span>
+            <span class="d-pitem__body">
+              <span class="d-pitem__title">{{ item.file_ref }}</span>
+              <span class="d-pitem__sub">{{ item.campaign_name }}</span>
+            </span>
+            <span class="d-pitem__meta">
+              <span class="d-sev d-sev--{{ item.severity }}">{{ item.severity|upper }}</span>
+              <span class="d-count">{{ item.count }}×</span>
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      {% else %}
+        <li class="d-empty">No emmuOEC file-linked findings yet.</li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <!-- Top Issues -->
+  <div class="d-panel">
+    <div class="d-panel__hd">
+      <div>
+        <span class="d-eyebrow">Analyst Priority</span>
+        <h2 class="d-panel__title">Top Issues</h2>
+        <p class="d-panel__desc">Clusters prioritized by severity and evidence density.</p>
+      </div>
+      <span class="d-badge d-badge--amber">3 MAX</span>
+    </div>
+    <ul class="d-priority-list">
+      {% if top_oec_issues %}
+        {% for item in top_oec_issues %}
+        <li>
+          <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="d-pitem">
+            <span class="d-pitem__rank">{{ "%02d"|format(loop.index) }}</span>
+            <span class="d-pitem__body">
+              <span class="d-pitem__title">{{ item.title }}</span>
+              <span class="d-pitem__sub">{{ item.summary[:140] }}{% if item.summary|length > 140 %}…{% endif %}</span>
+            </span>
+            <span class="d-pitem__meta">
+              <span class="d-sev d-sev--{{ item.severity }}">{{ item.severity|upper }}</span>
+              <span class="d-count">{{ item.campaign_name }}</span>
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      {% else %}
+        <li class="d-empty">No emmuOEC issues summarized yet.</li>
+      {% endif %}
+    </ul>
+  </div>
+
+</section>
+
+<!-- ═══════════════════════════════════════════
+     BUG BOUNTY REPORTS
+═══════════════════════════════════════════ -->
+<section class="d-panel d-panel--bb">
+  <div class="d-panel__hd">
+    <div>
+      <span class="d-eyebrow">Bug Bounty</span>
+      <h2 class="d-panel__title">Vulnerability Reports</h2>
+      <p class="d-panel__desc">Draft, stage, and submit reports to HackerOne &amp; Intigriti.</p>
+    </div>
+    <div class="d-bb-stats">
+      <div class="d-bb-stat">
+        <span class="d-bb-stat__n">{{ report_stats.total }}</span>
+        <span class="d-bb-stat__l">Total</span>
+      </div>
+      <div class="d-bb-stat d-bb-stat--draft">
+        <span class="d-bb-stat__n">{{ report_stats.by_status.draft }}</span>
+        <span class="d-bb-stat__l">Draft</span>
+      </div>
+      <div class="d-bb-stat d-bb-stat--staged">
+        <span class="d-bb-stat__n">{{ report_stats.by_status.staged }}</span>
+        <span class="d-bb-stat__l">Staged</span>
+      </div>
+      <div class="d-bb-stat d-bb-stat--submitted">
+        <span class="d-bb-stat__n">{{ report_stats.by_status.submitted }}</span>
+        <span class="d-bb-stat__l">Submitted</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="d-table-wrap">
+    {% if report_stats.latest_reports %}
+    <table class="d-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Platform</th>
+          <th>Program</th>
+          <th>Severity</th>
+          <th>Status</th>
+          <th>Created</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rpt in report_stats.latest_reports %}
+        <tr data-report-id="{{ rpt.id }}">
+          <td class="d-td-title">{{ rpt.title[:60] }}{% if rpt.title|length > 60 %}…{% endif %}</td>
+          <td>
+            <span class="d-platform d-platform--{{ rpt.platform }}">
+              {% if rpt.platform == 'hackerone' %}H1{% else %}IGT{% endif %}
+            </span>
+          </td>
+          <td class="d-td-mono">{{ rpt.program_handle }}</td>
+          <td><span class="d-sev d-sev--{{ rpt.severity_rating }}">{{ rpt.severity_rating|upper }}</span></td>
+          <td><span class="d-status d-status--{{ rpt.status }}">{{ rpt.status|upper }}</span></td>
+          <td class="d-td-muted">{{ rpt.created_at[:10] }}</td>
+          <td class="d-td-actions">
+            <button class="d-btn-icon" onclick="bbViewReport('{{ rpt.id }}')" title="View report" aria-label="View">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z"/><circle cx="8" cy="8" r="2.5"/></svg>
+            </button>
+            {% if rpt.status in ['draft', 'staged'] %}
+            <button class="d-btn-icon d-btn-icon--del" onclick="bbDeleteReport('{{ rpt.id }}')" title="Delete report" aria-label="Delete">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12M5 4V2.5h6V4M6.5 7v5M9.5 7v5M3 4l.8 9.5h8.4L13 4"/></svg>
+            </button>
             {% endif %}
-        </div>
-    </div>
-
-    <div class="priority-panel priority-panel--issues">
-        <div class="priority-panel__header">
-            <div>
-                <div class="priority-panel__eyebrow">Analyst Priority</div>
-                <h3>Top Issues</h3>
-                <p>Top 3 issue clusters prioritized by severity and evidence density.</p>
-            </div>
-            <span class="badge warning">3 MAX</span>
-        </div>
-        <div class="priority-list">
-            {% if top_oec_issues %}
-                {% for item in top_oec_issues %}
-                <a href="{{ url_for('analysis_detail', campaign_id=item.campaign_id) }}" class="priority-item priority-item--issue">
-                    <div class="priority-rank">{{ "%02d"|format(loop.index) }}</div>
-                    <div class="priority-copy">
-                        <div class="priority-title">{{ item.title }}</div>
-                        <div class="priority-sub">{{ item.summary[:140] }}{% if item.summary|length > 140 %}...{% endif %}</div>
-                    </div>
-                    <div class="priority-meta">
-                        <span class="sev-tag sev-{{ item.severity }}">{{ item.severity|upper }}</span>
-                        <span class="campaign-tag">{{ item.campaign_name }}</span>
-                    </div>
-                </a>
-                {% endfor %}
-            {% else %}
-                <div class="priority-empty">No emmuOEC issues have been summarized yet.</div>
+            {% if rpt.status == 'staged' %}
+            <button class="d-btn-icon d-btn-icon--send" onclick="bbSubmitReport('{{ rpt.id }}', '{{ rpt.platform }}')" title="Send to platform" aria-label="Submit">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8l5-5 5 5M7 3v10"/></svg>
+            </button>
             {% endif %}
-        </div>
-    </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="d-empty">No reports generated yet. Use the AI agent to create vulnerability reports.</p>
+    {% endif %}
+  </div>
 </section>
 
-<section class="bb-reports-section">
-    <div class="bb-reports-header">
-        <div>
-            <div class="priority-panel__eyebrow">Bug Bounty</div>
-            <h3>Vulnerability Reports</h3>
-            <p>Draft, stage, and submit reports to HackerOne &amp; Intigriti.</p>
-        </div>
-        <div class="bb-reports-stats">
-            <div class="bb-stat">
-                <span class="bb-stat__val">{{ report_stats.total }}</span>
-                <span class="bb-stat__label">Total</span>
-            </div>
-            <div class="bb-stat bb-stat--draft">
-                <span class="bb-stat__val">{{ report_stats.by_status.draft }}</span>
-                <span class="bb-stat__label">Drafts</span>
-            </div>
-            <div class="bb-stat bb-stat--staged">
-                <span class="bb-stat__val">{{ report_stats.by_status.staged }}</span>
-                <span class="bb-stat__label">Staged</span>
-            </div>
-            <div class="bb-stat bb-stat--submitted">
-                <span class="bb-stat__val">{{ report_stats.by_status.submitted }}</span>
-                <span class="bb-stat__label">Submitted</span>
-            </div>
-        </div>
-    </div>
+<!-- ═══════════════════════════════════════════
+     BOTTOM 3-COL GRID
+═══════════════════════════════════════════ -->
+<section class="d-grid-3">
 
-    <div class="bb-reports-table-wrap">
-        {% if report_stats.latest_reports %}
-        <table class="bb-reports-table">
-            <thead>
-                <tr>
-                    <th>Title</th>
-                    <th>Platform</th>
-                    <th>Program</th>
-                    <th>Severity</th>
-                    <th>Status</th>
-                    <th>Created</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for rpt in report_stats.latest_reports %}
-                <tr data-report-id="{{ rpt.id }}">
-                    <td class="bb-td-title">{{ rpt.title[:60] }}{% if rpt.title|length > 60 %}...{% endif %}</td>
-                    <td>
-                        <span class="bb-platform-badge bb-platform--{{ rpt.platform }}">
-                            {% if rpt.platform == 'hackerone' %}H1{% else %}IGT{% endif %}
-                        </span>
-                    </td>
-                    <td class="bb-td-program">{{ rpt.program_handle }}</td>
-                    <td><span class="sev-tag sev-{{ rpt.severity_rating }}">{{ rpt.severity_rating|upper }}</span></td>
-                    <td><span class="bb-status-badge bb-status--{{ rpt.status }}">{{ rpt.status|upper }}</span></td>
-                    <td class="bb-td-date">{{ rpt.created_at[:10] }}</td>
-                    <td class="bb-td-actions">
-                        <button class="bb-btn bb-btn--view" onclick="bbViewReport('{{ rpt.id }}')" title="View">📃</button>
-                        {% if rpt.status in ['draft', 'staged'] %}
-                        <button class="bb-btn bb-btn--delete" onclick="bbDeleteReport('{{ rpt.id }}')" title="Delete">🗑️</button>
-                        {% endif %}
-                        {% if rpt.status == 'staged' %}
-                        <button class="bb-btn bb-btn--send" onclick="bbSubmitReport('{{ rpt.id }}', '{{ rpt.platform }}')" title="Send to Platform">🚀</button>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% else %}
-        <div class="priority-empty">No reports generated yet. Use the AI agent to create vulnerability reports.</div>
-        {% endif %}
+  <!-- Inventory -->
+  <div class="d-panel">
+    <div class="d-panel__hd d-panel__hd--tight">
+      <h2 class="d-panel__title">System Inventory</h2>
+      <span class="d-badge d-badge--green">Online</span>
     </div>
+    <ul class="d-inv-list">
+      <li class="d-inv-item"><span>Total Agents</span><strong>{{ agents_count }}</strong></li>
+      <li class="d-inv-item"><span>Connected MCPs</span><strong>{{ mcp_count }}</strong></li>
+      <li class="d-inv-item"><span>Mobile Targets</span><strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong></li>
+      <li class="d-inv-item"><span>Active CTFs</span><strong>{{ ctf_stats.event_count }}</strong></li>
+    </ul>
+  </div>
+
+  <!-- Resources -->
+  <div class="d-panel">
+    <div class="d-panel__hd d-panel__hd--tight">
+      <h2 class="d-panel__title">System Resources</h2>
+      <span class="d-badge">Live</span>
+    </div>
+    <div class="d-resource">
+      <div class="d-resource__lbl"><span>CPU Load</span><span id="cpu-val">—</span></div>
+      <div class="d-bar"><div id="cpu-bar" class="d-bar__fill"></div></div>
+    </div>
+    <div class="d-resource">
+      <div class="d-resource__lbl"><span>Memory</span><span id="mem-val">—</span></div>
+      <div class="d-bar"><div id="mem-bar" class="d-bar__fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Quick Access -->
+  <div class="d-panel">
+    <div class="d-panel__hd d-panel__hd--tight">
+      <h2 class="d-panel__title">Operations</h2>
+      <span class="d-badge">Quick Access</span>
+    </div>
+    <nav class="d-ops">
+      <a href="{{ url_for('ctf_dashboard') }}" class="d-ops__btn">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1l2 4h4l-3.5 2.5 1.3 4.5L8 9.5 4.2 12l1.3-4.5L2 5h4z"/></svg>
+        CTF Manager
+      </a>
+      <a href="{{ url_for('mission_list') }}" class="d-ops__btn">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 8h6M5 5h6M5 11h4"/></svg>
+        Scheduled Missions
+      </a>
+      <a href="{{ url_for('mcp_config') }}" class="d-ops__btn">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.5"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.42 1.42M11.53 11.53l1.42 1.42M3.05 12.95l1.42-1.42M11.53 4.47l1.42-1.42"/></svg>
+        Tool Configuration
+      </a>
+    </nav>
+  </div>
+
 </section>
 
-<!-- Report Detail Modal -->
-<div id="bb-report-modal" class="bb-modal" style="display:none;">
-    <div class="bb-modal-backdrop" onclick="bbCloseModal()"></div>
-    <div class="bb-modal-content">
-        <div class="bb-modal-header">
-            <h3 id="bb-modal-title">Report Detail</h3>
-            <button class="bb-modal-close" onclick="bbCloseModal()">✕</button>
-        </div>
-        <div id="bb-modal-body" class="bb-modal-body">Loading...</div>
+<!-- ═══════════════════════════════════════════
+     LIVE LOG
+═══════════════════════════════════════════ -->
+<section class="d-log-section">
+  <div class="d-panel">
+    <div class="d-panel__hd d-panel__hd--tight">
+      <div style="display:flex;align-items:center;gap:.6rem">
+        <h2 class="d-panel__title">Live Activity</h2>
+        <span class="d-live-dot" aria-hidden="true"></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:.75rem">
+        <span class="d-eyebrow" style="margin:0">Last 10 lines</span>
+        <a href="{{ url_for('view_logs') }}" class="d-log-link">VIEW ALL →</a>
+      </div>
     </div>
+    <pre id="log-monitor" class="d-log-pre">Loading log stream…</pre>
+  </div>
+</section>
+
+
+<!-- ═══════════════════════════════════════════
+     REPORT DETAIL MODAL
+═══════════════════════════════════════════ -->
+<div id="bb-report-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="bb-modal-title">
+  <div class="d-modal__backdrop" onclick="bbCloseModal()"></div>
+  <div class="d-modal__box">
+    <div class="d-modal__hd">
+      <h3 id="bb-modal-title">Report Detail</h3>
+      <button class="d-modal__close" onclick="bbCloseModal()" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      </button>
+    </div>
+    <div id="bb-modal-body" class="d-modal__body">Loading…</div>
+  </div>
 </div>
 
-<!-- Submit Confirmation Modal -->
-<div id="bb-confirm-modal" class="bb-modal" style="display:none;">
-    <div class="bb-modal-backdrop" onclick="bbCloseConfirm()"></div>
-    <div class="bb-modal-content bb-modal-content--sm">
-        <div class="bb-modal-header bb-modal-header--warn">
-            <h3>⚠️ Confirm Submission</h3>
-            <button class="bb-modal-close" onclick="bbCloseConfirm()">✕</button>
-        </div>
-        <div class="bb-modal-body">
-            <p>You are about to submit this report to <strong id="bb-confirm-platform"></strong>.</p>
-            <p>This action cannot be undone. The report will be sent to the bug bounty platform.</p>
-            <div class="bb-confirm-actions">
-                <button class="bb-btn bb-btn--cancel" onclick="bbCloseConfirm()">Cancel</button>
-                <button class="bb-btn bb-btn--confirm" id="bb-confirm-btn">AUTHORIZE SUBMISSION</button>
-            </div>
-        </div>
+<!-- Submit Confirm Modal -->
+<div id="bb-confirm-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true">
+  <div class="d-modal__backdrop" onclick="bbCloseConfirm()"></div>
+  <div class="d-modal__box d-modal__box--sm">
+    <div class="d-modal__hd d-modal__hd--warn">
+      <h3>Confirm Submission</h3>
+      <button class="d-modal__close" onclick="bbCloseConfirm()" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      </button>
     </div>
+    <div class="d-modal__body">
+      <p>You are about to submit this report to <strong id="bb-confirm-platform"></strong>.</p>
+      <p style="color:var(--text-secondary);font-size:.82rem;margin-top:.5rem">This action cannot be undone. The report will be sent to the bug bounty platform immediately.</p>
+      <div class="d-modal__actions">
+        <button class="d-modal-btn d-modal-btn--cancel" onclick="bbCloseConfirm()">Cancel</button>
+        <button class="d-modal-btn d-modal-btn--confirm" id="bb-confirm-btn">Authorize Submission</button>
+      </div>
+    </div>
+  </div>
 </div>
 
-<section class="global-status-grid">
-    <div class="card status-card">
-        <div class="status-val">{{ emmu_stats.targets }}</div>
-        <div class="status-label">Total Targets</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val status-val--accent">{{ emmu_stats.active_scans }}</div>
-        <div class="status-label">Active Scans</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val status-val--success">{{ ctf_stats.solved_challenges }}</div>
-        <div class="status-label">CTF Solved</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val status-val--accent">{{ ctf_stats.active_solvers }}</div>
-        <div class="status-label">AI Solvers</div>
-    </div>
-    <div class="card status-card">
-        <div class="status-val status-val--danger">{{ emmu_stats.findings }}</div>
-        <div class="status-label">Findings</div>
-    </div>
-</section>
 
-<section class="dashboard-grid">
-    <div class="card dashboard-card">
-        <div class="card-header">
-            <h3>System Inventory</h3>
-            <span class="badge success">Online</span>
-        </div>
-        <div class="inventory-list">
-            <div class="inventory-item">
-                <span>Total Agents</span>
-                <strong>{{ agents_count }}</strong>
-            </div>
-            <div class="inventory-item">
-                <span>Connected MCPs</span>
-                <strong>{{ mcp_count }}</strong>
-            </div>
-            <div class="inventory-item">
-                <span>Mobile Targets</span>
-                <strong>{{ emmu_stats.get('mobile_targets', 0) }}</strong>
-            </div>
-            <div class="inventory-item">
-                <span>Active CTFs</span>
-                <strong>{{ ctf_stats.event_count }}</strong>
-            </div>
-        </div>
-    </div>
-
-    <div class="card dashboard-card">
-        <div class="card-header">
-            <h3>System Resources</h3>
-            <span class="badge">Live</span>
-        </div>
-        <div class="resource-block">
-            <div class="resource-label">
-                <span>CPU Load</span>
-                <span id="cpu-val">0%</span>
-            </div>
-            <div class="progress-bar">
-                <div id="cpu-bar" class="progress-fill"></div>
-            </div>
-        </div>
-        <div class="resource-block">
-            <div class="resource-label">
-                <span>Memory</span>
-                <span id="mem-val">0%</span>
-            </div>
-            <div class="progress-bar">
-                <div id="mem-bar" class="progress-fill"></div>
-            </div>
-        </div>
-    </div>
-
-    <div class="card dashboard-card">
-        <div class="card-header">
-            <h3>Operations</h3>
-            <span class="badge">Quick Access</span>
-        </div>
-        <div class="operations">
-            <a href="{{ url_for('ctf_dashboard') }}" class="btn btn-outline full-btn">CTF MANAGER</a>
-            <a href="{{ url_for('mission_list') }}" class="btn btn-outline full-btn">SCHEDULED MISSIONS</a>
-            <a href="{{ url_for('mcp_config') }}" class="btn btn-outline full-btn">TOOL CONFIGURATION</a>
-        </div>
-    </div>
-</section>
-
-<section class="log-section">
-    <div class="card log-card">
-        <div class="card-header">
-            <h3>Live Activity</h3>
-            <div class="log-card__meta">
-                <span class="log-cap">Last 10 lines</span>
-                <a href="{{ url_for('view_logs') }}" class="log-link">VIEW ALL →</a>
-            </div>
-        </div>
-        <pre id="log-monitor">Loading log stream...</pre>
-    </div>
-</section>
-
+<!-- ═══════════════════════════════════════════
+     STYLES
+═══════════════════════════════════════════ -->
 <style>
-    .dashboard-hero {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 1.5rem;
-        padding: 1.2rem 1.25rem;
-        margin-bottom: 1.5rem;
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        border-radius: 1.2rem;
-        background:
-            radial-gradient(circle at top right, rgba(0, 163, 255, 0.14), transparent 34%),
-            linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
-    }
-
-    .dashboard-hero__copy h2 {
-        margin: 0;
-        font-size: clamp(1.15rem, 2vw, 1.6rem);
-        line-height: 1.2;
-        color: white;
-    }
-
-    .dashboard-hero__copy p {
-        margin: 0.5rem 0 0;
-        max-width: 58rem;
-        font-size: 0.82rem;
-        line-height: 1.6;
-        color: var(--text-secondary);
-    }
-
-    .dashboard-hero__eyebrow {
-        margin-bottom: 0.3rem;
-        font-size: 0.66rem;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        color: var(--text-secondary);
-        font-weight: 800;
-    }
-
-    .dashboard-hero__chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.55rem;
-        justify-content: flex-end;
-    }
-
-    .dashboard-chip {
-        display: inline-flex;
-        align-items: center;
-        padding: 0.32rem 0.68rem;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        background: rgba(255, 255, 255, 0.03);
-        font-size: 0.68rem;
-        font-weight: 700;
-        color: var(--text-secondary);
-        white-space: nowrap;
-    }
-
-    .oec-priority-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-        gap: 1.25rem;
-        margin-bottom: 1.6rem;
-    }
-
-    .priority-panel {
-        position: relative;
-        padding: 1.05rem;
-        border-radius: 1.15rem;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        background:
-            linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)),
-            radial-gradient(circle at top right, rgba(0, 163, 255, 0.12), transparent 40%);
-        overflow: hidden;
-    }
-
-    .priority-panel__header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 1rem;
-        margin-bottom: 0.9rem;
-    }
-
-    .priority-panel__eyebrow {
-        margin-bottom: 0.24rem;
-        font-size: 0.64rem;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--text-secondary);
-        font-weight: 800;
-    }
-
-    .priority-panel__header h3 {
-        margin: 0;
-        font-size: 1rem;
-        color: white;
-    }
-
-    .priority-panel__header p {
-        margin: 0.35rem 0 0;
-        font-size: 0.78rem;
-        line-height: 1.55;
-        color: var(--text-secondary);
-    }
-
-    .priority-list {
-        display: grid;
-        gap: 0.7rem;
-    }
-
-    .priority-item {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.9rem;
-        text-decoration: none;
-        color: inherit;
-        padding: 0.84rem 0.9rem;
-        border-radius: 0.95rem;
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        background: rgba(6, 10, 18, 0.62);
-        transition: 0.25s ease;
-    }
-
-    .priority-item:hover {
-        border-color: rgba(0, 163, 255, 0.45);
-        background: rgba(0, 163, 255, 0.08);
-        transform: translateY(-1px);
-    }
-
-    .priority-rank {
-        width: 2rem;
-        height: 2rem;
-        border-radius: 0.75rem;
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.72rem;
-        font-weight: 800;
-        color: white;
-        background: linear-gradient(180deg, rgba(0, 163, 255, 0.18), rgba(0, 163, 255, 0.08));
-        border: 1px solid rgba(0, 163, 255, 0.2);
-    }
-
-    .priority-copy {
-        min-width: 0;
-        flex: 1;
-    }
-
-    .priority-title {
-        margin-bottom: 0.28rem;
-        font-size: 0.9rem;
-        font-weight: 700;
-        color: white;
-        overflow-wrap: anywhere;
-    }
-
-    .priority-sub {
-        font-size: 0.76rem;
-        color: var(--text-secondary);
-        line-height: 1.55;
-        overflow-wrap: anywhere;
-    }
-
-    .priority-meta {
-        display: grid;
-        gap: 0.45rem;
-        justify-items: end;
-        min-width: 92px;
-    }
-
-    .priority-count,
-    .campaign-tag,
-    .sev-tag {
-        border-radius: 999px;
-        padding: 0.24rem 0.58rem;
-        font-size: 0.62rem;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        white-space: nowrap;
-    }
-
-    .priority-count,
-    .campaign-tag {
-        background: rgba(255, 255, 255, 0.06);
-        color: var(--text-secondary);
-    }
-
-    .sev-tag.sev-critical,
-    .sev-tag.sev-high {
-        background: rgba(255, 68, 68, 0.16);
-        color: #ff6a6a;
-    }
-
-    .sev-tag.sev-medium {
-        background: rgba(255, 184, 77, 0.16);
-        color: #ffb84d;
-    }
-
-    .sev-tag.sev-low,
-    .sev-tag.sev-info {
-        background: rgba(0, 255, 157, 0.14);
-        color: #00ff9d;
-    }
-
-    .priority-empty {
-        padding: 1rem;
-        border-radius: 0.95rem;
-        border: 1px dashed var(--border-color);
-        background: rgba(255, 255, 255, 0.02);
-        color: var(--text-secondary);
-        font-size: 0.8rem;
-    }
-
-    .global-status-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-        gap: 1rem;
-        margin-bottom: 1.6rem;
-    }
-
-    .status-card {
-        text-align: center;
-        padding: 1.15rem 1rem;
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        border-radius: 1rem;
-        transition: 0.25s ease;
-    }
-
-    .status-card:hover {
-        background: rgba(0, 163, 255, 0.05);
-        border-color: rgba(0, 163, 255, 0.4);
-    }
-
-    .status-val {
-        font-size: 2rem;
-        font-weight: 800;
-        margin-bottom: 0.2rem;
-        color: white;
-    }
-
-    .status-val--accent { color: var(--accent-color); }
-    .status-val--success { color: #00ff9d; }
-    .status-val--danger { color: #ff4444; }
-
-    .status-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: var(--text-secondary);
-        font-weight: 700;
-    }
-
-    .dashboard-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 1rem;
-    }
-
-    .dashboard-card {
-        padding: 1.35rem;
-        border-radius: 1.1rem;
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        box-shadow: none;
-        transition: 0.25s ease;
-    }
-
-    .dashboard-card:hover {
-        transform: translateY(-2px);
-        border-color: rgba(0, 163, 255, 0.4);
-    }
-
-    .card-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.75rem;
-        margin-bottom: 0.95rem;
-    }
-
-    .inventory-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.9rem;
-    }
-
-    .inventory-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.8rem;
-        font-size: 0.9rem;
-        color: var(--text-secondary);
-    }
-
-    .inventory-item strong {
-        color: white;
-    }
-
-    .resource-block + .resource-block {
-        margin-top: 1.2rem;
-    }
-
-    .resource-label {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        font-weight: 700;
-        color: var(--text-secondary);
-        margin-bottom: 0.5rem;
-    }
-
-    .progress-bar {
-        width: 100%;
-        height: 8px;
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 999px;
-        overflow: hidden;
-    }
-
-    .progress-fill {
-        width: 0%;
-        height: 100%;
-        background: var(--accent-color);
-        transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
-        box-shadow: 0 0 10px rgba(0, 163, 255, 0.45);
-    }
-
-    .operations {
-        display: flex;
-        flex-direction: column;
-        gap: 0.85rem;
-    }
-
-    .full-btn {
-        width: 100%;
-        text-align: center;
-    }
-
-    .log-section {
-        margin-top: 1.8rem;
-    }
-
-    .log-card {
-        padding: 1.35rem;
-        border-radius: 1.1rem;
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-    }
-
-    .log-card__meta {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-    }
-
-    .log-cap {
-        font-size: 0.68rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--text-secondary);
-        font-weight: 800;
-        white-space: nowrap;
-    }
-
-    .log-link {
-        font-size: 0.8rem;
-        color: var(--text-secondary);
-        white-space: nowrap;
-    }
-
-    #log-monitor {
-        height: 260px;
-        overflow-y: auto;
-        font-size: 0.8rem;
-        background: #050505;
-        padding: 1.1rem 1.15rem;
-        border-radius: 0.95rem;
-        border: 1px solid rgba(255, 255, 255, 0.05);
-        color: #00ff9d;
-        font-family: "Courier New", monospace;
-        white-space: pre-wrap;
-        word-break: break-word;
-    }
-
-    #log-monitor::-webkit-scrollbar { width: 6px; }
-
-    #log-monitor::-webkit-scrollbar-thumb {
-        background: var(--accent-color);
-        border-radius: 999px;
-    }
-
-    @media (max-width: 900px) {
-        .dashboard-hero,
-        .priority-panel__header,
-        .card-header {
-            flex-direction: column;
-            align-items: flex-start;
-        }
-
-        .dashboard-hero__chips,
-        .priority-meta {
-            justify-content: flex-start;
-            justify-items: start;
-            min-width: 0;
-        }
-
-        .priority-item {
-            flex-wrap: wrap;
-        }
-    }
-
-    @media (max-width: 640px) {
-        .global-status-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .status-val {
-            font-size: 1.55rem;
-        }
-
-        .dashboard-hero,
-        .priority-panel,
-        .dashboard-card,
-        .log-card {
-            padding: 0.95rem;
-        }
-
-        .priority-item {
-            padding: 0.78rem 0.8rem;
-            gap: 0.75rem;
-        }
-
-        .priority-rank {
-            width: 1.8rem;
-            height: 1.8rem;
-            border-radius: 0.65rem;
-        }
-
-        #log-monitor {
-            height: 220px;
-            padding: 0.95rem;
-            font-size: 0.75rem;
-        }
-    }
-
-    @media (max-width: 420px) {
-        .global-status-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .oec-priority-grid,
-        .dashboard-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    /* --- Bug Bounty Reports --- */
-    .bb-reports-section {
-        margin-bottom: 1.6rem;
-        padding: 1.15rem;
-        border-radius: 1.15rem;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        background:
-            radial-gradient(circle at bottom left, rgba(139, 92, 246, 0.10), transparent 40%),
-            linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.012));
-    }
-
-    .bb-reports-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 1rem;
-        margin-bottom: 1rem;
-        flex-wrap: wrap;
-    }
-
-    .bb-reports-header h3 {
-        margin: 0;
-        font-size: 1.15rem;
-        color: white;
-    }
-
-    .bb-reports-header p {
-        margin: 0.25rem 0 0;
-        font-size: 0.78rem;
-        color: var(--text-secondary);
-    }
-
-    .bb-reports-stats {
-        display: flex;
-        gap: 0.65rem;
-    }
-
-    .bb-stat {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        padding: 0.5rem 0.85rem;
-        border-radius: 0.75rem;
-        border: 1px solid rgba(255,255,255,0.08);
-        background: rgba(255,255,255,0.03);
-        min-width: 56px;
-    }
-
-    .bb-stat__val {
-        font-size: 1.25rem;
-        font-weight: 800;
-        color: white;
-        line-height: 1;
-    }
-
-    .bb-stat__label {
-        font-size: 0.62rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--text-secondary);
-        margin-top: 0.2rem;
-        font-weight: 700;
-    }
-
-    .bb-stat--draft .bb-stat__val { color: #94a3b8; }
-    .bb-stat--staged .bb-stat__val { color: #f59e0b; }
-    .bb-stat--submitted .bb-stat__val { color: #10b981; }
-
-    .bb-reports-table-wrap {
-        overflow-x: auto;
-    }
-
-    .bb-reports-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.78rem;
-    }
-
-    .bb-reports-table thead th {
-        padding: 0.55rem 0.65rem;
-        text-align: left;
-        font-size: 0.66rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: var(--text-secondary);
-        border-bottom: 1px solid rgba(255,255,255,0.06);
-        font-weight: 700;
-        white-space: nowrap;
-    }
-
-    .bb-reports-table tbody tr {
-        border-bottom: 1px solid rgba(255,255,255,0.04);
-        transition: background 0.15s;
-    }
-
-    .bb-reports-table tbody tr:hover {
-        background: rgba(255,255,255,0.03);
-    }
-
-    .bb-reports-table td {
-        padding: 0.6rem 0.65rem;
-        vertical-align: middle;
-        white-space: nowrap;
-    }
-
-    .bb-td-title {
-        max-width: 260px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        color: white;
-        font-weight: 600;
-    }
-
-    .bb-td-program {
-        color: var(--text-secondary);
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.72rem;
-    }
-
-    .bb-td-date {
-        color: var(--text-secondary);
-        font-size: 0.72rem;
-    }
-
-    .bb-platform-badge {
-        display: inline-flex;
-        align-items: center;
-        padding: 0.18rem 0.52rem;
-        border-radius: 999px;
-        font-size: 0.62rem;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-    }
-
-    .bb-platform--hackerone {
-        background: rgba(72, 187, 120, 0.15);
-        color: #48bb78;
-        border: 1px solid rgba(72, 187, 120, 0.25);
-    }
-
-    .bb-platform--intigriti {
-        background: rgba(139, 92, 246, 0.15);
-        color: #a78bfa;
-        border: 1px solid rgba(139, 92, 246, 0.25);
-    }
-
-    .bb-status-badge {
-        display: inline-flex;
-        padding: 0.18rem 0.52rem;
-        border-radius: 999px;
-        font-size: 0.6rem;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-    }
-
-    .bb-status--draft {
-        background: rgba(148, 163, 184, 0.12);
-        color: #94a3b8;
-        border: 1px solid rgba(148, 163, 184, 0.2);
-    }
-
-    .bb-status--staged {
-        background: rgba(245, 158, 11, 0.12);
-        color: #f59e0b;
-        border: 1px solid rgba(245, 158, 11, 0.2);
-    }
-
-    .bb-status--submitted {
-        background: rgba(16, 185, 129, 0.12);
-        color: #10b981;
-        border: 1px solid rgba(16, 185, 129, 0.2);
-    }
-
-    .bb-status--failed {
-        background: rgba(239, 68, 68, 0.12);
-        color: #ef4444;
-        border: 1px solid rgba(239, 68, 68, 0.2);
-    }
-
-    .bb-td-actions {
-        display: flex;
-        gap: 0.35rem;
-    }
-
-    .bb-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        border-radius: 0.5rem;
-        border: 1px solid rgba(255,255,255,0.08);
-        background: rgba(255,255,255,0.03);
-        cursor: pointer;
-        font-size: 0.78rem;
-        transition: all 0.15s;
-        padding: 0;
-    }
-
-    .bb-btn:hover {
-        background: rgba(255,255,255,0.08);
-        border-color: rgba(255,255,255,0.15);
-    }
-
-    .bb-btn--send:hover { background: rgba(72, 187, 120, 0.15); border-color: #48bb78; }
-    .bb-btn--delete:hover { background: rgba(239, 68, 68, 0.15); border-color: #ef4444; }
-
-    .bb-btn--cancel,
-    .bb-btn--confirm {
-        width: auto;
-        height: auto;
-        padding: 0.55rem 1.2rem;
-        font-size: 0.78rem;
-        font-weight: 700;
-        border-radius: 0.65rem;
-    }
-
-    .bb-btn--cancel {
-        background: rgba(255,255,255,0.05);
-        color: var(--text-secondary);
-    }
-
-    .bb-btn--confirm {
-        background: linear-gradient(135deg, #ef4444, #dc2626);
-        color: white;
-        border-color: rgba(239, 68, 68, 0.4);
-    }
-
-    .bb-btn--confirm:hover {
-        background: linear-gradient(135deg, #dc2626, #b91c1c);
-    }
-
-    .bb-confirm-actions {
-        display: flex;
-        gap: 0.75rem;
-        justify-content: flex-end;
-        margin-top: 1.2rem;
-    }
-
-    /* Modal */
-    .bb-modal {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .bb-modal-backdrop {
-        position: absolute;
-        inset: 0;
-        background: rgba(0,0,0,0.65);
-        backdrop-filter: blur(4px);
-    }
-
-    .bb-modal-content {
-        position: relative;
-        width: 90%;
-        max-width: 640px;
-        max-height: 80vh;
-        border-radius: 1.15rem;
-        border: 1px solid rgba(255,255,255,0.1);
-        background: linear-gradient(180deg, rgba(30,30,40,0.98), rgba(20,20,28,0.98));
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .bb-modal-content--sm { max-width: 440px; }
-
-    .bb-modal-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 1rem 1.25rem;
-        border-bottom: 1px solid rgba(255,255,255,0.06);
-    }
-
-    .bb-modal-header h3 {
-        margin: 0;
-        font-size: 1rem;
-        color: white;
-    }
-
-    .bb-modal-header--warn {
-        background: rgba(245, 158, 11, 0.08);
-        border-bottom-color: rgba(245, 158, 11, 0.15);
-    }
-
-    .bb-modal-close {
-        background: none;
-        border: none;
-        color: var(--text-secondary);
-        font-size: 1.1rem;
-        cursor: pointer;
-        padding: 0.25rem;
-    }
-
-    .bb-modal-close:hover { color: white; }
-
-    .bb-modal-body {
-        padding: 1.25rem;
-        overflow-y: auto;
-        font-size: 0.82rem;
-        line-height: 1.6;
-        color: var(--text-secondary);
-    }
-
-    .bb-modal-body .bb-detail-row {
-        display: flex;
-        gap: 0.75rem;
-        padding: 0.45rem 0;
-        border-bottom: 1px solid rgba(255,255,255,0.04);
-    }
-
-    .bb-detail-label {
-        min-width: 120px;
-        font-weight: 700;
-        color: var(--text-secondary);
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-    }
-
-    .bb-detail-value {
-        color: white;
-        flex: 1;
-        word-break: break-word;
-    }
-
-    .bb-detail-md {
-        margin-top: 0.75rem;
-        padding: 0.85rem;
-        border-radius: 0.65rem;
-        background: rgba(0,0,0,0.3);
-        white-space: pre-wrap;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.72rem;
-        color: #e2e8f0;
-        max-height: 200px;
-        overflow-y: auto;
-    }
+/* ── Shared tokens (dashboard-scoped) ──────────────── */
+.d-eyebrow {
+  display: block;
+  font-size: .65rem;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: .28rem;
+}
+
+/* ── HERO ───────────────────────────────────────────── */
+.d-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.25rem;
+  padding: 1.5rem 1.5rem 1.35rem;
+  margin-bottom: 1.25rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  background:
+    radial-gradient(ellipse 70% 60% at 100% 0%, rgba(59,130,246,.13), transparent),
+    var(--card-bg);
+  position: relative;
+  overflow: hidden;
+}
+.d-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 39px,
+    rgba(255,255,255,.018) 40px
+  );
+  pointer-events: none;
+}
+.d-hero__title {
+  margin: 0 0 .35rem;
+  font-size: clamp(1.3rem, 2.5vw, 1.9rem);
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -.02em;
+  line-height: 1.1;
+}
+.d-hero__sub {
+  margin: 0;
+  font-size: .84rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 50ch;
+}
+.d-hero__sub strong { color: var(--text-primary); font-weight: 600; }
+.d-hero__pills {
+  display: flex;
+  gap: .5rem;
+  flex-shrink: 0;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.d-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .38rem;
+  padding: .3rem .72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.03);
+  font-size: .67rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.d-pill svg { width: 6px; height: 6px; color: var(--success-color); }
+
+/* ── STATS ROW ──────────────────────────────────────── */
+.d-stats-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: .75rem;
+  margin-bottom: 1.25rem;
+}
+.d-stat {
+  padding: 1rem .85rem .9rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  text-align: center;
+  transition: var(--t);
+}
+.d-stat:hover { border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.035); }
+.d-stat__num {
+  display: block;
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1;
+  margin-bottom: .3rem;
+}
+.d-stat__lbl {
+  font-size: .64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--text-secondary);
+}
+.d-stat--blue .d-stat__num  { color: var(--primary-color); }
+.d-stat--green .d-stat__num { color: var(--success-color); }
+.d-stat--red .d-stat__num   { color: var(--danger-color); }
+
+/* ── PANELS ─────────────────────────────────────────── */
+.d-panel {
+  padding: 1.1rem 1.15rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+}
+.d-panel__hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .9rem;
+  margin-bottom: .95rem;
+}
+.d-panel__hd--tight { align-items: center; margin-bottom: .85rem; }
+.d-panel__title {
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -.01em;
+}
+.d-panel__desc {
+  margin: .22rem 0 0;
+  font-size: .76rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.d-panel--bb {
+  margin-bottom: 1.25rem;
+  background:
+    radial-gradient(ellipse 55% 50% at 0% 100%, rgba(139,92,246,.09), transparent),
+    var(--card-bg);
+}
+
+/* ── BADGES ─────────────────────────────────────────── */
+.d-badge {
+  flex-shrink: 0;
+  padding: .22rem .6rem;
+  border-radius: 999px;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  border: 1px solid rgba(255,255,255,.08);
+  background: rgba(255,255,255,.04);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.d-badge--red    { background: rgba(239,68,68,.12);  color: #f87171; border-color: rgba(239,68,68,.25); }
+.d-badge--amber  { background: rgba(245,158,11,.12); color: #fbbf24; border-color: rgba(245,158,11,.25); }
+.d-badge--green  { background: rgba(16,185,129,.12); color: #34d399; border-color: rgba(16,185,129,.25); }
+
+/* ── SEVERITY TAGS ──────────────────────────────────── */
+.d-sev {
+  display: inline-flex;
+  padding: .2rem .52rem;
+  border-radius: 999px;
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+.d-sev--critical,
+.d-sev--high    { background: rgba(239,68,68,.15);  color: #f87171; }
+.d-sev--medium  { background: rgba(245,158,11,.15); color: #fbbf24; }
+.d-sev--low,
+.d-sev--info    { background: rgba(16,185,129,.13); color: #34d399; }
+
+/* ── PRIORITY LIST ──────────────────────────────────── */
+.d-priority-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.d-pitem {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  text-decoration: none;
+  color: inherit;
+  padding: .78rem .85rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.02);
+  transition: var(--t);
+}
+.d-pitem:hover {
+  border-color: rgba(59,130,246,.4);
+  background: rgba(59,130,246,.06);
+  transform: translateY(-1px);
+}
+.d-pitem__rank {
+  width: 1.9rem;
+  height: 1.9rem;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .68rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: rgba(59,130,246,.12);
+  border: 1px solid rgba(59,130,246,.2);
+}
+.d-pitem__body {
+  display: flex;
+  flex-direction: column;
+  gap: .22rem;
+  min-width: 0;
+  flex: 1;
+}
+.d-pitem__title {
+  font-size: .86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.d-pitem__sub {
+  font-size: .73rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.d-pitem__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .35rem;
+  flex-shrink: 0;
+}
+.d-count {
+  font-size: .62rem;
+  font-weight: 700;
+  padding: .2rem .5rem;
+  border-radius: 999px;
+  background: rgba(255,255,255,.05);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-empty {
+  padding: .9rem;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border-color);
+  background: rgba(255,255,255,.015);
+  color: var(--text-secondary);
+  font-size: .78rem;
+  list-style: none;
+}
+
+/* ── GRIDS ──────────────────────────────────────────── */
+.d-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.d-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+/* ── BUG BOUNTY STATS ───────────────────────────────── */
+.d-bb-stats {
+  display: flex;
+  gap: .55rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.d-bb-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: .45rem .75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.025);
+  min-width: 52px;
+}
+.d-bb-stat__n { font-size: 1.2rem; font-weight: 800; color: var(--text-primary); line-height: 1; }
+.d-bb-stat__l { font-size: .58rem; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--text-secondary); margin-top: .15rem; }
+.d-bb-stat--draft    .d-bb-stat__n { color: #94a3b8; }
+.d-bb-stat--staged   .d-bb-stat__n { color: var(--warning-color); }
+.d-bb-stat--submitted .d-bb-stat__n { color: var(--success-color); }
+
+/* ── TABLE ──────────────────────────────────────────── */
+.d-table-wrap { overflow-x: auto; }
+.d-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .8rem;
+}
+.d-table thead th {
+  padding: .5rem .65rem;
+  text-align: left;
+  font-size: .62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+}
+.d-table tbody tr {
+  border-bottom: 1px solid rgba(255,255,255,.035);
+  transition: background .12s;
+}
+.d-table tbody tr:hover { background: rgba(255,255,255,.025); }
+.d-table td { padding: .58rem .65rem; vertical-align: middle; }
+.d-td-title { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-weight: 600; }
+.d-td-mono  { font-family: var(--font-mono); font-size: .72rem; color: var(--text-secondary); }
+.d-td-muted { color: var(--text-secondary); font-size: .72rem; white-space: nowrap; }
+.d-td-actions { display: flex; gap: .3rem; }
+
+.d-platform {
+  display: inline-flex;
+  padding: .18rem .5rem;
+  border-radius: 999px;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+.d-platform--hackerone { background: rgba(72,187,120,.13); color: #48bb78; border: 1px solid rgba(72,187,120,.22); }
+.d-platform--intigriti { background: rgba(139,92,246,.13); color: #a78bfa; border: 1px solid rgba(139,92,246,.22); }
+
+.d-status {
+  display: inline-flex;
+  padding: .18rem .5rem;
+  border-radius: 999px;
+  font-size: .6rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  white-space: nowrap;
+}
+.d-status--draft     { background: rgba(148,163,184,.1); color: #94a3b8; border: 1px solid rgba(148,163,184,.18); }
+.d-status--staged    { background: rgba(245,158,11,.1);  color: var(--warning-color); border: 1px solid rgba(245,158,11,.2); }
+.d-status--submitted { background: rgba(16,185,129,.1);  color: var(--success-color); border: 1px solid rgba(16,185,129,.2); }
+.d-status--failed    { background: rgba(239,68,68,.1);   color: var(--danger-color);  border: 1px solid rgba(239,68,68,.2); }
+
+.d-btn-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.03);
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: var(--t);
+}
+.d-btn-icon svg { width: 13px; height: 13px; }
+.d-btn-icon:hover        { background: rgba(255,255,255,.07); color: var(--text-primary); border-color: rgba(255,255,255,.12); }
+.d-btn-icon--del:hover   { background: rgba(239,68,68,.15);   color: var(--danger-color); border-color: rgba(239,68,68,.3); }
+.d-btn-icon--send:hover  { background: rgba(16,185,129,.15);  color: var(--success-color); border-color: rgba(16,185,129,.3); }
+
+/* ── INVENTORY ──────────────────────────────────────── */
+.d-inv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.d-inv-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: .62rem 0;
+  font-size: .84rem;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+.d-inv-item:last-child { border-bottom: none; }
+.d-inv-item strong { color: var(--text-primary); font-weight: 700; }
+
+/* ── RESOURCES ──────────────────────────────────────── */
+.d-resource { margin-top: .85rem; }
+.d-resource:first-of-type { margin-top: 0; }
+.d-resource__lbl {
+  display: flex;
+  justify-content: space-between;
+  font-size: .72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  margin-bottom: .45rem;
+}
+.d-bar {
+  width: 100%;
+  height: 6px;
+  background: rgba(255,255,255,.04);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.d-bar__fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary-color), #60a5fa);
+  border-radius: 999px;
+  transition: width .6s cubic-bezier(.4,0,.2,1);
+  box-shadow: 0 0 8px rgba(59,130,246,.4);
+}
+
+/* ── QUICK OPS ──────────────────────────────────────── */
+.d-ops {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.d-ops__btn {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .65rem .85rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-color);
+  background: rgba(255,255,255,.025);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: .82rem;
+  font-weight: 600;
+  transition: var(--t);
+}
+.d-ops__btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+.d-ops__btn:hover {
+  border-color: rgba(59,130,246,.4);
+  background: rgba(59,130,246,.07);
+  color: var(--text-primary);
+}
+
+/* ── LOG ────────────────────────────────────────────── */
+.d-log-section { margin-bottom: 1.5rem; }
+.d-log-link {
+  font-size: .72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-decoration: none;
+  letter-spacing: .06em;
+  transition: color .15s;
+}
+.d-log-link:hover { color: var(--primary-color); }
+.d-log-pre {
+  margin: 0;
+  height: 240px;
+  overflow-y: auto;
+  font-size: .76rem;
+  line-height: 1.65;
+  background: rgba(0,0,0,.5);
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-color);
+  color: var(--success-color);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.d-log-pre::-webkit-scrollbar { width: 5px; }
+.d-log-pre::-webkit-scrollbar-track { background: transparent; }
+.d-log-pre::-webkit-scrollbar-thumb { background: rgba(59,130,246,.4); border-radius: 999px; }
+
+.d-live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success-color);
+  box-shadow: 0 0 6px var(--success-color);
+  animation: live-pulse 2s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .4; }
+}
+
+/* ── MODAL ──────────────────────────────────────────── */
+.d-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.d-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.7);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.d-modal__box {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 620px;
+  max-height: 85vh;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(255,255,255,.1);
+  background: #0e0e12;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0,0,0,.8);
+}
+.d-modal__box--sm { max-width: 420px; }
+.d-modal__hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+.d-modal__hd h3 { margin: 0; font-size: .95rem; font-weight: 700; color: var(--text-primary); }
+.d-modal__hd--warn {
+  background: rgba(245,158,11,.07);
+  border-bottom-color: rgba(245,158,11,.15);
+}
+.d-modal__close {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,.04);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: var(--t);
+}
+.d-modal__close svg { width: 12px; height: 12px; }
+.d-modal__close:hover { background: rgba(255,255,255,.09); color: var(--text-primary); }
+.d-modal__body {
+  padding: 1.15rem 1.25rem;
+  overflow-y: auto;
+  font-size: .82rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  flex: 1;
+}
+.d-modal__body::-webkit-scrollbar { width: 5px; }
+.d-modal__body::-webkit-scrollbar-thumb { background: rgba(59,130,246,.3); border-radius: 999px; }
+
+.d-detail-row {
+  display: flex;
+  gap: .75rem;
+  padding: .45rem 0;
+  border-bottom: 1px solid rgba(255,255,255,.04);
+}
+.d-detail-label {
+  min-width: 115px;
+  font-size: .68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-secondary);
+  padding-top: .05rem;
+}
+.d-detail-value {
+  color: var(--text-primary);
+  flex: 1;
+  word-break: break-word;
+}
+.d-detail-code {
+  margin-top: .7rem;
+  padding: .8rem 1rem;
+  border-radius: var(--radius-sm);
+  background: rgba(0,0,0,.45);
+  border: 1px solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: .71rem;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  line-height: 1.6;
+}
+.d-detail-sub-lbl {
+  display: block;
+  font-size: .64rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--text-secondary);
+  margin-bottom: .35rem;
+}
+
+.d-modal__actions {
+  display: flex;
+  gap: .65rem;
+  justify-content: flex-end;
+  margin-top: 1.1rem;
+}
+.d-modal-btn {
+  padding: .55rem 1.1rem;
+  border-radius: var(--radius-sm);
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: var(--t);
+}
+.d-modal-btn--cancel {
+  background: rgba(255,255,255,.04);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+}
+.d-modal-btn--cancel:hover { background: rgba(255,255,255,.08); color: var(--text-primary); }
+.d-modal-btn--confirm {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  border-color: rgba(239,68,68,.4);
+  color: #fff;
+}
+.d-modal-btn--confirm:hover { background: linear-gradient(135deg, #dc2626, #b91c1c); }
+
+/* ── RESPONSIVE ─────────────────────────────────────── */
+@media (max-width: 1024px) {
+  .d-stats-row { grid-template-columns: repeat(5, 1fr); }
+}
+@media (max-width: 860px) {
+  .d-grid-2  { grid-template-columns: 1fr; }
+  .d-grid-3  { grid-template-columns: 1fr; }
+  .d-stats-row { grid-template-columns: repeat(3, 1fr); }
+  .d-hero    { flex-direction: column; align-items: flex-start; }
+  .d-hero__pills { justify-content: flex-start; }
+}
+@media (max-width: 600px) {
+  .d-stats-row { grid-template-columns: repeat(2, 1fr); }
+  .d-hero { padding: 1.1rem; }
+  .d-panel { padding: .9rem; }
+  .d-bb-stats { gap: .4rem; }
+  .d-bb-stat { padding: .38rem .6rem; min-width: 44px; }
+  .d-bb-stat__n { font-size: 1rem; }
+  .d-panel__hd { flex-direction: column; align-items: flex-start; }
+  .d-panel__hd--tight { flex-direction: row; align-items: center; }
+  .d-pitem__meta { flex-direction: row; align-items: center; }
+}
+@media (max-width: 400px) {
+  .d-stats-row { grid-template-columns: 1fr 1fr; }
+  .d-stats-row .d-stat:last-child { grid-column: span 2; }
+}
 </style>
 
+
+<!-- ═══════════════════════════════════════════
+     JAVASCRIPT
+═══════════════════════════════════════════ -->
 <script>
-    function refreshStats() {
-        fetch('/api/stats').then(r => r.json()).then(data => {
-            document.getElementById('cpu-val').textContent = data.cpu + '%';
-            document.getElementById('cpu-bar').style.width = data.cpu + '%';
-            document.getElementById('mem-val').textContent = data.memory + '%';
-            document.getElementById('mem-bar').style.width = data.memory + '%';
-        });
+  /* --- Resource polling --- */
+  function refreshStats() {
+    fetch('/api/stats').then(r => r.json()).then(data => {
+      document.getElementById('cpu-val').textContent = data.cpu + '%';
+      document.getElementById('cpu-bar').style.width = data.cpu + '%';
+      document.getElementById('mem-val').textContent = data.memory + '%';
+      document.getElementById('mem-bar').style.width = data.memory + '%';
+    }).catch(() => {});
+  }
+
+  function refreshLogs() {
+    fetch('/api/logs?lines=10').then(r => r.json()).then(data => {
+      const el = document.getElementById('log-monitor');
+      el.textContent = data.logs;
+      el.scrollTop = el.scrollHeight;
+    }).catch(() => {});
+  }
+
+  refreshStats();
+  refreshLogs();
+  setInterval(refreshStats, 2000);
+  setInterval(refreshLogs, 5000);
+
+  /* --- Bug Bounty helpers --- */
+  function escapeHtml(text) {
+    const d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+  }
+
+  function bbViewReport(reportId) {
+    const modal = document.getElementById('bb-report-modal');
+    const body  = document.getElementById('bb-modal-body');
+    const title = document.getElementById('bb-modal-title');
+    body.innerHTML = '<p style="color:var(--text-secondary)">Loading…</p>';
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+
+    fetch('/api/reports/' + reportId)
+      .then(r => r.json())
+      .then(rpt => {
+        title.textContent = rpt.title || 'Report Detail';
+        const rows = [
+          ['ID',          rpt.id],
+          ['Platform',    rpt.platform?.toUpperCase()],
+          ['Program',     rpt.program_handle],
+          ['Severity',    rpt.severity_rating?.toUpperCase()],
+          ['Status',      rpt.status?.toUpperCase()],
+          ['Source',      rpt.source_type],
+          ['Created',     rpt.created_at],
+          ['Submitted',   rpt.submitted_at  || '—'],
+          ['Platform ID', rpt.platform_report_id || '—'],
+        ];
+        let html = rows.map(([l, v]) =>
+          `<div class="d-detail-row"><span class="d-detail-label">${l}</span><span class="d-detail-value">${escapeHtml(String(v ?? '—'))}</span></div>`
+        ).join('');
+        if (rpt.vulnerability_information) {
+          html += `<div style="margin-top:.85rem"><span class="d-detail-sub-lbl">Vulnerability Description</span><div class="d-detail-code">${escapeHtml(rpt.vulnerability_information)}</div></div>`;
+        }
+        if (rpt.impact) {
+          html += `<div style="margin-top:.65rem"><span class="d-detail-sub-lbl">Impact</span><div class="d-detail-code">${escapeHtml(rpt.impact)}</div></div>`;
+        }
+        body.innerHTML = html;
+      })
+      .catch(err => { body.innerHTML = `<p style="color:var(--danger-color)">Error loading report: ${escapeHtml(String(err))}</p>`; });
+  }
+
+  function bbCloseModal() {
+    document.getElementById('bb-report-modal').style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  function bbDeleteReport(reportId) {
+    if (!confirm('Delete report ' + reportId + '?')) return;
+    fetch('/api/reports/' + reportId, { method: 'DELETE' })
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === 'deleted') {
+          const row = document.querySelector(`tr[data-report-id="${reportId}"]`);
+          if (row) row.remove();
+        } else {
+          alert(data.error || 'Failed to delete report');
+        }
+      })
+      .catch(err => alert('Error: ' + err));
+  }
+
+  let _pendingSubmitId = null;
+
+  function bbSubmitReport(reportId, platform) {
+    _pendingSubmitId = reportId;
+    document.getElementById('bb-confirm-platform').textContent =
+      platform === 'hackerone' ? 'HackerOne' : 'Intigriti';
+    const modal = document.getElementById('bb-confirm-modal');
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+
+    document.getElementById('bb-confirm-btn').onclick = function () {
+      bbCloseConfirm();
+      fetch('/api/reports/' + reportId + '/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: true }),
+      })
+      .then(r => r.json())
+      .then(data => {
+        if (data.status === 'submitted') {
+          alert('✅ Report submitted successfully!');
+          location.reload();
+        } else {
+          alert('❌ Submission failed: ' + (data.error || JSON.stringify(data)));
+        }
+      })
+      .catch(err => alert('Error: ' + err));
+    };
+  }
+
+  function bbCloseConfirm() {
+    document.getElementById('bb-confirm-modal').style.display = 'none';
+    document.body.style.overflow = '';
+    _pendingSubmitId = null;
+  }
+
+  /* Close modals on Escape */
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      bbCloseModal();
+      bbCloseConfirm();
     }
-
-    function refreshLogs() {
-        fetch('/api/logs?lines=10').then(r => r.json()).then(data => {
-            const monitor = document.getElementById('log-monitor');
-            monitor.textContent = data.logs;
-            monitor.scrollTop = monitor.scrollHeight;
-        });
-    }
-
-    refreshStats();
-    refreshLogs();
-    setInterval(refreshStats, 2000);
-    setInterval(refreshLogs, 5000);
-
-    // --- Bug Bounty Report Management ---
-
-    function bbViewReport(reportId) {
-        const modal = document.getElementById('bb-report-modal');
-        const body = document.getElementById('bb-modal-body');
-        const title = document.getElementById('bb-modal-title');
-        body.textContent = 'Loading...';
-        modal.style.display = 'flex';
-
-        fetch('/api/reports/' + reportId)
-            .then(r => r.json())
-            .then(rpt => {
-                title.textContent = rpt.title || 'Report Detail';
-                let html = '';
-                const rows = [
-                    ['ID', rpt.id],
-                    ['Platform', rpt.platform?.toUpperCase()],
-                    ['Program', rpt.program_handle],
-                    ['Severity', rpt.severity_rating?.toUpperCase()],
-                    ['Status', rpt.status?.toUpperCase()],
-                    ['Source', rpt.source_type],
-                    ['Created', rpt.created_at],
-                    ['Submitted', rpt.submitted_at || '—'],
-                    ['Platform ID', rpt.platform_report_id || '—'],
-                ];
-                rows.forEach(([label, value]) => {
-                    html += `<div class="bb-detail-row"><span class="bb-detail-label">${label}</span><span class="bb-detail-value">${value || '—'}</span></div>`;
-                });
-                if (rpt.vulnerability_information) {
-                    html += '<div style="margin-top:0.85rem"><span class="bb-detail-label">Vulnerability Description</span><div class="bb-detail-md">' + escapeHtml(rpt.vulnerability_information) + '</div></div>';
-                }
-                if (rpt.impact) {
-                    html += '<div style="margin-top:0.65rem"><span class="bb-detail-label">Impact</span><div class="bb-detail-md">' + escapeHtml(rpt.impact) + '</div></div>';
-                }
-                body.innerHTML = html;
-            })
-            .catch(err => { body.textContent = 'Error loading report: ' + err; });
-    }
-
-    function bbCloseModal() {
-        document.getElementById('bb-report-modal').style.display = 'none';
-    }
-
-    function bbDeleteReport(reportId) {
-        if (!confirm('Delete report ' + reportId + '?')) return;
-        fetch('/api/reports/' + reportId, { method: 'DELETE' })
-            .then(r => r.json())
-            .then(data => {
-                if (data.status === 'deleted') {
-                    const row = document.querySelector(`tr[data-report-id="${reportId}"]`);
-                    if (row) row.remove();
-                } else {
-                    alert(data.error || 'Failed to delete report');
-                }
-            })
-            .catch(err => alert('Error: ' + err));
-    }
-
-    let _pendingSubmitId = null;
-
-    function bbSubmitReport(reportId, platform) {
-        _pendingSubmitId = reportId;
-        document.getElementById('bb-confirm-platform').textContent = platform === 'hackerone' ? 'HackerOne' : 'Intigriti';
-        const modal = document.getElementById('bb-confirm-modal');
-        modal.style.display = 'flex';
-
-        document.getElementById('bb-confirm-btn').onclick = function() {
-            bbCloseConfirm();
-            fetch('/api/reports/' + reportId + '/submit', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ confirm: true }),
-            })
-            .then(r => r.json())
-            .then(data => {
-                if (data.status === 'submitted') {
-                    alert('✅ Report submitted successfully!');
-                    location.reload();
-                } else {
-                    alert('❌ Submission failed: ' + (data.error || JSON.stringify(data)));
-                }
-            })
-            .catch(err => alert('Error: ' + err));
-        };
-    }
-
-    function bbCloseConfirm() {
-        document.getElementById('bb-confirm-modal').style.display = 'none';
-        _pendingSubmitId = null;
-    }
-
-    function escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
-    }
+  });
 </script>
 
 {% endblock %}
-

@@ -1282,6 +1282,9 @@ body::before {
         <span class="nav-icon">📝</span><span>Reports</span>
         <span class="gt-nav-badge" id="nav-count-reports" style="background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.2);">0</span>
       </button>
+      <button onclick="switchTab('scratchpad')" id="tab-btn-scratchpad" class="gt-nav-link">
+        <span class="nav-icon">📓</span><span>Scratchpad</span>
+      </button>
       <button onclick="switchTab('logs')" id="tab-btn-logs" class="gt-nav-link">
         <span class="nav-icon">📟</span><span>Logs</span>
       </button>
@@ -1626,6 +1629,33 @@ body::before {
     </div>
 
     <!-- ── LOGS ── -->
+    <!-- ── SCRATCHPAD ── -->
+    <div id="tab-scratchpad" class="tab-pane" style="display:none;">
+      <div class="gt-card" style="display:flex; flex-direction:column; height:calc(100vh - 180px); min-height:500px;">
+        <div style="padding:0.75rem 0.95rem; border-bottom:1px solid var(--gt-border); display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; align-items:center; gap:0.5rem;">
+            <span style="font-size:1rem;">📓</span>
+            <span style="font-size:0.8rem; font-weight:700; color:var(--gt-text);">Agent Scratchpad</span>
+            <span style="font-size:0.65rem; color:var(--gt-text-dim); margin-left:0.5rem;">Shared context window</span>
+          </div>
+          <div style="display:flex; gap:0.35rem;">
+            <button class="btn btn-ghost btn-xs" onclick="clearScratchpad()">Clear</button>
+            <button class="btn btn-primary btn-xs" onclick="saveScratchpad()">Save Changes</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; flex:1; overflow:hidden;">
+          <div style="border-right:1px solid var(--gt-border); display:flex; flex-direction:column;">
+            <textarea id="scratchpad-editor" 
+              style="flex:1; background:transparent; color:var(--gt-text); font-family:var(--gt-mono); font-size:0.75rem; padding:1rem; border:none; outline:none; resize:none; line-height:1.6;"
+              placeholder="Start typing agent instructions or mission notes..."
+              oninput="document.getElementById('scratchpad-preview').innerHTML = renderMarkdownBlock(this.value)"></textarea>
+          </div>
+          <div id="scratchpad-preview" class="gt-finding-md" 
+            style="padding:1rem; overflow-y:auto; background:rgba(0,0,0,0.15);">
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="tab-logs" class="tab-pane" style="display:none;">
       <div class="gt-log-wrap">
         <div class="gt-log-hdr">
@@ -1666,6 +1696,7 @@ body::before {
       if (!filesLoaded) loadFiles();
       initMonaco();
     }
+    if (name === 'scratchpad') loadScratchpad();
     if (name === 'findings' || name === 'ai_information' || name.startsWith('mobile_')) renderPane(name);
     if (name === 'reports' && !reportsCache.length) loadReportsTab();
     document.querySelectorAll('.gt-stat').forEach(c => c.classList.toggle('is-active', c.dataset.pane === name));
@@ -2624,6 +2655,45 @@ body::before {
       if (currentTab === 'findings' || currentTab === 'ai_information' || currentTab.startsWith('mobile_')) renderPane(currentTab);
       if (aiOpen) updateAiCtx();
     } catch {}
+  }
+
+
+  async function loadScratchpad() {
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/scratchpad`);
+      const data = await resp.json();
+      const editor = document.getElementById('scratchpad-editor');
+      const preview = document.getElementById('scratchpad-preview');
+      if (editor && preview) {
+        editor.value = data.content || '';
+        preview.innerHTML = renderMarkdownBlock(data.content || '');
+      }
+    } catch (err) { console.error('Failed to load scratchpad:', err); }
+  }
+
+  async function saveScratchpad() {
+    const content = document.getElementById('scratchpad-editor').value;
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/scratchpad`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content })
+      });
+      if (resp.ok) toast('Scratchpad saved', 'success');
+      else toast('Failed to save scratchpad', 'error');
+    } catch (err) { toast('Error saving scratchpad', 'error'); }
+  }
+
+  async function clearScratchpad() {
+    if (!confirm('Are you sure you want to clear the scratchpad? This will delete all context stored here.')) return;
+    try {
+      const resp = await fetch(`/api/targets/${TARGET_ID}/scratchpad`, { method: 'DELETE' });
+      if (resp.ok) {
+        document.getElementById('scratchpad-editor').value = '';
+        document.getElementById('scratchpad-preview').innerHTML = '';
+        toast('Scratchpad cleared', 'info');
+      }
+    } catch (err) { toast('Error clearing scratchpad', 'error'); }
   }
 
   async function resumeScan() { await fetch(`/api/targets/${TARGET_ID}/resume`,{method:'POST'}); poll(); }

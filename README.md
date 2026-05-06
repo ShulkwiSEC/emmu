@@ -262,14 +262,26 @@ git clone https://github.com/ShulkwiSEC/emmu.git
 cd emmu
 pip install -r requirements.txt
 pip install -e ./cai
-cp skills/* ~/.gemini/skills/
-cp skills/* ~/.codex/skills/
-cp skills/* ~/.claude/skills/
-cp skills/* ~/.<other_llm_provider>/skills/ # or setup it as it should be setuped
+
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r skills/emmu-pro/claude/* ~/.claude/skills/emmu-pro/
+
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r skills/emmu-pro/codex/* ~/.codex/skills/emmu-pro/
+
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r skills/emmu-pro/gemini-cli/* ~/.gemini/skills/emmu-pro/
+
 # SAME THING FOR THE AGENTS
-cp agents/* ~/.gemini/agents/
-cp agents/* ~/codex/agents/
-cp agents/* ~/<other_llm_provider/agents/> # or setup it as it should be setuped
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r agents/emmu-pro/claude/* ~/.claude/agents/emmu-pro/
+
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r agents/emmu-pro/codex/* ~/.codex/agents/emmu-pro/
+
+┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
+└─$ # cp -r agents/emmu-pro/gemini-cli/* ~/.gemini/agents/emmu-pro/
+
 ```
 
 ### 2. Configuration

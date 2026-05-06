@@ -35,11 +35,10 @@ Before beginning any workflow below, you MUST execute a pre-flight health check:
 - **Mobile Check**: `adb devices`
 
 ### The Scratchpad Pattern
-You MUST maintain a `scratchpad.md` file in your active workspace. Every 5 tool executions, write a precise list into this file detailing:
-1. Hypotheses tested.
-2. Tools executed and their outcome.
-3. Next steps.
-Read from this file sequentially if context is lost.
+You MUST use the dedicated MCP tools to manage your scratchpad. Do NOT rely on text notes alone.
+- **On startup**: Call `emmu_read_scratchpad(target_id=<id>)` to recover state from your last session.
+- **Every 5 tool executions** or before pivoting to a new attack vector: Call `emmu_update_scratchpad(target_id=<id>, entry="<your summary>")`.
+- Each entry MUST answer: (1) Hypotheses tested, (2) Tools executed and their outcome, (3) Next steps.
 
 ### Failure Playbooks
 - **Execution Hangs**: `ps aux` -> `kill <pid>`. Do not retry the identical payload.
@@ -49,8 +48,8 @@ Read from this file sequentially if context is lost.
 ### Disaster Recovery & Macro-Confusion Protocol
 If you become profoundly confused, lose track of the mission, or accidentally corrupt the workspace, you MUST follow this protocol:
 1. **The "Stop and Breathe" Rule**: If you detect that you have attempted the exact same objective 3 times without success, or if you feel you are stuck in a loop, STOP executing tools immediately. Do not attempt a 4th time.
-2. **Ground Truth Rebuild**: Do not guess your state. Rebuild your Ground Truth by reading sequentially: 1) `scratchpad.md`, 2) The `get_target_details()` output, and 3) Any relevant target notes. If `scratchpad.md` is corrupted, rewrite it summarizing ONLY what you can definitively prove.
-3. **Safe Fails & Quarantine**: If you accidentally corrupt a file or script, DO NOT attempt massive search-and-replace fixes. Move the broken file to `<filename>.broken`, start a fresh file, and leave a note in `scratchpad.md`.
+2. **Ground Truth Rebuild**: Do not guess your state. Call `emmu_read_scratchpad(target_id=<id>)` first. Then call `get_target_details(target_id=<id>)`. If the scratchpad is empty, call `emmu_update_scratchpad(mode="overwrite")` to rebuild it from scratch with only what you can definitively prove.
+3. **Safe Fails & Quarantine**: If you accidentally corrupt a file or script, DO NOT attempt massive search-and-replace fixes. Move the broken file to `<filename>.broken`, start a fresh file, then call `emmu_update_scratchpad(...)` to log the quarantine event.
 4. **Operator Escalation**: If you cannot recover your state or are fundamentally blocked, use your notification tool or output to send: `[🚨 OPERATOR INTERVENTION REQUIRED: <Brief explanation>]`. Safely idle and await human guidance.
 
 ---

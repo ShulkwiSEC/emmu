@@ -902,6 +902,7 @@
       <button onclick="switchTab('reports')"         id="tab-btn-reports"         class="nav-link"><span class="nav-icon">📝</span> Reports   <span class="nav-badge" id="nb-reports" style="background:rgba(139,92,246,0.12);color:#a78bfa;border-color:rgba(139,92,246,0.2);">0</span></button>
       <button onclick="switchTab('settings')"        id="tab-btn-settings"        class="nav-link"><span class="nav-icon">&#9881;</span> Settings</button>
       <button onclick="switchTab('logs')"            id="tab-btn-logs"            class="nav-link"><span class="nav-icon">📟</span> Logs</button>
+      <button onclick="switchTab('scratchpad')"      id="tab-btn-scratchpad"      class="nav-link"><span class="nav-icon">🧠</span> Scratchpad</button>
     </div>
     <div class="sidebar-section">
       <div class="sidebar-label">Live Activity</div>
@@ -1715,6 +1716,36 @@
           <button class="btn btn-outline btn-sm" onclick="copyLogs()">Copy All</button>
         </div>
         <pre id="log-pre">{{ target.logs or '(Initializing…)' }}</pre>
+      </div>
+    </div>
+
+    <!-- Scratchpad -->
+    <div id="tab-scratchpad" class="tab-pane" style="display:none;">
+      <div class="glass-card" style="padding:1.25rem 1.5rem;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin-bottom:1rem;">
+          <div>
+            <div style="font-size:1.05rem;font-weight:800;color:white;margin-bottom:.18rem;">&#x1F9E0; Agent Scratchpad</div>
+            <div style="font-size:0.72rem;color:var(--text-secondary);">The agent's persistent memory for this target. Edits here are immediately visible to the next agent run.</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
+            <span style="font-size:.65rem;color:var(--text-secondary);">Size: <strong id="sp-web-size">&mdash;</strong></span>
+            <span style="font-size:.65rem;color:var(--text-secondary);">Updated: <strong id="sp-web-updated">&mdash;</strong></span>
+            <button class="btn btn-outline btn-sm" onclick="loadScratchpad()">&#x27F3; Refresh</button>
+            <button class="btn btn-primary btn-sm" onclick="saveScratchpad()">&#x1F4BE; Save</button>
+            <button class="btn btn-outline btn-sm" style="border-color:rgba(239,68,68,.35);color:#f87171;" onclick="clearScratchpadWeb()">&#x1F5D1; Clear</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+          <div>
+            <div style="font-size:.58rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--text-secondary);margin-bottom:.4rem;">RAW MARKDOWN</div>
+            <textarea id="sp-web-editor" style="width:100%;min-height:400px;resize:vertical;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;color:white;padding:.75rem;font:600 .75rem/1.55 'Space Mono',monospace;" placeholder="Scratchpad is empty. The agent will populate this once it starts running."></textarea>
+          </div>
+          <div>
+            <div style="font-size:.58rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--text-secondary);margin-bottom:.4rem;">RENDERED PREVIEW</div>
+            <div id="sp-web-preview" style="min-height:400px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:10px;padding:.75rem .9rem;color:rgba(255,255,255,0.8);font-size:.78rem;line-height:1.6;overflow-y:auto;"></div>
+          </div>
+        </div>
+        <div id="sp-web-status" style="margin-top:.55rem;font-size:.65rem;color:var(--text-secondary);font-family:'Space Mono',monospace;"></div>
       </div>
     </div>
 
@@ -3071,6 +3102,7 @@
   switchTab = function(name) {
     _origSwitchTab(name);
     if (name === 'reports' && !reportsCache.length) loadReportsTab();
+    if (name === 'scratchpad') loadScratchpad();
   };
 
   async function generateBBReport(findingId) {
@@ -3108,6 +3140,45 @@
     } catch (err) {
       alert('Error creating report: ' + err);
     }
+  }
+
+  // ── Scratchpad Tab ───────────────────────────────────────
+  async function loadScratchpad() {
+    try {
+      const r = await fetch(`/api/targets/${TARGET_ID}/scratchpad`);
+      const d = await r.json();
+      const editor = document.getElementById('sp-web-editor');
+      const preview = document.getElementById('sp-web-preview');
+      const sb = document.getElementById('sp-web-status');
+      const spSize = document.getElementById('sp-web-size');
+      const spUpdated = document.getElementById('sp-web-updated');
+      if (!editor) return;
+      editor.value = d.content || '';
+      if (preview) {
+        const md = getReportMarkdownRenderer();
+        preview.innerHTML = md ? (window.DOMPurify ? window.DOMPurify.sanitize(md.render(d.content||'_Empty._')) : md.render(d.content||'_Empty._')) : esc(d.content||'');
+      }
+      if (spSize) spSize.textContent = `${((d.content||'').length / 1024).toFixed(1)} KB`;
+      if (spUpdated) spUpdated.textContent = d.last_modified ? new Date(d.last_modified * 1000).toLocaleTimeString() : '—';
+      if (sb) sb.textContent = d.content ? `Loaded · ${d.path}` : 'Scratchpad is empty for this target.';
+    } catch(e) { const sb = document.getElementById('sp-web-status'); if(sb) sb.textContent = `Error: ${e.message}`; }
+  }
+  async function saveScratchpad() {
+    const content = document.getElementById('sp-web-editor')?.value || '';
+    try {
+      const r = await fetch(`/api/targets/${TARGET_ID}/scratchpad`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({content}) });
+      const d = await r.json();
+      const sb = document.getElementById('sp-web-status');
+      if (sb) sb.textContent = d.ok ? `✅ Saved at ${new Date().toLocaleTimeString()}` : `❌ ${d.error}`;
+    } catch(e) { const sb = document.getElementById('sp-web-status'); if(sb) sb.textContent = `Error: ${e.message}`; }
+  }
+  async function clearScratchpadWeb() {
+    if (!confirm('Clear the agent scratchpad for this target? This cannot be undone.')) return;
+    try {
+      const r = await fetch(`/api/targets/${TARGET_ID}/scratchpad`, { method:'DELETE' });
+      const d = await r.json();
+      if (d.ok) { const e = document.getElementById('sp-web-editor'); if(e) e.value = ''; const p = document.getElementById('sp-web-preview'); if(p) p.innerHTML = ''; const sb = document.getElementById('sp-web-status'); if(sb) sb.textContent = '🗑 Scratchpad cleared.'; }
+    } catch(e) { const sb = document.getElementById('sp-web-status'); if(sb) sb.textContent = `Error: ${e.message}`; }
   }
 
   setInterval(poll, isScanning ? 3000 : 10000);

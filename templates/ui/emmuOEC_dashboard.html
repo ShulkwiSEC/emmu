@@ -68,6 +68,9 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M3 7h4M3 12h4M3 17h4M11 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="vsc-act__badge" id="aact-todos">0</span>
       </button>
+      <button class="vsc-act" data-pane="scratchpad" title="Agent Scratchpad" id="act-scratchpad">
+        <svg viewBox="0 0 24 24"><path d="M9 2H4a1 1 0 00-1 1v18a1 1 0 001 1h16a1 1 0 001-1V8l-6-6zM9 3l6 6H9V3zm-1 9h8m-8 3h8m-8 3h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
       <button class="vsc-act" data-pane="logs" title="Logs">
         <svg viewBox="0 0 24 24"><path d="M20 3H4v10c0 2.21 1.79 4 4 4h6c2.21 0 4-1.79 4-4v-3h2c1.11 0 2-.89 2-2V5c0-1.11-.89-2-2-2zm0 5h-2V5h2v3zM4 19h16v2H4z"/></svg>
       </button>
@@ -664,6 +667,41 @@ let state     = JSON.parse(document.getElementById('d-campaign').textContent);
         </div>
       </section>
 
+      <!-- ─── SCRATCHPAD ─── -->
+      <section class="vsc-pane vsc-pane--hidden" data-pane-content="scratchpad">
+        <div class="vsc-pane-hero">
+          <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Agent Scratchpad</span></div>
+          <div class="vsc-pane-hero__main">
+            <div>
+              <h2 class="vsc-pane-hero__title">🧠 Agent Scratchpad</h2>
+              <p class="vsc-pane-hero__text">The agent's persistent memory for this campaign. View, edit, or clear the scratchpad between sessions. Changes are immediately visible to the next agent run.</p>
+            </div>
+            <div class="vsc-pane-hero__stats">
+              <div class="vsc-pane-stat"><strong id="sp-size">—</strong><span>Size</span></div>
+              <div class="vsc-pane-stat"><strong id="sp-updated">—</strong><span>Last Updated</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="vsc-two-col">
+          <div class="vsc-card" style="flex:1.2">
+            <div class="vsc-card__head">
+              <span>Raw Markdown</span>
+              <div style="margin-left:auto;display:flex;gap:.5rem">
+                <button class="vsc-ctrl-btn" onclick="oecSaveScratchpad()" title="Save">💾 Save</button>
+                <button class="vsc-ctrl-btn" onclick="oecRefreshScratchpad()" title="Refresh">⟳ Refresh</button>
+                <button class="vsc-ctrl-btn vsc-ctrl-btn--danger" onclick="oecClearScratchpad()" title="Clear">🗑 Clear</button>
+              </div>
+            </div>
+            <textarea id="sp-editor" class="vsc-input vsc-input--code" style="width:100%;min-height:420px;resize:vertical;font-family:monospace;font-size:.82rem;padding:.85rem 1rem;border:none;background:transparent" placeholder="Scratchpad is empty. The agent will populate this automatically once it starts running."></textarea>
+          </div>
+          <div class="vsc-card" style="flex:1">
+            <div class="vsc-card__head">Rendered Preview</div>
+            <div id="sp-preview" class="vsc-msg__markdown" style="padding:.85rem 1rem;min-height:420px;overflow-y:auto"></div>
+          </div>
+        </div>
+        <div id="sp-status-bar" style="padding:.5rem 1rem;font-size:.75rem;color:var(--text-secondary)"></div>
+      </section>
+
       <!-- ─── AGENTS ─── -->
       <section class="vsc-pane vsc-pane--hidden" data-pane-content="agents">
         <div class="vsc-breadcrumb"><span class="vsc-breadcrumb__root">emmuOEC</span><svg viewBox="0 0 24 24" width="12" height="12" fill="var(--text-secondary)"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg><span>Entities</span></div>
@@ -821,6 +859,53 @@ const formatBytes = n => {
   const value = size / (1024 ** exp);
   return `${value >= 10 || exp === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exp]}`;
 };
+
+/* ── Scratchpad Panel (OEC) ─────────────────────────────────────── */
+async function oecLoadScratchpad() {
+  try {
+    const r = await fetch(`/api/oec/${CID}/scratchpad`);
+    const d = await r.json();
+    const editor = $('sp-editor');
+    const preview = $('sp-preview');
+    const statusBar = $('sp-status-bar');
+    const spSize = $('sp-size');
+    const spUpdated = $('sp-updated');
+    if (!editor) return;
+    editor.value = d.content || '';
+    if (preview) {
+      const md = getChatMarkdown ? getChatMarkdown() : null;
+      preview.innerHTML = md ? md.render(d.content || '_Empty scratchpad._') : `<pre>${esc(d.content || '')}</pre>`;
+    }
+    if (spSize) spSize.textContent = formatBytes((d.content || '').length);
+    if (spUpdated) spUpdated.textContent = d.last_modified ? new Date(d.last_modified * 1000).toLocaleTimeString() : '—';
+    if (statusBar) statusBar.textContent = d.content ? `Loaded from ${d.path}` : 'Scratchpad is empty for this campaign.';
+  } catch(e) {
+    const sb = $('sp-status-bar'); if(sb) sb.textContent = `Error loading scratchpad: ${e.message}`;
+  }
+}
+async function oecSaveScratchpad() {
+  const content = ($('sp-editor') || {}).value || '';
+  try {
+    const r = await fetch(`/api/oec/${CID}/scratchpad`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({content}) });
+    const d = await r.json();
+    const sb = $('sp-status-bar');
+    if (sb) sb.textContent = d.ok ? `✅ Saved at ${new Date().toLocaleTimeString()}` : `❌ ${d.error}`;
+    if (d.ok) {
+      const spSize = $('sp-size'); if(spSize) spSize.textContent = formatBytes(content.length);
+      const spUpdated = $('sp-updated'); if(spUpdated) spUpdated.textContent = new Date().toLocaleTimeString();
+    }
+  } catch(e) { const sb = $('sp-status-bar'); if(sb) sb.textContent = `Error: ${e.message}`; }
+}
+async function oecRefreshScratchpad() { await oecLoadScratchpad(); }
+async function oecClearScratchpad() {
+  if (!confirm('Clear the agent scratchpad for this campaign? This cannot be undone.')) return;
+  try {
+    const r = await fetch(`/api/oec/${CID}/scratchpad`, { method: 'DELETE' });
+    const d = await r.json();
+    if (d.ok) { const e = $('sp-editor'); if(e) e.value = ''; const p = $('sp-preview'); if(p) p.innerHTML = ''; const sb = $('sp-status-bar'); if(sb) sb.textContent = '🗑 Scratchpad cleared.'; }
+  } catch(e) { const sb = $('sp-status-bar'); if(sb) sb.textContent = `Error: ${e.message}`; }
+}
+
 let chatMarkdown = null;
 let chatMermaidStarted = false;
 let loopMermaidCounter = 0;
@@ -982,8 +1067,8 @@ function closeMobileExplorer() {
 }
 
 /* ── Tab management ── */
-const TAB_COLORS = {overview:'#3b82f6',files:'#10b981',findings:'#ef4444','finding-detail':'#fb7185',artifacts:'#f59e0b',runtime:'#a78bfa',chat:'#06b6d4',workflow:'#f97316',todos:'#14b8a6',logs:'#6b7280',agents:'#8b5cf6',settings:'#71717a'};
-const TAB_LABELS = {overview:'Overview',files:'Explorer',findings:'Findings','finding-detail':'Finding Detail',artifacts:'Artifacts',runtime:'Runtime',chat:'Chat',workflow:'Workflow',todos:'Todos',logs:'Logs',agents:'Entities',settings:'Settings'};
+const TAB_COLORS = {overview:'#3b82f6',files:'#10b981',findings:'#ef4444','finding-detail':'#fb7185',artifacts:'#f59e0b',runtime:'#a78bfa',chat:'#06b6d4',workflow:'#f97316',todos:'#14b8a6',scratchpad:'#7c3aed',logs:'#6b7280',agents:'#8b5cf6',settings:'#71717a'};
+const TAB_LABELS = {overview:'Overview',files:'Explorer',findings:'Findings','finding-detail':'Finding Detail',artifacts:'Artifacts',runtime:'Runtime',chat:'Chat',workflow:'Workflow',todos:'Todos',scratchpad:'Scratchpad',logs:'Logs',agents:'Entities',settings:'Settings'};
 
 function ensureTab(pane) {
   if(openTabs.has(pane)) return;
@@ -1014,6 +1099,7 @@ function openPane(name) {
   qsa('.vsc-mob-nav-btn[data-pane]').forEach(b=>b.classList.toggle('active',b.dataset.pane===use));
   qsa('.vsc-pane[data-pane-content]').forEach(p=>p.classList.toggle('vsc-pane--hidden',p.dataset.paneContent!==use));
   if(use==='files'){initMonaco();loadWorkspaceFiles();}
+  if(use==='scratchpad'){oecLoadScratchpad();}
   if(window.innerWidth<900) toggleMobileSidebar(false);
   const content = $('vsc-content');
   if(content && isMobile()) content.scrollTop = 0;
