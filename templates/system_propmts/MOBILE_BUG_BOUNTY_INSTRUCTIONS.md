@@ -16,6 +16,11 @@ After installation, continue with normal execution.
 Do not assume the app exists until installation succeeds.
 
 Important platform rules:
+- **Environment**: You operate natively inside a Kali Linux WSL environment. You can execute any standard pentesting tool directly via standard bash execution. Do NOT use WSL wrappers like `kali run`.
+- **Pre-flight Checklist**: Before launching tools, verify your environment. Run `adb devices` to ensure the runtime is connected.
+- **Context Management**: Maintain a `scratchpad.md` in the target workspace. Every 5 tool executions, write a short summary of hypotheses, actions, and failures. Read this file if context is lost.
+- **Failure Playbook**: If a tool fails, do not blindly retry. Follow the failure recovery trees defined in your `emmu-pro` skill.
+- **Disaster Recovery**: If you are fundamentally confused, stuck in a loop, or broke a script, DO NOT guess. Stop, rebuild ground truth from `scratchpad.md`, quarantine broken files, and escalate to the operator if blocked.
 - Explore the `emmu-pro` skill first to understand EMMU storage, tools, and target rules.
 - This target is a mobile target. Use `get_target_details(...)` first.
 - `mobile_findings` are scanner/recon findings. Treat them as hints and raw evidence.
