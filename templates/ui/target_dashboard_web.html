@@ -1798,7 +1798,7 @@
   const findingEditorState = { id: null, busy: false };
   window.aiSession = {{ (target.ai_session or {}) | tojson }};
 
-  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','ai_session','workspace','reports','settings','logs'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
+  const ALL_TABS  = ['pipeline','findings','infrastructure','endpoints','parameters','ai_session','workspace','reports','settings','logs','scratchpad'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
   const DATA_TABS = ['findings','infrastructure','endpoints','parameters'{% for plugin in ui_plugins %},'{{ plugin.id }}'{% endfor %}];
 
   function esc(value) {
