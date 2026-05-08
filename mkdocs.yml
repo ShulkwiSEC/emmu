@@ -11,7 +11,7 @@ theme:
   font:
     text: Space Grotesk
     code: JetBrains Mono
-  logo: https://github-production-user-asset-6210df.s3.amazonaws.com/173864709/589568141-289c08c6-aef3-497c-8c11-6662c9971ca5.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20260508%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260508T145313Z&X-Amz-Expires=300&X-Amz-Signature=6efa5e7f89f6d9668de2714f584cb7a8c8fb8485b53eb59653921a9b0ef528ee&X-Amz-SignedHeaders=host&response-content-type=image%2Fpng
+  logo: https://shulkwisec.github.io/emmu/static/images/logo.png
   icon:
     logo: material/shield-search
   features:
