@@ -1,0 +1,23 @@
+/* Emmu Documentation Custom Styles */
+:root {
+  --md-primary-fg-color: #000000;
+  --md-accent-fg-color: #007bff;
+}
+
+.md-header {
+  background-color: #000000;
+}
+
+.md-logo img {
+  height: 2rem;
+  width: auto;
+}
+
+/* Ensure videos are responsive */
+video {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  margin-top: 1rem;
+}

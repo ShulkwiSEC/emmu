@@ -483,53 +483,7 @@
   <!-- ══ MOBILE BOTTOM DOCK ═══════════════════════ -->
 </div>
 
-<!-- ══ MODAL — Solver Logs ══════════════════════ -->
-<div id="logsModal" class="ced-modal" role="dialog" aria-modal="true">
-  <div class="ced-modal__backdrop" onclick="stopLogPolling(); closeModal('logsModal')"></div>
-  <div class="ced-modal__box">
-    <div class="ced-modal__head">
-      <div class="ced-modal__title-row">
-        <h2 class="ced-modal__title">Solver Logs</h2>
-        <span class="ced-modal__challname" id="logChallName"></span>
-      </div>
-      <div class="ced-modal__tools">
-        <div class="ced-live-ind" id="logLiveInd">
-          <span class="ced-dot ced-dot--pulse ced-dot--green"></span>
-          <span id="logStatusText">LIVE</span>
-        </div>
-        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="scrollLogBottom()">↓ End</button>
-        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="copyLogs()">⎘ Copy</button>
-        <button class="ced-icon-btn" onclick="stopLogPolling(); closeModal('logsModal')" aria-label="Close">
-          <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
-            <path d="M1 1l11 11M12 1L1 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          </svg>
-        </button>
-      </div>
-    </div>
-    <div class="ced-log" id="logContent">
-      <span class="ced-log__ph">Initializing solver stream…</span>
-    </div>
-    <div class="ced-modal__foot">
-      <div class="ced-operator-box">
-        <div class="ced-operator-box__head">
-          <strong>Operator Assist</strong>
-          <span>Send hints, questions, or next steps to the solver.</span>
-        </div>
-        <div class="ced-operator-box__row">
-          <textarea
-            id="operatorMessageInput"
-            class="ced-input ced-operator-box__input"
-            placeholder="Tell the solver what you found, ask it to test a path, or give a precise hint…"
-            rows="3"
-          ></textarea>
-          <button class="ced-btn ced-btn--primary" id="operatorMessageBtn" onclick="sendOperatorMessage()">
-            Send To Solver
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
+
 
 <!-- ══════════════════════════════════════════════
      STYLES
@@ -1605,10 +1559,12 @@
   display: none;
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 10000;
   align-items: center;
   justify-content: center;
   padding: 1.25rem;
+  width: 100%;
+  height: 100%;
 }
 .ced-modal[style*="flex"] { display: flex !important; }
 .ced-modal__backdrop {
@@ -1624,16 +1580,16 @@
   border-radius: var(--ced-card-r);
   width: 100%;
   max-width: 940px;
-  max-height: 90vh;
+  max-height: calc(100vh - 2.5rem);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow: 0 40px 100px -20px rgba(0,0,0,.8);
-  animation: ced-pop .2s var(--_ease);
+  animation: ced-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes ced-pop {
-  from { opacity: 0; transform: translateY(-14px) scale(.97); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: scale(0.96) translateY(12px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 .ced-modal__head {
   display: flex;
@@ -2389,4 +2345,54 @@
     runtimeInterval = setInterval(loadRuntime, 5000);
   });
 </script>
+{% endblock %}
+
+{% block modals %}
+<!-- ══ MODAL — Solver Logs ══════════════════════ -->
+<div id="logsModal" class="ced-modal" role="dialog" aria-modal="true">
+  <div class="ced-modal__backdrop" onclick="stopLogPolling(); closeModal('logsModal')"></div>
+  <div class="ced-modal__box">
+    <div class="ced-modal__head">
+      <div class="ced-modal__title-row">
+        <h2 class="ced-modal__title">Solver Logs</h2>
+        <span class="ced-modal__challname" id="logChallName"></span>
+      </div>
+      <div class="ced-modal__tools">
+        <div class="ced-live-ind" id="logLiveInd">
+          <span class="ced-dot ced-dot--pulse ced-dot--green"></span>
+          <span id="logStatusText">LIVE</span>
+        </div>
+        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="scrollLogBottom()">↓ End</button>
+        <button class="ced-btn ced-btn--ghost ced-btn--xs" onclick="copyLogs()">⎘ Copy</button>
+        <button class="ced-icon-btn" onclick="stopLogPolling(); closeModal('logsModal')" aria-label="Close">
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+            <path d="M1 1l11 11M12 1L1 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="ced-log" id="logContent">
+      <span class="ced-log__ph">Initializing solver stream…</span>
+    </div>
+    <div class="ced-modal__foot">
+      <div class="ced-operator-box">
+        <div class="ced-operator-box__head">
+          <strong>Operator Assist</strong>
+          <span>Send hints, questions, or next steps to the solver.</span>
+        </div>
+        <div class="ced-operator-box__row">
+          <textarea
+            id="operatorMessageInput"
+            class="ced-input ced-operator-box__input"
+            placeholder="Tell the solver what you found, ask it to test a path, or give a precise hint…"
+            rows="3"
+          ></textarea>
+          <button class="ced-btn ced-btn--primary" id="operatorMessageBtn" onclick="sendOperatorMessage()">
+            Send To Solver
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}

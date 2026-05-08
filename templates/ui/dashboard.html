@@ -278,42 +278,7 @@
 </section>
 
 
-<!-- ═══════════════════════════════════════════
-     REPORT DETAIL MODAL
-═══════════════════════════════════════════ -->
-<div id="bb-report-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="bb-modal-title">
-  <div class="d-modal__backdrop" onclick="bbCloseModal()"></div>
-  <div class="d-modal__box">
-    <div class="d-modal__hd">
-      <h3 id="bb-modal-title">Report Detail</h3>
-      <button class="d-modal__close" onclick="bbCloseModal()" aria-label="Close">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
-      </button>
-    </div>
-    <div id="bb-modal-body" class="d-modal__body">Loading…</div>
-  </div>
-</div>
 
-<!-- Submit Confirm Modal -->
-<div id="bb-confirm-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true">
-  <div class="d-modal__backdrop" onclick="bbCloseConfirm()"></div>
-  <div class="d-modal__box d-modal__box--sm">
-    <div class="d-modal__hd d-modal__hd--warn">
-      <h3>Confirm Submission</h3>
-      <button class="d-modal__close" onclick="bbCloseConfirm()" aria-label="Close">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
-      </button>
-    </div>
-    <div class="d-modal__body">
-      <p>You are about to submit this report to <strong id="bb-confirm-platform"></strong>.</p>
-      <p style="color:var(--text-secondary);font-size:.82rem;margin-top:.5rem">This action cannot be undone. The report will be sent to the bug bounty platform immediately.</p>
-      <div class="d-modal__actions">
-        <button class="d-modal-btn d-modal-btn--cancel" onclick="bbCloseConfirm()">Cancel</button>
-        <button class="d-modal-btn d-modal-btn--confirm" id="bb-confirm-btn">Authorize Submission</button>
-      </div>
-    </div>
-  </div>
-</div>
 
 
 <!-- ═══════════════════════════════════════════
@@ -825,11 +790,13 @@
 .d-modal {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: 1.5rem;
+  width: 100%;
+  height: 100%;
 }
 .d-modal__backdrop {
   position: fixed;
@@ -840,17 +807,22 @@
 }
 .d-modal__box {
   position: relative;
-  z-index: 1;
+  z-index: 10002;
   width: 100%;
   max-width: 620px;
-  max-height: 85vh;
+  max-height: calc(100vh - 3rem);
   border-radius: var(--radius-lg);
-  border: 1px solid rgba(255,255,255,.1);
+  border: 1px solid rgba(255,255,255,0.12);
   background: #0e0e12;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0,0,0,.8);
+  box-shadow: 0 30px 90px rgba(0,0,0,0.9);
+  animation: modal-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes modal-pop {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 .d-modal__box--sm { max-width: 420px; }
 .d-modal__hd {
@@ -1129,4 +1101,43 @@
   });
 </script>
 
+{% endblock %}
+
+{% block modals %}
+<!-- ═══════════════════════════════════════════
+     REPORT DETAIL MODAL
+═══════════════════════════════════════════ -->
+<div id="bb-report-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="bb-modal-title">
+  <div class="d-modal__backdrop" onclick="bbCloseModal()"></div>
+  <div class="d-modal__box">
+    <div class="d-modal__hd">
+      <h3 id="bb-modal-title">Report Detail</h3>
+      <button class="d-modal__close" onclick="bbCloseModal()" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      </button>
+    </div>
+    <div id="bb-modal-body" class="d-modal__body">Loading…</div>
+  </div>
+</div>
+
+<!-- Submit Confirm Modal -->
+<div id="bb-confirm-modal" class="d-modal" style="display:none;" role="dialog" aria-modal="true">
+  <div class="d-modal__backdrop" onclick="bbCloseConfirm()"></div>
+  <div class="d-modal__box d-modal__box--sm">
+    <div class="d-modal__hd d-modal__hd--warn">
+      <h3>Confirm Submission</h3>
+      <button class="d-modal__close" onclick="bbCloseConfirm()" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      </button>
+    </div>
+    <div class="d-modal__body">
+      <p>You are about to submit this report to <strong id="bb-confirm-platform"></strong>.</p>
+      <p style="color:var(--text-secondary);font-size:.82rem;margin-top:.5rem">This action cannot be undone. The report will be sent to the bug bounty platform immediately.</p>
+      <div class="d-modal__actions">
+        <button class="d-modal-btn d-modal-btn--cancel" onclick="bbCloseConfirm()">Cancel</button>
+        <button class="d-modal-btn d-modal-btn--confirm" id="bb-confirm-btn">Authorize Submission</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}

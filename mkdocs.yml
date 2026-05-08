@@ -11,6 +11,7 @@ theme:
   font:
     text: Space Grotesk
     code: JetBrains Mono
+  logo: https://github-production-user-asset-6210df.s3.amazonaws.com/173864709/589568141-289c08c6-aef3-497c-8c11-6662c9971ca5.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20260508%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260508T145313Z&X-Amz-Expires=300&X-Amz-Signature=6efa5e7f89f6d9668de2714f584cb7a8c8fb8485b53eb59653921a9b0ef528ee&X-Amz-SignedHeaders=host&response-content-type=image%2Fpng
   icon:
     logo: material/shield-search
   features:
@@ -52,27 +53,31 @@ markdown_extensions:
 plugins:
   - search
 extra_css:
-  - assets/stylesheets/emmu.css
+  - static/stylesheets/emmu.css
 extra_javascript:
   - https://unpkg.com/mermaid@10/dist/mermaid.min.js
-  - assets/javascripts/mermaid-init.js
+  - static/javascripts/mermaid-init.js
 nav:
   - Home: index.md
-  - Product:
-      - Positioning and Business Model: product/positioning.md
-      - Feature Overview: product/features.md
-      - Branding, Founder, and Media: product/brand-founder-media.md
-  - Getting Started:
-      - Installation: getting-started/installation.md
-      - Configuration: getting-started/configuration.md
-      - Running emmu: getting-started/running-emmu.md
-  - Platform:
-      - Architecture: platform/architecture.md
-      - Agents, Bridges, and MCP: platform/bridges-mcp.md
-      - Web Bug Bounty: platform/web-bug-bounty.md
-      - Mobile Bug Bounty: platform/mobile-bug-bounty.md
-      - emmuOEC: platform/emmuoec.md
-      - CTF Manager: platform/ctf-manager.md
-      - Workflows, UI, and Management: platform/workflows-ui-management.md
-  - Operations:
-      - Data, Security, and Extensibility: operations/data-security-extensibility.md
+  - Setup:
+      - Installation: setup/installation.md
+      - Configuration: setup/configuration.md
+      - Quickstart: setup/quickstart.md
+  - Core Architecture:
+      - Orchestrator: core/orchestrator.md
+      - Agents: core/agents.md
+      - Memory: core/memory.md
+  - Modules & Integrations:
+      - MCP Utilities: modules/mcp_utilities.md
+      - Bug Bounty Platforms: modules/bug_bounty_platforms.md
+      - Discord C2: modules/discord_c2.md
+  - Operations (Red Teaming):
+      - emmuOEC: operations/emmu_oec.md
+      - CTF Manager: operations/ctf_manager.md
+      - Autonomous Bounty: operations/autonomous_bounty.md
+  - Development:
+      - New Agent: development/new_agent.md
+      - Custom Playbooks: development/custom_playbooks.md
+  - Showcases:
+      - Demonstrations: showcases/demonstrations.md
+      - CTF Writeups: showcases/ctf_writeups.md

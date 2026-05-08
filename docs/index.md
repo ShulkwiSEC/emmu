@@ -1,161 +1,100 @@
-# emmu Documentation
+# 🪶 emmu — Autonomous Cyber AI Bridge
+**emmu** (Enhanced MCP Utilities) is a premium, high-performance automation bridge for **Cybersecurity AI (CAI)**. It transforms the Deepmind CAI engine into a modular, production-ready automation stack designed for rapid red teaming, autonomous bug bounty hunting, and mission execution.
 
-<div class="hero-grid">
-  <div class="hero-panel">
-    <div class="eyebrow">Autonomous Cyber AI Platform</div>
-    <h1>emmu is a security operations control plane for AI-driven bug bounty, white-box review, and CTF automation.</h1>
-    <p class="soft">
-      This documentation replaces the older loose markdown set with a single MkDocs + Material site.
-      It covers product positioning, setup, architecture, workflows, UI management, agents, bridges,
-      emmuOEC, bug bounty operations, CTF workflows, media, and founder context.
-    </p>
-    <p>
-      emmu combines a local-first operator experience with orchestrated AI agents, external bridges,
-      MCP tools, persistent workspaces, and a web dashboard that can manage targets, campaigns,
-      missions, writeups, integrations, and runtime activity.
-    </p>
-  </div>
-  <div class="hero-panel">
-    <div class="eyebrow">Identity</div>
-    <p><strong>Name:</strong> emmu</p>
-    <p><strong>Expansion:</strong> Enhanced MCP Utilities</p>
-    <p><strong>Modes:</strong> Bug bounty, mobile analysis, emmuOEC, CTF, missions, and AI operations</p>
-    <p><strong>Interfaces:</strong> CLI, API server, Web UI, Discord, Telegram, writeups, and public docs</p>
-    <p><strong>Founder:</strong> <span class="founder-chip">@shulkwisec</span></p>
-  </div>
-</div>
+|  |  |
+|---------------|---------|
+|<img src="static/images/header2.gif" height="350px" />|<img src="static/images/header1.png" height="350px" />|
 
-<div class="metric-strip">
-  <div class="metric-card">
-    <div class="metric-value">4</div>
-    <div class="metric-label">Primary operating surfaces</div>
-  </div>
-  <div class="metric-card">
-    <div class="metric-value">3</div>
-    <div class="metric-label">Major execution families</div>
-  </div>
-  <div class="metric-card">
-    <div class="metric-value">5+</div>
-    <div class="metric-label">Management domains</div>
-  </div>
-  <div class="metric-card">
-    <div class="metric-value">1</div>
-    <div class="metric-label">Unified documentation site</div>
-  </div>
-</div>
+---
 
-## What emmu covers
+## The AI Bridge Philosophy
 
-- Web bug bounty target onboarding, recon, analysis, findings, exports, and workspace control.
-- Mobile APK-oriented analysis with decompile-first flows, reusable source workspaces, structured findings, and an opt-in autonomous runtime lab with redroid or physical-device execution plus live dashboard preview.
-- emmuOEC campaign-oriented white-box and executable assessment with loops, runtime validation, and exploit/report lifecycle support.
-- Bug bounty reporting platform with autonomous report generation (draft), staging for review, and platform-specific submission (HackerOne/Intigriti) with human-gate controls.
-- CTF event orchestration with solver workflows, bridge collaboration, leaderboard tracking, flag verification, and Discord logging.
-- Agent management, MCP server exposure, bridge backend overrides, local LLM profiles, environment editing, logs, and integrations.
+> [!NOTE]
+> **The Problem:** External LLM models (like Claude, Codex, or Gemini-CLI) operate in isolation and cannot natively interface with complex cybersecurity toolchains, debuggers, or CTF environments. 
+> 
+> **The Solution:** Emmu acts as a **Synchronous Orchestrator and MCP Bridge**. It translates high-level AI reasoning into low-level execution by adopting internal Python functions and exposing them to external models, providing them with over 50 specific cybersecurity tools.
 
-## System view
+Emmu is not just a script; it is an **Enterprise-Grade AI Framework**. By enforcing strict Planner-Reviewer loops, isolating execution into specialized agents, and persisting state across a persistent Scratchpad memory, Emmu eliminates LLM hallucination and enables true autonomous operations.
+
+---
+
+## Core Capabilities
+
+Emmu operationalizes AI through three distinct modes:
+
+1. **[emmuOEC (Campaign-Centric Analysis)](operations/emmu_oec.md)**  
+   A loop-based static analysis engine designed for auditing source code, binaries, and APKs with reviewer-gated findings.
+2. **[CTF Event Orchestrator](operations/ctf_manager.md)**  
+   A live event manager capable of ingesting CTF challenges, managing custom prompts via the `prompt_engine`, solving via playbooks, and verifying flags natively.
+3. **[Autonomous Bug Bounty](operations/autonomous_bounty.md)**  
+   Multi-phase pipelines (Recon -> Discovery -> Analysis) for Web and Mobile pentesting, connected natively to HackerOne and Intigriti.
+
+---
+
+## Architecture at a Glance
+
+The following diagram illustrates how user requests flow through Emmu's non-blocking orchestrator and are executed by the specialized AI workforce.
 
 ```mermaid
-flowchart TD
-    operator[Operator]
-    ui[Web UI]
-    cli[CLI]
-    api[FastAPI Bridge]
-    orchestrator[Orchestrator]
-    agents[Internal Agents]
-    bridges[External Bridges]
-    mcps[MCP Servers]
-    targets[Bug Bounty Targets]
-    oec[emmuOEC Campaigns]
-    ctf[CTF Events]
-    workspaces[Workspace and DB]
+graph LR
+    %% External Interfaces
+    subgraph Interfaces["External Models & Interfaces"]
+        A[Gemini CLI]
+        B[Claude / Codex]
+        C[Web Dashboard]
+    end
 
-    operator --> ui
-    operator --> cli
-    ui --> orchestrator
-    cli --> orchestrator
-    api --> orchestrator
-    orchestrator --> agents
-    orchestrator --> bridges
-    agents --> mcps
-    bridges --> mcps
-    orchestrator --> targets
-    orchestrator --> oec
-    orchestrator --> ctf
-    targets --> workspaces
-    oec --> workspaces
-    ctf --> workspaces
+    %% Emmu Core
+    subgraph Emmu["Emmu AI Orchestration Core"]
+        D((MCP Bridge))
+        E{Synchronous Orchestrator}
+        F[(Specialists & Tools)]
+        
+        D -->|Routes Prompts| E
+        E -->|Executes Native Functions| F
+    end
+    
+    A --> D
+    B --> D
+    C --> E
+
+    %% Styling
+    classDef ext fill:#2d3436,stroke:#74b9ff,stroke-width:2px,color:#fff;
+    classDef core fill:#0984e3,stroke:#fff,stroke-width:2px,color:#fff;
+    class A,B,C ext;
+    class D,E,F core;
 ```
 
-## Documentation map
+---
 
-<div class="card-grid">
-  <div class="doc-card">
-    <h3>Product</h3>
-    <p>Positioning, business model framing, feature coverage, branding, founder context, and demo media.</p>
-  </div>
-  <div class="doc-card">
-    <h3>Getting Started</h3>
-    <p>Install, configure, launch, and deploy emmu in local, web, and Docker-backed modes.</p>
-  </div>
-  <div class="doc-card">
-    <h3>Platform</h3>
-    <p>Architecture, agents, bridges, MCP, web bug bounty, mobile workflows, emmuOEC, CTF, and management UI.</p>
-  </div>
-  <div class="doc-card">
-    <h3>Operations</h3>
-    <p>Workspace layout, security posture, persistence, integrations, and extensibility guidance.</p>
-  </div>
-</div>
+## Documentation Index
 
-## Quick start
+Explore the framework architecture and setup guides below to understand how Emmu operates at scale.
 
-```bash
-git clone https://github.com/ShulkwiSEC/emmu.git
-cd emmu
-pip install -r requirements.txt
-pip install -e ./cai
-cp .env.example .env
-python run.py --web
-```
+### 1. Getting Started
+- [Installation & Deployment](setup/installation.md)
+- [Environment & Configuration](setup/configuration.md)
+- [Quick Start Guide](setup/quickstart.md)
 
-Key runtime endpoints after launch:
+### 2. Core Architecture
+- [The Synchronous Orchestrator](core/orchestrator.md)
+- [Agent Specialists (The Workforce)](core/agents.md)
+- [State Persistence & Memory](core/memory.md)
 
-- `http://localhost:5000/` for the public landing page
-- `http://localhost:5000/login` for the protected operator UI
-- `http://localhost:5000/docs/` for this public documentation site
-- `http://localhost:8765/` for the API server default port when `--web` is used
+### 3. Modules & Integrations
+- [Model Context Protocol (MCP) Utilities](modules/mcp_utilities.md)
+- [Bug Bounty Platforms (H1/Intigriti)](modules/bug_bounty_platforms.md)
+- [Discord Command & Control (C2)](modules/discord_c2.md)
 
-## Core code landmarks
+### 4. Operations (Red Teaming)
+- [emmuOEC Mode](operations/emmu_oec.md)
+- [Live CTF Orchestration](operations/ctf_manager.md)
+- [Autonomous Bug Bounty Pipelines](operations/autonomous_bounty.md)
 
-| Area | Primary files |
-| --- | --- |
-| Launch and mode selection | `run.py`, `core/app.py`, `core/ui.py` |
-| Config and persistence | `core/core/config.py`, `core/core/database.py` |
-| Orchestration and routing | `core/core/orchestrator.py`, `core/core/router.py`, `core/core/manager.py` |
-| Web bug bounty | `core/bugbounty/targets.py`, `core/bugbounty/web/scanner/pipeline.py` |
-| Mobile bug bounty | `core/bugbounty/mobile/pipeline.py`, `core/bugbounty/mobile/ai_workflow.py`, `core/bugbounty/mobile/lab_runtime.py` |
-| emmuOEC | `core/emmuOEC/manager.py`, `core/emmuOEC/pipeline.py` |
-| CTF | `core/ctf/manager.py`, `core/ctf/prompt_engine.py`, `core/ctf/playbooks.py` |
-| Agent and bridge layer | `core/emmu/agents/factory.py`, `core/core/bridges/manager.py` |
+### 5. Extending the Platform
+- [Building Custom Agents](development/new_agent.md)
+- [Writing Playbooks](development/custom_playbooks.md)
 
-## Public brand assets
-
-<div class="media-grid">
-  <div class="media-card">
-    <h3>Primary Logo</h3>
-    <img class="image-frame" src="/static/images/logo.png" alt="emmu logo">
-  </div>
-  <div class="media-card">
-    <h3>Platform Preview</h3>
-    <video class="video-frame" controls preload="metadata">
-      <source src="/static/videos/emmu.mp4" type="video/mp4">
-    </video>
-  </div>
-</div>
-
-## Read this next
-
-1. Start with [Positioning and Business Model](product/positioning.md) if you need the product story and business framing.
-2. Move to [Installation](getting-started/installation.md), [Configuration](getting-started/configuration.md), and [Running emmu](getting-started/running-emmu.md) for setup.
-3. Use the platform section for subsystem-specific operational detail: bug bounty, mobile, emmuOEC, CTF, and management.
+### 6. Showcases & Demonstrations
+- [Framework Demonstrations](showcases/demonstrations.md)
+- [Automated Technical Writeups](showcases/ctf_writeups.md)
