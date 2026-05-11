@@ -1428,6 +1428,10 @@
         }
         .ws-editor-body { flex:1; position:relative; overflow:hidden; min-height:0; }
         #ws-monaco { width:100%; height:100%; }
+        #ws-preview { width:100%; height:100%; overflow:auto; background:#fff; color:#000; padding:1.5rem; display:none; position:relative; z-index:5; }
+        #ws-preview.preview-dark { background:#0d0d12; color:#fff; }
+        #ws-preview img, #ws-preview video { max-width:100%; max-height:100%; object-fit:contain; display:block; margin:auto; }
+        #ws-preview iframe { width:100%; height:100%; border:none; }
         .ws-empty-msg { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--text-secondary); gap:.6rem; pointer-events:none; }
         .ws-statusbar { background:#111118; border-top:1px solid var(--border); padding:.28rem .8rem; display:flex; align-items:center; gap:.6rem; flex-shrink:0; }
         .ws-spath { font-family:"Space Mono",monospace; font-size:.58rem; color:var(--text-secondary); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1490,6 +1494,7 @@
             </div>
             <div class="ws-editor-body">
               <div id="ws-monaco"></div>
+              <div id="ws-preview"></div>
               <div class="ws-empty-msg" id="ws-empty-msg">
                 <div style="font-size:2.5rem;opacity:.1;">&#128194;</div>
                 <div style="font-family:'Space Mono',monospace;font-size:.72rem;">Select a file from the explorer</div>
@@ -1497,6 +1502,7 @@
             </div>
             <div class="ws-statusbar">
               <span class="ws-spath" id="ws-cur-path">&#8212;</span>
+              <button class="btn btn-outline btn-sm" id="ws-preview-btn" onclick="wsPreview()" title="Preview file">👁 Preview</button>
               <button class="btn btn-outline btn-sm" onclick="wsSave()">&#128190; Save</button>
               <button class="btn btn-outline btn-sm" onclick="wsRun()">&#9654; Run</button>
             </div>
@@ -2603,6 +2609,15 @@
     document.getElementById('ws-cur-path').textContent = path;
     document.querySelectorAll('.ws-entry').forEach(el => el.classList.remove('ws-entry--active'));
     document.getElementById('ws-empty-msg').style.display = 'none';
+
+    // Reset preview state when opening a new file
+    const previewEl = document.getElementById('ws-preview');
+    const monacoEl = document.getElementById('ws-monaco');
+    const previewBtn = document.getElementById('ws-preview-btn');
+    if (previewEl) previewEl.style.display = 'none';
+    if (monacoEl) monacoEl.style.display = 'block';
+    if (previewBtn) previewBtn.innerHTML = '👁 Preview';
+
     try {
       const r = await fetch(`${WS_API}/file-content?path=${encodeURIComponent(path)}`);
       if (!r.ok) throw new Error('Cannot read file');
@@ -2616,6 +2631,52 @@
       wsOpenTabs[path] = true;
       wsRenderTabs();
     } catch (e) { alert(e.message); }
+  }
+
+  async function wsPreview() {
+    if (!wsCurPath) return;
+    const previewEl = document.getElementById('ws-preview');
+    const monacoEl = document.getElementById('ws-monaco');
+    const btn = document.getElementById('ws-preview-btn');
+    if (!previewEl || !monacoEl || !btn) return;
+
+    if (previewEl.style.display === 'block') {
+      previewEl.style.display = 'none';
+      monacoEl.style.display = 'block';
+      btn.innerHTML = '👁 Preview';
+      return;
+    }
+
+    previewEl.style.display = 'block';
+    monacoEl.style.display = 'none';
+    btn.innerHTML = '📝 Edit';
+
+    const ext = (wsCurPath.split('.').pop() || '').toLowerCase();
+    const rawUrl = `${WS_API}/raw-file?path=${encodeURIComponent(wsCurPath)}`;
+
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+      previewEl.classList.add('preview-dark');
+      previewEl.innerHTML = `<img src="${rawUrl}" alt="Preview">`;
+    } else if (['mp4', 'webm', 'ogg'].includes(ext)) {
+      previewEl.classList.add('preview-dark');
+      previewEl.innerHTML = `<video controls autoplay loop src="${rawUrl}"></video>`;
+    } else if (ext === 'html') {
+      previewEl.classList.remove('preview-dark');
+      previewEl.innerHTML = `<iframe src="${rawUrl}" sandbox="allow-scripts allow-same-origin"></iframe>`;
+    } else if (ext === 'md') {
+      previewEl.classList.remove('preview-dark');
+      try {
+        const r = await fetch(rawUrl);
+        const text = await r.text();
+        previewEl.innerHTML = `<div class="report-markdown">${renderReportMarkdown(text)}</div>`;
+      } catch (e) { previewEl.innerHTML = `<div class="empty-state">Failed to render Markdown: ${e.message}</div>`; }
+    } else if (ext === 'pdf') {
+       previewEl.classList.remove('preview-dark');
+       previewEl.innerHTML = `<iframe src="${rawUrl}"></iframe>`;
+    } else {
+      previewEl.classList.remove('preview-dark');
+      previewEl.innerHTML = `<div class="empty-state">No rich preview for .${ext} files. Viewing as text in editor is recommended.</div>`;
+    }
   }
 
   // Language dot color per extension
