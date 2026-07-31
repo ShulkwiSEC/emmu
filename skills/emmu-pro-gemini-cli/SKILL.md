@@ -1,5 +1,5 @@
 ---
-name: emmu-pro
+name: emmu-pro-gemini-cli
 description: Use when working inside the EMMU repository or operating EMMU agents, scanners, targets, campaigns, dashboards, MCP tools, missions, notifications, or Kali-assisted bug bounty workflows. This skill provides the repo-specific operating model, tool routing rules, storage rules, and complete file map needed to work correctly in EMMU.
 ---
 

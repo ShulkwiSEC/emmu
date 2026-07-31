@@ -43,8 +43,22 @@ make up-ctf-sandbox
 ```
 See `docker-compose.ctf-sandbox.yml` for the security tradeoff (root-equivalent host access) before enabling this.
 
+The `claude-code`/`codex`/`gemini` bridges (`core/core/bridges/*.py`) authenticate either via an API key in `.env` (`ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/`GEMINI_API_KEY`, billed per-token) or, if you'd rather use an existing Claude Pro/Max, ChatGPT, or Google subscription, by sharing your host's already-logged-in CLI session:
+```bash
+make up-bridge-auth
+```
+This requires having logged into each CLI **on the host first** (e.g. run `claude` once, `codex login`, `gemini auth login`) — see `docker-compose.bridge-auth.yml`, which only shares the specific credential file for CLIs you've actually enabled there.
+
+If you're actively editing `templates/`/`static/` and want changes to appear without rebuilding or restarting:
+```bash
+make up-dev
+```
+This bind-mounts both directories into the container; Jinja's auto-reload (already enabled in `core/ui.py`) picks up the change on your next page refresh.
+
 > [!NOTE]
 > Once the containers are running, the Web Management UI will be accessible at `http://localhost:5000`.
+
+Project-level skills (see [skills.sh](https://skills.sh)) for the `claude-code`/`codex`/`gemini-cli` bridges are installed automatically as part of the image build (`make skills` runs inside the Dockerfile) — no separate step needed for Docker deployments.
 
 Other useful targets: `make logs`, `make shell`, `make down`, `make test`. Run `make build-ctf-sandbox` once if you want the CTF sandbox image (`emmu-ctf-sandbox`) built locally.
 
@@ -64,20 +78,15 @@ cd emmu
 uv sync
 ```
 
-### Step 2: Install MCP Servers and Custom Skills
-Emmu requires its custom skills and agents to be copied into your local AI configuration directories (such as `~/.claude/` or `~/.gemini/`).
+### Step 2: Install Skills
+
+Emmu's `skills/` directory (the emmu-pro bridge skills plus ~90 security-technique skills) is installed via [skills.sh](https://skills.sh) (`npx skills`), which writes them **project-locally** (`.claude/skills/`, `.agents/skills/`) rather than into your home directory:
 
 ```bash
-# Copy Skills
-cp -r skills/emmu-pro/claude/* ~/.claude/skills/emmu-pro/
-cp -r skills/emmu-pro/codex/* ~/.codex/skills/emmu-pro/
-cp -r skills/emmu-pro/gemini-cli/* ~/.gemini/skills/emmu-pro/
-
-# Copy Agents
-cp -r agents/emmu-pro/claude/* ~/.claude/agents/emmu-pro/
-cp -r agents/emmu-pro/codex/* ~/.codex/agents/emmu-pro/
-cp -r agents/emmu-pro/gemini-cli/* ~/.gemini/agents/emmu-pro/
+make skills
 ```
+
+This requires Node.js/npx on the host. See the `skills` target in the `Makefile` if you want to see or customize exactly what it installs and where.
 
 > [!WARNING]
 > If you are running Emmu locally inside Windows WSL, you may encounter timeouts when the system sleeps. To keep the LxssManager alive, run the following in an elevated Windows command prompt:

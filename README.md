@@ -266,7 +266,7 @@ make setup   # bootstraps .env and mcp.json from the example templates
 make up
 ```
 
-Optional: `make up-local-llm` also starts a local Ollama model server; `make up-ctf-sandbox` gives the container access to the host Docker socket so the CTF sandbox feature works (see `docker-compose.ctf-sandbox.yml` for the security tradeoff first).
+Optional: `make up-local-llm` also starts a local Ollama model server; `make up-ctf-sandbox` gives the container access to the host Docker socket so the CTF sandbox feature works (see `docker-compose.ctf-sandbox.yml` for the security tradeoff first); `make up-bridge-auth` shares your already-logged-in `claude`/`codex`/`gemini` CLI sessions with the container so the bridges ride on an existing subscription instead of a separate API key (log into each CLI on the host first — see `docker-compose.bridge-auth.yml`). Project-level skills for the `claude-code`/`codex`/`gemini-cli` bridges (via [skills.sh](https://skills.sh)) are baked into the image automatically — no separate step needed. If you're editing `templates/`/`static/`, `make up-dev` bind-mounts them so changes appear on refresh with no rebuild (Jinja auto-reload is already on).
 
 After deployment, the web dashboard is available at:
 
@@ -285,13 +285,10 @@ git clone https://github.com/ShulkwiSEC/emmu.git
 cd emmu
 uv sync
 
-# Optional: install the emmu-pro skills/agents into your AI CLI config dirs
-cp -r skills/emmu-pro/claude/* ~/.claude/skills/emmu-pro/
-cp -r skills/emmu-pro/codex/* ~/.codex/skills/emmu-pro/
-cp -r skills/emmu-pro/gemini-cli/* ~/.gemini/skills/emmu-pro/
-cp -r agents/emmu-pro/claude/* ~/.claude/agents/emmu-pro/
-cp -r agents/emmu-pro/codex/* ~/.codex/agents/emmu-pro/
-cp -r agents/emmu-pro/gemini-cli/* ~/.gemini/agents/emmu-pro/
+# Optional: install this repo's skills project-locally (.claude/skills/,
+# .agents/skills/) for the claude-code/codex/gemini-cli bridges, via
+# skills.sh (https://skills.sh) - requires Node.js/npx.
+make skills
 ```
 
 ### Configuration

@@ -1,0 +1,17 @@
+# Opt-in override for live frontend editing: bind-mounts templates/ and
+# static/ into the running container so host edits appear immediately.
+# core/ui.py already sets TEMPLATES_AUTO_RELOAD=True and
+# app.jinja_env.auto_reload=True, so Jinja re-reads a template the moment
+# its mtime changes - no rebuild, no restart, just save the file and
+# refresh the page.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# or:
+#   make up-dev
+
+services:
+  emmu:
+    volumes:
+      - ./templates:/app/templates
+      - ./static:/app/static

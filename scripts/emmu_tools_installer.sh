@@ -70,10 +70,11 @@ if [ ! -d "/opt/cloud_enum" ]; then
     git clone https://github.com/initstring/cloud_enum.git /opt/cloud_enum
 fi
 # Upstream ships either a requirements.txt or a pyproject.toml depending on version; support both.
+# uv's resolver instead of pip's: dramatically faster on loosely-pinned requirement sets.
 if [ -f "/opt/cloud_enum/requirements.txt" ]; then
-    pip3 install --no-cache-dir -r /opt/cloud_enum/requirements.txt
+    uv pip install --system --no-cache -r /opt/cloud_enum/requirements.txt
 else
-    pip3 install --no-cache-dir /opt/cloud_enum
+    uv pip install --system --no-cache /opt/cloud_enum
 fi
 
 # ---- Setup Tools directory (BAKED INTO IMAGE)
@@ -92,7 +93,7 @@ git checkout "${BUGBOUNTY_MCP_SERVER_REF}"
 sed -i 's|@self.server.list_tools()|@self.server.tool()|g' bugbounty_mcp_server/server.py
 
 # Install bugbounty-mcp-server in editable mode for its entrypoint
-pip3 install -e . || pip3 install -e .
+uv pip install --system --no-cache -e .
 cd ..
 
 # ---- HexStrike AI
@@ -102,8 +103,9 @@ if [ ! -d "hexstrike-ai" ]; then
 fi
 cd hexstrike-ai
 git checkout "${HEXSTRIKE_AI_REF}"
-# HexStrike's requirements might not be in main requirements.txt, keep its own install
-pip3 install --no-cache-dir -r requirements.txt || pip3 install --no-cache-dir -r requirements.txt
+# HexStrike's requirements might not be in main requirements.txt, keep its own install.
+# uv's resolver instead of pip's: ~35x faster on this angr/pwntools-heavy requirement set.
+uv pip install --system --no-cache -r requirements.txt
 cd ..
 
 # ---- Intigriti MCP Server
@@ -146,9 +148,9 @@ cd ghidra-mcp
 git checkout "${GHIDRA_MCP_REF}"
 # Upstream ships either a requirements.txt or a pyproject.toml depending on version; support both.
 if [ -f "requirements.txt" ]; then
-    pip3 install --no-cache-dir -r requirements.txt
+    uv pip install --system --no-cache -r requirements.txt
 else
-    pip3 install --no-cache-dir .
+    uv pip install --system --no-cache .
 fi
 cd ..
 

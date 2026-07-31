@@ -1,5 +1,5 @@
 ---
-name: emmu-pro
+name: emmu-pro-codex
 description: EMMU Pro workflow skill. Enforces strict deterministic workflows, advanced context management, and pre-flight health checks for Bug Bounty, CTF, and Code Analysis tasks.
 ---
 

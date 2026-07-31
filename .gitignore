@@ -258,6 +258,9 @@ pentestperf
 venv*
 
 .claude
+# skills.sh project-level installs (generated from skills/ via `make skills`)
+.agents/skills/
+.codex/skills/
 data/
 
 # ignore dev files

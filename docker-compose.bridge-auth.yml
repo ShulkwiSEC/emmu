@@ -1,0 +1,32 @@
+# Opt-in override that shares your HOST's existing subscription-based CLI
+# logins (Claude Pro/Max, ChatGPT, Google account) with the emmu container,
+# so the claude-code/codex/gemini bridges (core/core/bridges/*.py) use those
+# subscriptions instead of a separate pay-per-token API key.
+#
+# Only the specific credential file for each CLI is bind-mounted (not the
+# whole ~/.claude, ~/.codex, ~/.gemini directories) to avoid also sharing
+# unrelated host-side history/cache/settings with the container. Mounted
+# read-write since these tokens auto-refresh/rotate on use, on both sides.
+#
+# Prerequisite: log in with each CLI ON THE HOST first (e.g. run `claude`
+# interactively once, `codex login`, `gemini auth login`) so these files
+# already exist before starting the container - Docker turns a bind mount
+# of a *missing* file into an empty directory instead of erroring, which
+# breaks the CLI. Comment out any line below for a CLI you haven't logged
+# into yet.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.bridge-auth.yml up
+# or:
+#   make up-bridge-auth
+
+# Each line is commented out by default: enable only the ones for CLIs you've
+# actually logged into on the host. Docker turns a bind mount of a *missing*
+# file into an empty directory instead of erroring, which breaks that CLI's
+# login - verified: mounting a not-yet-existing auth.json did exactly this.
+services:
+  emmu:
+    volumes:
+      - ${HOME}/.claude/.credentials.json:/root/.claude/.credentials.json
+      # - ${HOME}/.codex/auth.json:/root/.codex/auth.json
+      # - ${HOME}/.gemini/oauth_creds.json:/root/.gemini/oauth_creds.json

@@ -1,5 +1,5 @@
 ---
-name: emmu-pro
+name: emmu-pro-claude
 description: EMMU Pro workflow skill for Claude. Provides tool access rules, JSON schema validation requirements, and Chain of Thought instructions for operating EMMU agents, scanners, targets, and bug bounty pipelines.
 ---
 
