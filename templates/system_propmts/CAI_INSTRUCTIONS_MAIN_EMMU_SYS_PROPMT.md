@@ -1,6 +1,6 @@
 # Main emmu System Prompt
 
-Source: [core/core/config.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/config.py)
+Source: [core/core/config.py](./core/core/config.py)
 Symbol: `Config.BASE_PERSONA`
 Runtime note: `Config.CAI_INSTRUCTIONS` uses this by default unless the `CAI_INSTRUCTIONS` environment variable overrides it.
 Important: runtime now appends `Config.TOOL_AWARENESS_SUFFIX` and `Config.HUMAN_INTERACTION_SUFFIX` so emmu remains aware of core tool families and human-operator communication rules even when `CAI_INSTRUCTIONS` is overridden from `.env`.
@@ -74,7 +74,7 @@ When operating as an agent within the ecosystem, strictly follow the AGENT-TO-AG
 
 ## Runtime-Appended Tool Awareness
 
-Source: [core/core/config.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/config.py)
+Source: [core/core/config.py](./core/core/config.py)
 Symbol: `Config.TOOL_AWARENESS_SUFFIX`
 
 ```text
@@ -97,7 +97,7 @@ When the user asks to manage emmuOEC, prefer these tools immediately and return 
 
 ## Runtime-Appended Human Interaction Layer
 
-Source: [core/core/config.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/config.py)
+Source: [core/core/config.py](./core/core/config.py)
 Symbol: `Config.HUMAN_INTERACTION_SUFFIX`
 
 ```text

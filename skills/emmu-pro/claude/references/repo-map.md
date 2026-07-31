@@ -14,7 +14,7 @@ emmu/
 │   │   │   └── scanner/         ← 3-phase web scan pipeline
 │   │   ├── mobile/
 │   │   │   ├── ai_workflow.py   ← post-static autonomous mobile AI workflow
-│   │   │   ├── lab_runtime.py   ← redroid/USB-device/legacy runtime manager
+│   │   │   ├── lab_runtime.py   ← direct-ADB (USB device) runtime manager
 │   │   │   ├── patterns.py      ← detection regex DB (auto-edited by add_mobile_pattern)
 │   │   │   └── ...              ← mobile pipeline, APK download/decompile
 │   │   └── targets.py           ← TARGET_MANAGER: owns all target state

@@ -1,20 +1,21 @@
 #!/bin/bash
-# Emmu Mobile Dynamic Lab (WSL Compatible)
-# Android Emulator + Frida
+# Emmu Mobile Dynamic Lab tooling installer
+# Installs host-side ADB + Frida tooling for direct-device mobile pentesting.
+# NOTE: this does not launch any emulator; attach a real device via `adb connect`
+# or USB before using the mobile lab.
 
 set -e
 
-echo "🚀 [Emmu] Mobile Lab Setup Starting..."
+echo "[Emmu] Mobile lab tooling setup starting..."
 
 ########################################
 # 1 Install dependencies
 ########################################
 
-echo "📦 Installing dependencies..."
+echo "Installing dependencies..."
 
 apt-get update -qq
 apt-get install -y \
-docker.io \
 adb \
 python3-pip \
 curl \
@@ -26,72 +27,19 @@ wget \
 pip install --break-system-packages frida frida-tools
 
 ########################################
-# 2 Start Docker
+# 2 Verify ADB
 ########################################
 
-echo "🐳 Starting Docker..."
-
-service docker start || true
-
-########################################
-# 3 Remove previous emulator
-########################################
-
-echo "🧹 Cleaning previous environment..."
-
-docker rm -f android_emulator 2>/dev/null || true
-
-########################################
-# 4 Launch Android Emulator Container
-########################################
-
-echo "🤖 Launching Android Emulator..."
-
-docker run -d \
---name android_emulator \
---privileged \
--p 5555:5555 \
--p 8554:8554 \
-us-docker.pkg.dev/android-emulator-268719/images/30-google-x64:latest
-
-echo "⏳ Waiting for emulator to boot..."
-
-sleep 25
-
-########################################
-# 5 Connect ADB
-########################################
-
-echo "🔌 Connecting ADB..."
-
+echo "Checking ADB..."
 adb kill-server
 adb start-server
-adb connect 127.0.0.1:5555
-
-echo "⏳ Waiting for Android boot..."
-
-BOOT_STATUS=""
-
-for i in {1..40}
-do
-BOOT_STATUS=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-
-if [ "$BOOT_STATUS" = "1" ]; then
-echo "✅ Android booted"
-break
-fi
-
-echo "   -> Booting... ($i)"
-sleep 5
-done
-
-adb devices
+adb devices -l
 
 ########################################
-# 6 Install Frida Server
+# 3 Install Frida Server on the attached device
 ########################################
 
-echo "🧠 Installing Frida server..."
+echo "Installing Frida server on the attached device..."
 
 FRIDA_VERSION=$(curl -s https://api.github.com/repos/frida/frida/releases/latest | jq -r .tag_name)
 FRIDA_VERSION=${FRIDA_VERSION#v}
@@ -102,29 +50,28 @@ wget -q --show-progress \
 https://github.com/frida/frida/releases/download/$FRIDA_VERSION/frida-server-$FRIDA_VERSION-android-x86_64.xz \
 -O frida-server.xz
 
-unxz frida-server.xz
+unxz -f frida-server.xz
 
 adb push frida-server /data/local/tmp/
 
 adb shell chmod 755 /data/local/tmp/frida-server
 
 ########################################
-# 7 Start Frida
+# 4 Start Frida
 ########################################
 
-echo "🔥 Starting Frida..."
+echo "Starting Frida..."
 
 adb shell "nohup /data/local/tmp/frida-server >/dev/null 2>&1 &"
 
 ########################################
-# 8 Done
+# 5 Done
 ########################################
 
 echo
-echo "✅ Mobile Lab READY"
+echo "Mobile lab tooling READY"
 echo "--------------------------------"
-echo "Device: 127.0.0.1:5555"
-echo "Frida: running"
+echo "Frida: running on the attached device"
 echo
 echo "Test commands:"
 echo "adb devices"

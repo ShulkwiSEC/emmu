@@ -4,20 +4,20 @@ This folder mirrors the active emmu prompt surface so it can be reviewed, versio
 
 ## Core prompt files
 
-- [CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md)
+- [CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md](./templates/system_propmts/CAI_INSTRUCTIONS_MAIN_EMMU_SYS_PROPMT.md)
   Default emmu base persona from `Config.BASE_PERSONA`, plus the runtime-appended tool-awareness and human-interaction layers.
-- [EMMU_BRIDGE_PROTOCOL.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/EMMU_BRIDGE_PROTOCOL.md)
+- [EMMU_BRIDGE_PROTOCOL.md](./templates/system_propmts/EMMU_BRIDGE_PROTOCOL.md)
   Bridge wrapper prompt used by Codex, Gemini, and Claude bridge adapters.
-- [EMMU_AGENT_FACTORY_PROMPTS.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/EMMU_AGENT_FACTORY_PROMPTS.md)
+- [EMMU_AGENT_FACTORY_PROMPTS.md](./templates/system_propmts/EMMU_AGENT_FACTORY_PROMPTS.md)
   In-process agent prompt composition, specialist prompt pattern, and bridge parity note.
-- [EMMU_OEC_CAMPAIGN_OPERATOR.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/EMMU_OEC_CAMPAIGN_OPERATOR.md)
+- [EMMU_OEC_CAMPAIGN_OPERATOR.md](./templates/system_propmts/EMMU_OEC_CAMPAIGN_OPERATOR.md)
   Operator-facing campaign chat prompt for emmuOEC.
-- [CAI_INLINE_AGENT_PROMPTS.md](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/CAI_INLINE_AGENT_PROMPTS.md)
+- [CAI_INLINE_AGENT_PROMPTS.md](./templates/system_propmts/CAI_INLINE_AGENT_PROMPTS.md)
   Prompt strings that previously existed only inline in Python agent modules.
 
 ## Mirrored CAI template prompts
 
-Direct copies from [cai/src/cai/prompts](c:/Users/shulkwi/Desktop/Work/emmu/cai/src/cai/prompts) are stored in [cai_prompt_templates](c:/Users/shulkwi/Desktop/Work/emmu/templates/system_propmts/cai_prompt_templates).
+Direct copies from [cai/src/cai/prompts](./cai/src/cai/prompts) are stored in [cai_prompt_templates](./templates/system_propmts/cai_prompt_templates).
 
 Included templates:
 

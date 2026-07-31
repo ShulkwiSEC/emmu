@@ -1,0 +1,19 @@
+# Opt-in override that lets emmu's CTF Manager spin up its sandbox container
+# (core/ctf/manager.py, core/emmuOEC/pipeline.py) by giving the emmu container
+# a Docker CLI + access to the HOST's Docker socket.
+#
+# SECURITY NOTE: mounting /var/run/docker.sock grants the emmu container
+# root-equivalent control of the host (it can create/inspect/kill any
+# container, including privileged ones). Only enable this on a host you trust
+# to hand that level of access to, and only when you actually use the CTF
+# sandbox feature.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.ctf-sandbox.yml up
+# or:
+#   make up-ctf-sandbox
+
+services:
+  emmu:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

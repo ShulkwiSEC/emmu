@@ -1,7 +1,6 @@
 """
 emmu Master MCP Hub - Environment-Aware Multiplexer
 This script acts as a single gateway, aggregating all offensive security tools.
-It automatically handles path translations between Local (WSL) and Cloud (Docker).
 """
 
 import asyncio
@@ -24,16 +23,7 @@ logging.basicConfig(level=logging.INFO, stream=sys.stderr,
 logger = logging.getLogger("mcp-hub")
 
 def fix_path(path: str) -> str:
-    """Translate cloud paths to local WSL paths if running locally."""
-    if os.path.exists(path):
-        return path
-    
-    # If we're on WSL/Local, try to map /opt/tools to /mnt/d/Tools
-    if "/opt/tools" in path:
-        local_p = path.replace("/opt/tools", "/mnt/d/Tools")
-        if os.path.exists(local_p):
-            return local_p
-            
+    """Resolve a configured tool path, returning it unchanged if not found locally."""
     return path
 
 class MCPHub:

@@ -47,7 +47,7 @@ All tools live in `core/emmu/tools.py` and are exposed via `scripts/mcp_emmu_ser
 | `start_mobile_scan` | `(package_name, apk_path=None)` | Downloads APK if no path provided |
 | `save_mobile_target_finding` | `(target_id, category, title, markdown, severity="Info", summary="", status="CONFIRMED", file="", line=0, finding_id="")` | Primary AI vuln path; supports markdown + file/line |
 | `get_mobile_lab_status` | `(target_id)` | Returns current runtime status, profile, active tool, live-view mode, and last heartbeat |
-| `start_mobile_lab` | `(target_id)` | Starts the selected mobile runtime profile: `redroid`, `usb_device`, or legacy docker-android |
+| `start_mobile_lab` | `(target_id)` | Starts the mobile runtime against a directly attached ADB device (`usb_device`) |
 | `stop_mobile_lab` | `(target_id)` | Stops or detaches the active mobile runtime |
 | `mobile_adb_command` | `(target_id, command, capture_output=True)` | Runs ADB against the active runtime or attached phone |
 | `mobile_get_screen_size` | `(target_id)` | Returns pixel dimensions: `{"width": 1080, "height": 2400, "scale": 1.0}` |

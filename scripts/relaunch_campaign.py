@@ -1,7 +1,8 @@
+import os
 import sys
 import traceback
 
-ROOT = r'c:\Users\shulkwi\Desktop\Work\emmu'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 

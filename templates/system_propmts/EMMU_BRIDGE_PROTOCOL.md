@@ -2,9 +2,9 @@
 
 Sources:
 
-- [core/core/bridges/codex.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/bridges/codex.py)
-- [core/core/bridges/gemini.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/bridges/gemini.py)
-- [core/core/bridges/claude.py](c:/Users/shulkwi/Desktop/Work/emmu/core/core/bridges/claude.py)
+- [core/core/bridges/codex.py](./core/core/bridges/codex.py)
+- [core/core/bridges/gemini.py](./core/core/bridges/gemini.py)
+- [core/core/bridges/claude.py](./core/core/bridges/claude.py)
 
 Bridge adapters prepend the base emmu persona and then append this wrapper before the task body:
 

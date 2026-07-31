@@ -1510,9 +1510,7 @@ def target_add():
         allowed_bridge_ids = [item for item in request.form.getlist("allowed_bridge_ids") if item.strip()]
         has_explicit_backend_selection = bool(allowed_agent_ids or allowed_bridge_ids)
         selected_device_serial = str(request.form.get("mobile_ai_device_serial") or "").strip()
-        selected_lab_profile = str(request.form.get("mobile_ai_lab_profile") or "usb_device").strip() or "usb_device"
-        if selected_device_serial and selected_lab_profile == "redroid":
-            selected_lab_profile = "usb_device"
+        selected_lab_profile = "usb_device"
         target_config = {
             "workflow_mode": (request.form.get("workflow_mode") or "standard").strip() or "standard",
             "allowed_agent_ids": allowed_agent_ids if has_explicit_backend_selection else [],
@@ -2158,9 +2156,7 @@ def api_target_settings_update(target_id):
     }
     if is_mobile:
         selected_device_serial = str(payload.get("mobile_ai_device_serial") or "").strip()
-        selected_lab_profile = str(payload.get("mobile_ai_lab_profile") or "usb_device").strip() or "usb_device"
-        if selected_device_serial and selected_lab_profile == "redroid":
-            selected_lab_profile = "usb_device"
+        selected_lab_profile = "usb_device"
         config_patch.update(
             {
                 "mobile_ai_enabled": bool(payload.get("mobile_ai_enabled")),
@@ -3407,6 +3403,11 @@ def api_suggestions():
 
 def run_ui(port=5000):
     from waitress import serve
+    if not Config.UI_PASSWORD:
+        raise RuntimeError(
+            "EMMU_UI_PASSWORD is not set. Set it in your .env file before starting "
+            "the web UI (no default password is provided)."
+        )
     # DEBUG: On
     app.config["TEMPLATES_AUTO_RELOAD"] = True
     app.jinja_env.auto_reload = True

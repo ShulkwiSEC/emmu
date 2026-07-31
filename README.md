@@ -254,60 +254,62 @@ Emmu exploits a Server-Side Template Injection (SSTI) vulnerability to achieve r
 
 ## 🛠️ Quick Start
 
-### 1. Installation
-Ensure you have **Python 3.11+** installed. WSL2 is highly recommended for Linux-based security tools.
+## 🐳 Docker Deployment (Recommended)
+
+Running emmu with Docker is recommended because it **isolates the environment from your host system** and automatically prepares the required tooling stack (security tools, Playwright, MCP integrations). Docker + `make` is the only thing you need on the host.
 
 ```bash
 git clone https://github.com/ShulkwiSEC/emmu.git
 cd emmu
-pip install -r requirements.txt
-pip install -e ./cai
-
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r skills/emmu-pro/claude/* ~/.claude/skills/emmu-pro/
-
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r skills/emmu-pro/codex/* ~/.codex/skills/emmu-pro/
-
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r skills/emmu-pro/gemini-cli/* ~/.gemini/skills/emmu-pro/
-
-# SAME THING FOR THE AGENTS
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r agents/emmu-pro/claude/* ~/.claude/agents/emmu-pro/
-
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r agents/emmu-pro/codex/* ~/.codex/agents/emmu-pro/
-
-┌──(shulkwisec㉿shulkwisec)-[/mnt/c/Users/shulkwi/Desktop/Work/emmu]
-└─$ # cp -r agents/emmu-pro/gemini-cli/* ~/.gemini/agents/emmu-pro/
-
+make setup   # bootstraps .env and mcp.json from the example templates
+# edit .env: set EMMU_UI_PASSWORD (required) and your LLM provider key(s)
+make up
 ```
 
-### 2. Configuration
+Optional: `make up-local-llm` also starts a local Ollama model server; `make up-ctf-sandbox` gives the container access to the host Docker socket so the CTF sandbox feature works (see `docker-compose.ctf-sandbox.yml` for the security tradeoff first).
+
+After deployment, the web dashboard is available at:
+
+```
+http://localhost:5000
+```
+
+---
+
+## 🧪 Local Installation (Advanced/CLI Only)
+
+Ensure you have **Python 3.11+** and [**uv**](https://docs.astral.sh/uv/) installed.
+
+```bash
+git clone https://github.com/ShulkwiSEC/emmu.git
+cd emmu
+uv sync
+
+# Optional: install the emmu-pro skills/agents into your AI CLI config dirs
+cp -r skills/emmu-pro/claude/* ~/.claude/skills/emmu-pro/
+cp -r skills/emmu-pro/codex/* ~/.codex/skills/emmu-pro/
+cp -r skills/emmu-pro/gemini-cli/* ~/.gemini/skills/emmu-pro/
+cp -r agents/emmu-pro/claude/* ~/.claude/agents/emmu-pro/
+cp -r agents/emmu-pro/codex/* ~/.codex/agents/emmu-pro/
+cp -r agents/emmu-pro/gemini-cli/* ~/.gemini/agents/emmu-pro/
+```
+
+### Configuration
 Copy the example environment file and add your API keys:
 ```bash
 cp .env.example .env
-cp mcp.example.json mcp.json
-# Edit .env and add your OPENROUTER_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY
-# Edit mcp.json add all your mcp servers
+cp mcp.json.example mcp.json
+# Edit .env: set EMMU_UI_PASSWORD (required), and OPENROUTER_API_KEY / GROQ_API_KEY / GEMINI_API_KEY
+# Edit mcp.json to add your MCP servers
 ```
 
-### 3. Launch
-
-Start **emmu** in its new default interactive CLI mode:
+### Launch
 
 ```bash
-python run.py
-````
-
-Launch modes:
-
-```bash
-python run.py                  # Interactive CLI chat (default)
-python run.py --prompt "hello" # One-shot CLI prompt
-python run.py --server         # API server only
-python run.py --web            # API server + Web Management UI
+uv run python run.py                  # Interactive CLI chat (default)
+uv run python run.py --prompt "hello" # One-shot CLI prompt
+uv run python run.py --server         # API server only
+uv run python run.py --web            # API server + Web Management UI
 ```
 
 Useful interactive CLI commands:
@@ -327,45 +329,7 @@ When running with `--web`, the dashboard will be available at:
 http://localhost:5000
 ```
 
-
-Tip: in Windows WSL to Keep (emmu) alive when Windows locks
-```bash
-reg add "HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\LxssManager" /v "AutoStartService" /t REG_DWORD /d 1 /f
-```
 This interface allows you to manage missions, monitor agent activity, and review generated findings.
-
----
-
-## 🐳 Alternative (Recommended): Docker Deployment
-
-Running emmu with Docker is recommended because it **isolates the environment from your host system** and automatically prepares the required tooling stack.
-
-The Docker setup can provision:
-
-* Local LLM model runners
-* Security analysis tools
-* MCP integrations (such as **Ghidra**, **Ghidra MCP**, **JADX**, and more)
-
-### 1. Start the local model service
-
-```bash
-docker compose -f docker-compose.model.yml up -d
-```
-
-### 2. Build and run emmu
-
-```bash
-docker compose up --build -d
-```
-
-After deployment, the web dashboard will also be available at:
-
-```
-http://localhost:5000
-```
----
-
-This approach ensures a **reproducible environment** and simplifies dependency management for security tooling.
 
 
 ## 🏗️ Architecture

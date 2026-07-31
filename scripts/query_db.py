@@ -1,5 +1,5 @@
 import os, sqlite3
-ROOT = r'C:\Users\shulkwi\Desktop\Work\emmu'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(ROOT,'data','scans.db')
 print('DB path:', DB)
 print('exists:', os.path.exists(DB))

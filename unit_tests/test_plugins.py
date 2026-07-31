@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Quick test to verify plugin registration works."""
+import os
 import sys
-sys.path.insert(0, '/mnt/c/Users/shulkwi/Desktop/Work/emmu')
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 try:
     from core.bugbounty.web.scanner.steps.deep import STEP_REGISTRY, ALL_STEPS
@@ -20,7 +22,7 @@ try:
         print("  (none registered)")
         print("\nDEBUG: manually importing plugin modules...")
         import importlib, pkgutil, os
-        steps_dir = '/mnt/c/Users/shulkwi/Desktop/Work/emmu/core/bugbounty/web/scanner/steps'
+        steps_dir = os.path.join(ROOT, 'core', 'bugbounty', 'web', 'scanner', 'steps')
         for _, name, _ in pkgutil.iter_modules([steps_dir]):
             if name not in ('deep', 'active', 'passive', '__init__'):
                 print(f"  Found module: {name}")

@@ -1115,8 +1115,7 @@ def get_mobile_lab_status(target_id: str) -> str:
 @function_tool
 def start_mobile_lab(target_id: str) -> str:
     """
-    Start the persistent mobile runtime for a mobile target.
-    The selected profile may use redroid, a physical ADB device, or the legacy docker-android path.
+    Start the persistent mobile runtime for a mobile target via a directly attached ADB device.
     """
     target = TARGET_MANAGER.get_target(target_id)
     if not target:
@@ -1130,7 +1129,7 @@ def start_mobile_lab(target_id: str) -> str:
 @function_tool
 def stop_mobile_lab(target_id: str) -> str:
     """
-    Stop the persistent mobile emulator lab for a mobile target.
+    Stop the persistent mobile lab runtime for a mobile target.
     """
     target = TARGET_MANAGER.get_target(target_id)
     if not target:

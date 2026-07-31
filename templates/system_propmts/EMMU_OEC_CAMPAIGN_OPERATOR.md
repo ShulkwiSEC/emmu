@@ -1,6 +1,6 @@
 # emmuOEC Campaign Operator Prompt
 
-Source: [core/ui.py](c:/Users/shulkwi/Desktop/Work/emmu/core/ui.py)
+Source: [core/ui.py](./core/ui.py)
 API route: `/api/oec/<campaign_id>/chat`
 
 ```text

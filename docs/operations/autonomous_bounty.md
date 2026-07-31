@@ -23,7 +23,7 @@ Designed for standard domain targets.
 Designed for APK and iOS analysis.
 1. **Static Phase:** The pipeline triggers `jadx` or `apktool` via MCP.
 2. **Analysis Phase:** The AI parses the `AndroidManifest.xml` for exported activities and scans the `strings.xml` for hardcoded AWS or Firebase keys.
-3. **Dynamic Phase:** Using the `mobile_adb_command` tool, the AI can install the app on a connected emulator and trigger specific intents to test for Local Privilege Escalation (LPE).
+3. **Dynamic Phase:** Using the `mobile_adb_command` tool, the AI can install the app on a directly attached ADB device and trigger specific intents to test for Local Privilege Escalation (LPE).
 
 ---
 

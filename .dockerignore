@@ -11,6 +11,9 @@ __pycache__/
 venv/
 ENV/
 
+# Local MCP config (bind-mounted at runtime, never baked into the image)
+mcp.json
+
 # EMMU Workspace & Logs (Handled by volumes)
 workspace/
 emmu_logs/

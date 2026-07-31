@@ -1,6 +1,6 @@
 # emmu Agent Factory Prompt Composition
 
-Source: [core/emmu/agents/factory.py](c:/Users/shulkwi/Desktop/Work/emmu/core/emmu/agents/factory.py)
+Source: [core/emmu/agents/factory.py](./core/emmu/agents/factory.py)
 
 ## Base in-process agent prompt
 

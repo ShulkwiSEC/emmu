@@ -29,42 +29,47 @@ RUN apt-get update && apt-get install -y \
     npm \
     && rm -rf /var/lib/apt/lists/*
 
+# Docker CLI only (no daemon) - lets the app talk to the host's Docker daemon
+# over a bind-mounted socket (see the opt-in `ctf-sandbox` compose profile).
+ARG DOCKER_CLI_VERSION=29.7.0
+RUN curl -fsSL "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_CLI_VERSION}.tgz" -o /tmp/docker-cli.tgz \
+    && tar -xzf /tmp/docker-cli.tgz -C /tmp \
+    && mv /tmp/docker/docker /usr/local/bin/docker \
+    && rm -rf /tmp/docker-cli.tgz /tmp/docker
+
+# uv: single, reproducible dependency manager for both the root app and the
+# vendored cai/ framework (replaces pip + requirements.txt).
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
 # Set Go environment variables (needed for the installer and runtime)
 ENV GOPATH=/root/go
-ENV PATH=$PATH:/usr/local/go/bin:/usr/lib/go/bin:$GOPATH/bin
+ENV PATH=$PATH:/usr/local/go/bin:/usr/lib/go/bin:$GOPATH/bin:/app/.venv/bin
 
-# Copy the entire application code
+# ---- Dependency layer: only invalidated when dependency manifests or the
+# vendored cai/ package change, not on every application code change.
+COPY pyproject.toml uv.lock .python-version ./
+COPY cai/ ./cai/
+RUN uv sync --frozen --no-dev
+
+# Install Playwright's Chromium + its OS-level dependencies
+RUN uv run playwright install --with-deps chromium
+
+# Install security tools (Subfinder, Katana, JADX, Gospider, etc. - pinned versions)
+COPY scripts/emmu_tools_installer.sh ./scripts/emmu_tools_installer.sh
+RUN chmod +x scripts/emmu_tools_installer.sh && \
+    ./scripts/emmu_tools_installer.sh
+
+# ---- Application layer: copy the rest of the source last so code-only
+# changes don't invalidate the dependency/tool layers above.
 COPY . .
-
-# Install python dependencies - consolidated and explicit
-RUN pip install --no-cache-dir -r requirements.txt \
-    && pip install -e ./cai
-
-# Install Playwright browsers and system dependencies for them
-RUN playwright install chromium
-RUN playwright install-deps chromium
-RUN pip install playwright
 
 # Create necessary directories for emmu
 RUN mkdir -p workspace attachments emmu_logs unit_tests data output Tools
 
-# Auto-patch paths for Cloud deployment (convert WSL/Windows paths to container paths)
-RUN if [ -f mcp.json ]; then \
-        sed -i 's|/mnt/d/Tools|/app/Tools|g' mcp.json; \
-        sed -i 's|D:\\\\Tools|/app/Tools|g' mcp.json; \
-        sed -i 's|D:\\Tools|/app/Tools|g' mcp.json; \
-        sed -i 's|\\\\|/|g' mcp.json; \
-    fi && \
-    # Fix Windows line endings in scripts
-    sed -i 's/\r$//' scripts/*.sh
-
-# Install security tools (Subfinder, Katana, JADX, Gospider, etc.)
-RUN chmod +x scripts/emmu_tools_installer.sh && \
-    ./scripts/emmu_tools_installer.sh
-
-# Expose bridge port and web UI port
 EXPOSE 8765 5000
 
-# Start emmu with the web UI enabled
-CMD ["python", "run.py", "--web"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS http://localhost:5000/login >/dev/null || exit 1
 
+# Start emmu with the web UI enabled
+CMD ["uv", "run", "python", "run.py", "--web"]

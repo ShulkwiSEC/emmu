@@ -52,7 +52,7 @@ HACKERONE_API_TOKEN="your_token"
 
 ### Step 1: Initialize the MCP Config
 ```bash
-cp mcp.example.json mcp.json
+cp mcp.json.example mcp.json
 ```
 
 ### Step 2: Define MCP Tools

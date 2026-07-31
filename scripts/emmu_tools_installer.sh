@@ -3,6 +3,22 @@ set -e
 
 echo "Installing required emmu tools..."
 
+# ---- Pinned tool versions (bump deliberately; keeps builds reproducible) ----
+SUBFINDER_VERSION="v2.14.0"
+KATANA_VERSION="v1.6.1"
+NAABU_VERSION="v2.6.1"
+NUCLEI_VERSION="v3.11.0"
+HTTPX_VERSION="v1.10.0"
+GOSPIDER_VERSION="v1.1.6"
+SUBJS_VERSION="v1.0.1"
+# mantra's git tags aren't valid Go semver (e.g. "v3.1"), so pin by commit instead.
+MANTRA_REF="51d3be3ecbf0fae95789a011c0e515e064b6c043"
+
+BUGBOUNTY_MCP_SERVER_REF="a244b66b099f02d736b449444f8b57be793be4a0"
+HEXSTRIKE_AI_REF="9b8c780f324ce5145a322bfa23c98886f8424ba3"
+MCP_INTIGRITI_SERVER_REF="d556bf518e6f9b53e323556f114f7aa51c3d797d"
+GHIDRA_MCP_REF="8cd2078e10b9ba28b188cb84ce5b9051a904b995"
+
 # ---- Install dependencies
 apt-get update && apt-get install -y \
     golang-go \
@@ -24,16 +40,16 @@ export PATH=$PATH:/usr/local/go/bin:/usr/lib/go/bin:$GOPATH/bin
 echo 'export GOPATH=/root/go' >> /etc/profile.d/go.sh
 echo 'export PATH=$PATH:/usr/local/go/bin:/usr/lib/go/bin:/root/go/bin' >> /etc/profile.d/go.sh
 
-# ---- Install Go tools
+# ---- Install Go tools (pinned versions)
 echo "Installing Go-based security tools..."
-go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
-go install github.com/projectdiscovery/katana/cmd/katana@latest
-go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest
-go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest
-go install github.com/projectdiscovery/httpx/cmd/httpx@latest
-go install github.com/jaeles-project/gospider@latest
-go install github.com/lc/subjs@latest
-go install github.com/Brosck/mantra@latest
+go install "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@${SUBFINDER_VERSION}"
+go install "github.com/projectdiscovery/katana/cmd/katana@${KATANA_VERSION}"
+go install "github.com/projectdiscovery/naabu/v2/cmd/naabu@${NAABU_VERSION}"
+go install "github.com/projectdiscovery/nuclei/v3/cmd/nuclei@${NUCLEI_VERSION}"
+go install "github.com/projectdiscovery/httpx/cmd/httpx@${HTTPX_VERSION}"
+go install "github.com/jaeles-project/gospider@${GOSPIDER_VERSION}"
+go install "github.com/lc/subjs@${SUBJS_VERSION}"
+go install "github.com/Brosck/mantra@${MANTRA_REF}"
 
 
 # warp httpx to httpx-toolkit
@@ -53,8 +69,12 @@ echo "Installing cloud_enum..."
 if [ ! -d "/opt/cloud_enum" ]; then
     git clone https://github.com/initstring/cloud_enum.git /opt/cloud_enum
 fi
-# cloud_enum's requirements might not be in main requirements.txt, keep its own install
-pip3 install --no-cache-dir -r /opt/cloud_enum/requirements.txt || pip3 install --no-cache-dir -r /opt/cloud_enum/requirements.txt
+# Upstream ships either a requirements.txt or a pyproject.toml depending on version; support both.
+if [ -f "/opt/cloud_enum/requirements.txt" ]; then
+    pip3 install --no-cache-dir -r /opt/cloud_enum/requirements.txt
+else
+    pip3 install --no-cache-dir /opt/cloud_enum
+fi
 
 # ---- Setup Tools directory (BAKED INTO IMAGE)
 mkdir -p /opt/tools
@@ -66,6 +86,7 @@ if [ ! -d "bugbounty-mcp-server" ]; then
     git clone https://github.com/gokulapap/bugbounty-mcp-server.git
 fi
 cd bugbounty-mcp-server
+git checkout "${BUGBOUNTY_MCP_SERVER_REF}"
 # Patch for AttributeError: 'Server' object has no attribute 'list_tools'
 # It seems to be using list_tools as a decorator, which is incorrect. Should be 'tool'
 sed -i 's|@self.server.list_tools()|@self.server.tool()|g' bugbounty_mcp_server/server.py
@@ -80,6 +101,7 @@ if [ ! -d "hexstrike-ai" ]; then
     git clone https://github.com/0x4m4/hexstrike-ai.git
 fi
 cd hexstrike-ai
+git checkout "${HEXSTRIKE_AI_REF}"
 # HexStrike's requirements might not be in main requirements.txt, keep its own install
 pip3 install --no-cache-dir -r requirements.txt || pip3 install --no-cache-dir -r requirements.txt
 cd ..
@@ -90,6 +112,7 @@ if [ ! -d "mcp-intigriti-server" ]; then
     git clone https://github.com/jdc94/mcp-intigriti-server.git
 fi
 cd mcp-intigriti-server
+git checkout "${MCP_INTIGRITI_SERVER_REF}"
 # mcp httpx pydantic are installed globally, intigriti server has no specific requirements.txt
 cd ..
 
@@ -120,8 +143,13 @@ if [ ! -d "ghidra-mcp" ]; then
     git clone https://github.com/bethington/ghidra-mcp.git ghidra-mcp
 fi
 cd ghidra-mcp
-# ghidra-mcp's requirements might not be in main requirements.txt, keep its own install
-pip3 install --no-cache-dir -r requirements.txt || pip3 install --no-cache-dir -r requirements.txt
+git checkout "${GHIDRA_MCP_REF}"
+# Upstream ships either a requirements.txt or a pyproject.toml depending on version; support both.
+if [ -f "requirements.txt" ]; then
+    pip3 install --no-cache-dir -r requirements.txt
+else
+    pip3 install --no-cache-dir .
+fi
 cd ..
 
 echo "Done."

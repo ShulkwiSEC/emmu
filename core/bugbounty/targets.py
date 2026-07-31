@@ -61,7 +61,7 @@ def _default_mobile_ai_runtime() -> Dict[str, Any]:
     return {
         "enabled": False,
         "status": "idle",
-        "lab_profile": "redroid",
+        "lab_profile": "usb_device",
         "runtime_base": "wsl2_linux",
         "overlay_mode": "side_timeline",
         "device_source": "",
@@ -69,8 +69,6 @@ def _default_mobile_ai_runtime() -> Dict[str, Any]:
         "workspace_rel": "lab",
         "lab_id": "",
         "sandbox_id": "",
-        "emulator_container": "",
-        "agent_container": "",
         "adb_serial": "",
         "adb_host": "",
         "adb_port": 0,

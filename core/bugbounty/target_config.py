@@ -20,7 +20,7 @@ DEFAULT_TARGET_CONFIG: Dict[str, Any] = {
 }
 
 _WORKFLOW_MODES = {"standard", "collaborative_swarm", "single_bridge", "emmuaterasu"}
-_MOBILE_LAB_PROFILES = {"redroid", "usb_device", "android-emulator-frida"}
+_MOBILE_LAB_PROFILES = {"usb_device"}
 _MOBILE_OVERLAY_MODES = {"side_timeline", "on_frame_overlay", "both"}
 _MOBILE_RUNTIME_BASES = {"wsl2_linux", "windows_wsl2", "host_agnostic"}
 
